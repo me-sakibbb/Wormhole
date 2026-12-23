@@ -1,0 +1,207 @@
+//! Positioned writes into one sparse file, on dedicated threads.
+use crate::error::{Error, Result};
+use crate::sched::Sched;
+use std::alloc::{Layout, alloc, dealloc};
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+
+pub const BUF: usize = 1 << 20;
+const PAGE: usize = 4096;
+
+/// A page-aligned buffer, as unbuffered disk writes require.
+pub struct Buf {
+    ptr: *mut u8,
+    len: usize,
+}
+// SAFETY: Buf uniquely owns its allocation.
+unsafe impl Send for Buf {}
+
+impl Buf {
+    fn layout() -> Layout {
+        Layout::from_size_align(BUF, PAGE).unwrap()
+    }
+    pub fn new() -> Self {
+        // SAFETY: the layout has a non-zero size.
+        let ptr = unsafe { alloc(Self::layout()) };
+        if ptr.is_null() {
+            std::alloc::handle_alloc_error(Self::layout());
+        }
+        Self { ptr, len: 0 }
+    }
+    pub fn len(&self) -> usize {
+        self.len
+    }
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+    /// Appends as much of `data` as fits below `limit`; returns the count.
+    pub fn push(&mut self, data: &[u8], limit: usize) -> usize {
+        let n = data.len().min(limit.min(BUF).saturating_sub(self.len));
+        // SAFETY: len + n <= BUF, and `data` cannot alias our private allocation.
+        unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), self.ptr.add(self.len), n) };
+        self.len += n;
+        n
+    }
+    pub fn as_slice(&self) -> &[u8] {
+        // SAFETY: the first `len` bytes were initialised by `push`.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+impl Default for Buf {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+impl Drop for Buf {
+    fn drop(&mut self) {
+        // SAFETY: allocated in `new` with the same layout.
+        unsafe { dealloc(self.ptr, Self::layout()) }
+    }
+}
+
+struct Job {
+    offset: u64,
+    buf: Buf,
+    _permit: OwnedSemaphorePermit,
+}
+
+pub struct Writer {
+    tx: Option<crossbeam_channel::Sender<Job>>,
+    threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
+    memory: Arc<Semaphore>,
+    pool: Arc<Mutex<Vec<Buf>>>,
+    failure: Arc<Mutex<Option<io::Error>>>,
+}
+
+fn open(path: &Path, unbuffered: bool) -> io::Result<File> {
+    let mut o = OpenOptions::new();
+    o.write(true).read(true);
+    #[cfg(windows)]
+    if unbuffered {
+        use std::os::windows::fs::OpenOptionsExt;
+        o.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_NO_BUFFERING);
+    }
+    #[cfg(not(windows))]
+    let _ = unbuffered;
+    o.open(path)
+}
+
+pub fn write_all_at(f: &File, mut data: &[u8], mut offset: u64) -> io::Result<()> {
+    while !data.is_empty() {
+        #[cfg(windows)]
+        let n = std::os::windows::fs::FileExt::seek_write(f, data, offset)?;
+        #[cfg(unix)]
+        let n = std::os::unix::fs::FileExt::write_at(f, data, offset)?;
+        if n == 0 {
+            return Err(io::ErrorKind::WriteZero.into());
+        }
+        data = &data[n..];
+        offset += n as u64;
+    }
+    Ok(())
+}
+
+/// Creates (or reopens) the part file at its final size without writing zeros.
+pub fn prepare(path: &Path, len: Option<u64>) -> io::Result<()> {
+    let f = OpenOptions::new().write(true).read(true).create(true).truncate(false).open(path)?;
+    crate::platform::set_sparse(&f, true);
+    if let Some(len) = len
+        && f.metadata()?.len() != len
+    {
+        f.set_len(len)?;
+    }
+    Ok(())
+}
+
+pub fn free_space(dir: &Path) -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let wide: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+        let mut free = 0u64;
+        // SAFETY: `wide` is NUL-terminated and outlives the call.
+        let ok = unsafe {
+            windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        (ok != 0).then_some(free)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = dir;
+        None
+    }
+}
+
+impl Writer {
+    pub fn new(path: &Path, sched: Arc<Sched>, threads: usize, memory: usize, unbuffered: bool) -> Result<Self> {
+        let (tx, rx) = crossbeam_channel::unbounded::<Job>();
+        let pool = Arc::new(Mutex::new(Vec::new()));
+        let failure = Arc::new(Mutex::new(None));
+        let mut handles = Vec::new();
+        for _ in 0..threads.max(1) {
+            // Windows serialises writes that share a file handle, so each thread opens its own.
+            let normal = open(path, false).map_err(Error::Disk)?;
+            let direct = if unbuffered { open(path, true).ok() } else { None };
+            let (rx, pool, failure, sched) = (rx.clone(), pool.clone(), failure.clone(), sched.clone());
+            handles.push(std::thread::spawn(move || {
+                for Job { offset, mut buf, _permit } in rx {
+                    if failure.lock().unwrap().is_some() {
+                        continue;
+                    }
+                    let aligned = buf.len() % PAGE == 0 && offset % PAGE as u64 == 0;
+                    let file = direct.as_ref().filter(|_| aligned).unwrap_or(&normal);
+                    match write_all_at(file, buf.as_slice(), offset) {
+                        Ok(()) => sched.mark_done(offset, offset + buf.len() as u64),
+                        Err(e) => {
+                            *failure.lock().unwrap() = Some(e);
+                            continue;
+                        }
+                    }
+                    buf.len = 0;
+                    pool.lock().unwrap().push(buf);
+                }
+            }));
+        }
+        Ok(Self {
+            tx: Some(tx),
+            threads: Mutex::new(handles),
+            memory: Arc::new(Semaphore::new((memory / BUF).max(4))),
+            pool,
+            failure,
+        })
+    }
+
+    /// Waits when the memory limit is reached, which slows the network to disk speed.
+    pub async fn buffer(&self) -> (Buf, OwnedSemaphorePermit) {
+        let permit = self.memory.clone().acquire_owned().await.expect("never closed");
+        let buf = self.pool.lock().unwrap().pop().unwrap_or_default();
+        (buf, permit)
+    }
+
+    pub fn write(&self, offset: u64, buf: Buf, permit: OwnedSemaphorePermit) {
+        if !buf.is_empty() {
+            let _ = self.tx.as_ref().unwrap().send(Job { offset, buf, _permit: permit });
+        }
+    }
+
+    pub fn take_error(&self) -> Option<io::Error> {
+        self.failure.lock().unwrap().as_ref().map(|e| io::Error::new(e.kind(), e.to_string()))
+    }
+
+    /// Writes everything queued and stops the threads.
+    pub fn close(mut self) -> Result<()> {
+        self.tx.take();
+        for t in self.threads.lock().unwrap().drain(..) {
+            let _ = t.join();
+        }
+        self.take_error().map_or(Ok(()), |e| Err(Error::Disk(e)))
+    }
+}

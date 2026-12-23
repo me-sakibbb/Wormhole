@@ -1,0 +1,488 @@
+//! The download list: queue, history and settings.
+mod secret;
+mod store;
+
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use store::Store;
+use tokio::sync::{broadcast, watch};
+use tokio_util::sync::CancellationToken;
+use wormhole_engine::limiter::Limiter;
+use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename};
+
+pub type Result<T> = std::result::Result<T, String>;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Queued,
+    Running,
+    Paused,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Item {
+    pub id: i64,
+    pub url: String,
+    pub name: String,
+    pub dir: PathBuf,
+    pub state: State,
+    pub total: Option<u64>,
+    pub done: u64,
+    pub error: Option<String>,
+    pub category: String,
+    /// Unix seconds.
+    pub added: i64,
+    pub finished: Option<i64>,
+    /// Final location, once complete.
+    pub path: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NewDownload {
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub dir: Option<PathBuf>,
+    pub name: Option<String>,
+    pub sha256: Option<String>,
+    /// Add to the list without starting.
+    pub paused: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub folder: PathBuf,
+    pub sort_into_folders: bool,
+    pub max_connections: usize,
+    /// Downloads running at once.
+    pub parallel: usize,
+    /// Downloads running at once from one server.
+    pub parallel_per_server: usize,
+    /// Bytes per second; 0 means unlimited.
+    pub speed_limit: u64,
+    pub watch_clipboard: bool,
+    /// Only start downloads between these local times, in minutes after midnight.
+    pub schedule: Option<(u16, u16)>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        let home = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_default();
+        Self {
+            folder: PathBuf::from(home).join("Downloads"),
+            sort_into_folders: false,
+            max_connections: 128,
+            parallel: 4,
+            // One file at a time gets the whole line and finishes sooner.
+            parallel_per_server: 1,
+            speed_limit: 0,
+            watch_clipboard: false,
+            schedule: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Live {
+    pub id: i64,
+    pub name: String,
+    pub total: Option<u64>,
+    pub done: u64,
+    pub received: u64,
+    pub connections: usize,
+    /// start, position, end, bytes per second
+    pub pieces: Vec<(u64, u64, u64, u64)>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Event {
+    /// The list or an item's state changed.
+    Changed,
+    Finished { id: i64, name: String },
+    Failed { id: i64, name: String, error: String },
+}
+
+struct Running {
+    host: String,
+    cancel: CancellationToken,
+    progress: watch::Receiver<Progress>,
+    /// What to become once the engine has stopped.
+    then: State,
+    remove: Option<bool>,
+}
+
+struct Inner {
+    store: Store,
+    settings: Mutex<Settings>,
+    running: Mutex<HashMap<i64, Running>>,
+    limiter: Arc<Limiter>,
+    events: broadcast::Sender<Event>,
+    options: Options,
+}
+
+/// Cheap to clone; all clones share one list.
+#[derive(Clone)]
+pub struct Manager(Arc<Inner>);
+
+pub fn category(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
+    match ext.as_str() {
+        "mp4" | "mkv" | "webm" | "avi" | "mov" | "wmv" | "flv" | "m4v" | "ts" => "Video",
+        "mp3" | "flac" | "wav" | "m4a" | "ogg" | "opus" | "aac" => "Music",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "epub" | "csv" => "Documents",
+        "exe" | "msi" | "msix" | "apk" | "iso" | "img" => "Programs",
+        "zip" | "rar" | "7z" | "gz" | "xz" | "tar" | "bz2" | "zst" | "tgz" => "Compressed",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "avif" => "Images",
+        _ => "Other",
+    }
+}
+
+fn host(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default()
+}
+
+fn within(schedule: Option<(u16, u16)>, minute: u16) -> bool {
+    match schedule {
+        None => true,
+        Some((from, to)) if from <= to => (from..to).contains(&minute),
+        Some((from, to)) => minute >= from || minute < to, // Runs past midnight.
+    }
+}
+
+impl Manager {
+    pub fn open(data: &Path) -> Result<Self> {
+        Self::with_options(data, Options::default())
+    }
+
+    pub fn with_options(data: &Path, options: Options) -> Result<Self> {
+        std::fs::create_dir_all(data).map_err(|e| e.to_string())?;
+        let store = Store::open(&data.join("wormhole.db")).map_err(|e| e.to_string())?;
+        let settings: Settings = store.settings().unwrap_or_default();
+        let limiter = options.limiter.clone();
+        limiter.set(settings.speed_limit);
+        Ok(Self(Arc::new(Inner {
+            store,
+            settings: Mutex::new(settings),
+            running: Mutex::default(),
+            limiter,
+            events: broadcast::channel(256).0,
+            options,
+        })))
+    }
+
+    pub fn events(&self) -> broadcast::Receiver<Event> {
+        self.0.events.subscribe()
+    }
+
+    fn emit(&self, e: Event) {
+        let _ = self.0.events.send(e);
+    }
+
+    pub fn list(&self) -> Result<Vec<Item>> {
+        self.0.store.list().map_err(|e| e.to_string())
+    }
+
+    pub fn settings(&self) -> Settings {
+        self.0.settings.lock().unwrap().clone()
+    }
+
+    pub fn set_settings(&self, mut s: Settings) -> Result<()> {
+        s.max_connections = s.max_connections.clamp(1, 256);
+        s.parallel = s.parallel.clamp(1, 32);
+        s.parallel_per_server = s.parallel_per_server.clamp(1, 32);
+        self.0.store.save_settings(&s).map_err(|e| e.to_string())?;
+        self.0.limiter.set(s.speed_limit);
+        *self.0.settings.lock().unwrap() = s;
+        self.pump();
+        Ok(())
+    }
+
+    /// Adds a download and starts it when there is room.
+    pub fn add(&self, new: NewDownload) -> Result<i64> {
+        let id = self.insert(new)?;
+        self.pump();
+        Ok(id)
+    }
+
+    fn insert(&self, mut new: NewDownload) -> Result<i64> {
+        new.url = new.url.trim().to_string();
+        let url = url::Url::parse(&new.url).map_err(|_| "That is not a valid address.".to_string())?;
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(format!("Addresses starting with \"{}:\" are not supported.", url.scheme()));
+        }
+        let guess = match &new.name {
+            Some(n) => filename::sanitise(n),
+            None => filename::from_response(None, &url, None),
+        };
+        let settings = self.settings();
+        let category = category(&guess);
+        let dir = new.dir.clone().unwrap_or_else(|| {
+            if settings.sort_into_folders { settings.folder.join(category) } else { settings.folder }
+        });
+        let id = self.0.store.insert(&new, &guess, &dir, category).map_err(|e| e.to_string())?;
+        self.emit(Event::Changed);
+        Ok(id)
+    }
+
+    pub fn pause(&self, id: i64) -> Result<()> {
+        if let Some(r) = self.0.running.lock().unwrap().get_mut(&id) {
+            r.then = State::Paused;
+            r.cancel.cancel();
+            return Ok(());
+        }
+        if self.0.store.state(id) == Some(State::Queued) {
+            self.set_state(id, State::Paused, None);
+        }
+        Ok(())
+    }
+
+    pub fn resume(&self, id: i64) -> Result<()> {
+        if let Some(r) = self.0.running.lock().unwrap().get_mut(&id) {
+            r.then = State::Queued; // Covers "resume" pressed while still pausing.
+            return Ok(());
+        }
+        if matches!(self.0.store.state(id), Some(State::Paused | State::Failed)) {
+            self.set_state(id, State::Queued, None);
+            self.pump();
+        }
+        Ok(())
+    }
+
+    /// Removes from the list. Unfinished data is always deleted; `delete_file` also
+    /// deletes a completed file.
+    pub fn remove(&self, id: i64, delete_file: bool) -> Result<()> {
+        if let Some(r) = self.0.running.lock().unwrap().get_mut(&id) {
+            r.remove = Some(delete_file);
+            r.cancel.cancel();
+            return Ok(());
+        }
+        self.discard(id, delete_file)
+    }
+
+    fn discard(&self, id: i64, delete_file: bool) -> Result<()> {
+        use wormhole_engine::journal::{Journal, META, PART, with_suffix};
+        if let Some(item) = self.0.store.get(id).map_err(|e| e.to_string())? {
+            if item.state == State::Done {
+                if let Some(p) = item.path.filter(|_| delete_file) {
+                    match std::fs::remove_file(&p) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+                        _ => {}
+                    }
+                }
+            } else if let Some(t) = Journal::find(&item.dir, &item.url) {
+                let _ = std::fs::remove_file(with_suffix(&t, PART));
+                let _ = std::fs::remove_file(with_suffix(&t, META));
+            }
+        }
+        self.0.store.delete(id).map_err(|e| e.to_string())?;
+        self.emit(Event::Changed);
+        Ok(())
+    }
+
+    /// Stops everything, keeping progress for the next start.
+    pub async fn shutdown(&self) {
+        for r in self.0.running.lock().unwrap().values_mut() {
+            if r.then == State::Running {
+                r.then = State::Queued;
+            }
+            r.cancel.cancel();
+        }
+        for _ in 0..100 {
+            if self.0.running.lock().unwrap().is_empty() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+
+    pub fn live(&self) -> Vec<Live> {
+        let running = self.0.running.lock().unwrap();
+        let live = running.iter().map(|(&id, r)| {
+            let p = r.progress.borrow();
+            Live {
+                id,
+                name: p.name.clone(),
+                total: p.total,
+                done: p.done,
+                received: p.received,
+                connections: p.connections,
+                pieces: p.pieces.iter().map(|p| (p.start, p.pos, p.end, p.speed)).collect(),
+            }
+        });
+        live.collect()
+    }
+
+    fn set_state(&self, id: i64, s: State, error: Option<&str>) {
+        if let Err(e) = self.0.store.set_state(id, s, error) {
+            eprintln!("could not save state: {e}");
+        }
+        self.emit(Event::Changed);
+    }
+
+    /// Starts queued downloads while there is room. Call it after changes, and every
+    /// minute so the schedule takes effect.
+    pub fn pump(&self) {
+        let settings = self.settings();
+        if !within(settings.schedule, self.0.store.local_minute()) {
+            return;
+        }
+        let Ok(queue) = self.0.store.queued() else { return };
+        for item in queue {
+            let running = self.0.running.lock().unwrap();
+            if running.len() >= settings.parallel {
+                return;
+            }
+            let host = host(&item.url);
+            // The state is read again under the lock, so two calls cannot start one item twice.
+            if running.values().filter(|r| r.host == host).count() >= settings.parallel_per_server
+            {
+                continue;
+            }
+            drop(running);
+            self.start(item, settings.max_connections, false);
+        }
+    }
+
+    fn start(&self, item: Item, max: usize, fail_fast: bool) -> Option<watch::Receiver<Progress>> {
+        let mut running = self.0.running.lock().unwrap();
+        // Read again under the lock, so two calls cannot start one item twice.
+        if running.contains_key(&item.id) || self.0.store.state(item.id) != Some(State::Queued) {
+            return None;
+        }
+        let (tx, progress) = watch::channel(Progress::default());
+        let cancel = CancellationToken::new();
+        let r = Running {
+            host: host(&item.url),
+            cancel: cancel.clone(),
+            progress: progress.clone(),
+            then: State::Running,
+            remove: None,
+        };
+        running.insert(item.id, r);
+        self.set_state(item.id, State::Running, None);
+        drop(running);
+        let me = self.clone();
+        tokio::spawn(async move { me.run(item, cancel, tx, max, fail_fast).await });
+        Some(progress)
+    }
+
+    /// Takes over a browser download. It starts at once, ahead of the queue, and counts as
+    /// taken only when the same file is really arriving; otherwise the browser keeps it.
+    pub async fn capture(&self, new: NewDownload, size: Option<u64>, mime: Option<String>) -> Result<i64> {
+        let id = self.insert(new)?;
+        let item = self.0.store.get(id).map_err(|e| e.to_string())?.ok_or("removed")?;
+        let mut progress = self.start(item, self.settings().max_connections, true);
+        let is_html = |m: &Option<String>| m.as_deref().is_some_and(|m| m.starts_with("text/html"));
+        let check = |total: Option<u64>, got: &Option<String>| {
+            let wrong_size = size.is_some_and(|s| total.is_some_and(|t| t != s));
+            if wrong_size || is_html(got) && !is_html(&mime) {
+                return Err("the server sent something different".to_string());
+            }
+            Ok(id)
+        };
+        let arriving = async {
+            while let Some(p) = progress.as_mut() {
+                let ended = p.changed().await.is_err();
+                let now = p.borrow_and_update().clone();
+                if now.received > 0 {
+                    return check(now.total, &now.mime);
+                }
+                if ended {
+                    break;
+                }
+            }
+            // The state is saved just after the engine lets go of its progress channel.
+            for _ in 0..40 {
+                match self.0.store.get(id).ok().flatten() {
+                    Some(i) if i.state == State::Done => return check(i.total, &None),
+                    Some(i) if i.state == State::Failed => return Err(i.error.unwrap_or_default()),
+                    _ => tokio::time::sleep(std::time::Duration::from_millis(50)).await,
+                }
+            }
+            Err("could not start".into())
+        };
+        let limit = std::time::Duration::from_secs(8);
+        let result = tokio::time::timeout(limit, arriving).await.unwrap_or_else(|_| Err("no reply in time".into()));
+        if result.is_err() {
+            self.remove(id, true)?;
+        }
+        result
+    }
+
+    async fn run(
+        &self,
+        item: Item,
+        cancel: CancellationToken,
+        tx: watch::Sender<Progress>,
+        max: usize,
+        fail_fast: bool,
+    ) {
+        let (headers, name, sha256) = self.0.store.request(item.id).unwrap_or_default();
+        let existing = self.0.store.earlier(&item.url).map(|(path, len, etag)| Existing { path, len, etag });
+        let req = Request { url: item.url.clone(), headers, dir: item.dir.clone(), name, sha256, existing };
+        let opts = Options { max_connections: max, fail_fast, ..self.0.options.clone() };
+        let result = download(req, opts, cancel, tx).await;
+
+        let last = {
+            let running = self.0.running.lock().unwrap();
+            running.get(&item.id).map(|r| r.progress.borrow().clone()).unwrap_or_default()
+        };
+        if !last.name.is_empty() {
+            let _ = self.0.store.set_progress(item.id, &last.name, category(&last.name), last.total, last.done);
+        }
+        let r = self.0.running.lock().unwrap().remove(&item.id);
+        let (then, remove) = r.map_or((State::Paused, None), |r| (r.then, r.remove));
+        match result {
+            Ok(o) => self.completed(item.id, &o),
+            Err(EngineError::Cancelled) => {
+                let s = if then == State::Running { State::Paused } else { then };
+                self.set_state(item.id, s, None);
+            }
+            Err(e) => {
+                let error = e.to_string();
+                self.set_state(item.id, State::Failed, Some(&error));
+                let name = if last.name.is_empty() { item.name } else { last.name };
+                self.emit(Event::Failed { id: item.id, name, error });
+            }
+        }
+        if let Some(delete) = remove {
+            let _ = self.discard(item.id, delete);
+        }
+        self.pump();
+    }
+
+    fn completed(&self, id: i64, o: &Outcome) {
+        let name = o.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        if let Err(e) = self.0.store.complete(id, &name, category(&name), &o.path, o.bytes, o.etag.as_deref()) {
+            eprintln!("could not save history: {e}");
+        }
+        self.emit(Event::Changed);
+        self.emit(Event::Finished { id, name });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schedules_can_cross_midnight() {
+        assert!(within(None, 5));
+        assert!(within(Some((60, 120)), 60) && !within(Some((60, 120)), 120));
+        assert!(within(Some((1380, 360)), 10) && !within(Some((1380, 360)), 700));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn secrets_round_trip() {
+        let sealed = secret::protect(b"session=abc").unwrap();
+        assert!(!sealed.windows(3).any(|w| w == b"abc"));
+        assert_eq!(secret::unprotect(&sealed).unwrap(), b"session=abc");
+    }
+}

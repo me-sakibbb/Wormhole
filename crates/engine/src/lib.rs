@@ -1,0 +1,87 @@
+//! Wormhole's HTTP download engine.
+pub mod connection;
+pub mod controller;
+mod download;
+pub mod error;
+pub mod filename;
+pub mod hasher;
+pub mod hosts;
+pub mod journal;
+pub mod limiter;
+pub mod platform;
+pub mod probe;
+pub mod rangeset;
+pub mod sched;
+pub mod writer;
+
+pub use download::{Outcome, Piece, Progress, download};
+pub use error::{Error, Result};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+#[derive(Debug, Clone)]
+pub struct Request {
+    pub url: String,
+    /// Extra headers, such as cookies captured from the browser.
+    pub headers: Vec<(String, String)>,
+    pub dir: PathBuf,
+    /// Overrides the server's file name.
+    pub name: Option<String>,
+    pub sha256: Option<String>,
+    /// An earlier download of the same address, copied if the server's file is unchanged.
+    pub existing: Option<Existing>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Existing {
+    pub path: PathBuf,
+    pub len: u64,
+    pub etag: String,
+}
+
+/// Each speed technique has its own switch so it can be benchmarked alone.
+#[derive(Debug, Clone)]
+pub struct Options {
+    pub start_connections: usize,
+    pub max_connections: usize,
+    /// Tune the connection count while downloading.
+    pub adaptive: bool,
+    /// Use every address the server name resolves to.
+    pub all_addresses: bool,
+    pub steal: bool,
+    pub hedge: bool,
+    pub recycle: bool,
+    /// Largest single range request.
+    pub max_chunk: u64,
+    /// Bytes of RAM for data waiting to be written.
+    pub memory: usize,
+    pub writer_threads: usize,
+    /// Bypass the Windows file cache.
+    pub unbuffered: bool,
+    pub remember_hosts: bool,
+    /// Give up at once if the server refuses before any data arrives.
+    pub fail_fast: bool,
+    /// Shared by every download that should count towards one limit.
+    pub limiter: Arc<limiter::Limiter>,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            start_connections: 16,
+            max_connections: 128,
+            adaptive: true,
+            all_addresses: true,
+            steal: true,
+            hedge: true,
+            recycle: true,
+            max_chunk: 256 << 20,
+            memory: 512 << 20,
+            writer_threads: 4,
+            unbuffered: true,
+            remember_hosts: true,
+            fail_fast: false,
+            limiter: Default::default(),
+        }
+    }
+}

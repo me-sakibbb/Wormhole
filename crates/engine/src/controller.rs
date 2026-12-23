@@ -1,0 +1,236 @@
+//! Decides how many connections to run, from measured throughput alone.
+use std::time::{Duration, Instant};
+
+const GOOD_GAIN: f64 = 1.10;
+const KEEP_GAIN: f64 = 1.03;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Phase {
+    /// Doubling until extra connections stop helping.
+    Ramp,
+    /// Settled; try a nearby level now and then.
+    Hold { until: Instant },
+    /// Running a trial level; `base` is what we return to if it does not help.
+    Trial { base: usize, base_rate: f64 },
+}
+
+pub struct Controller {
+    target: usize,
+    max: usize,
+    /// Upper limit learned from the server refusing connections.
+    ceiling: usize,
+    fixed: bool,
+    phase: Phase,
+    previous: Option<(usize, f64)>,
+    level_since: Instant,
+    window: Option<(Instant, u64)>,
+    hold_for: Duration,
+    try_up: bool,
+    blocked_until: Option<Instant>,
+    /// How long to wait before testing a learned limit again.
+    retest: Duration,
+}
+
+impl Controller {
+    pub fn new(now: Instant, start: usize, max: usize, fixed: bool) -> Self {
+        let max = max.max(1);
+        Self {
+            target: start.clamp(1, max),
+            max,
+            ceiling: max,
+            fixed,
+            phase: Phase::Ramp,
+            previous: None,
+            level_since: now,
+            window: None,
+            hold_for: Duration::from_secs(8),
+            try_up: true,
+            blocked_until: None,
+            retest: Duration::from_secs(5),
+        }
+    }
+
+    pub fn target(&self) -> usize {
+        self.target
+    }
+
+    pub fn ceiling(&self) -> usize {
+        self.ceiling
+    }
+
+    /// The level worth remembering, given what was `known` before. Short downloads end
+    /// during the ramp; the last level measured there counts, but only to raise the figure.
+    pub fn best(&self, known: Option<usize>) -> Option<usize> {
+        match self.phase {
+            Phase::Ramp => self.previous.map(|(n, _)| n.max(known.unwrap_or(0))),
+            Phase::Trial { base, .. } => Some(base),
+            Phase::Hold { .. } => Some(self.target),
+        }
+    }
+
+    fn set(&mut self, now: Instant, n: usize) {
+        self.target = n.clamp(1, self.ceiling);
+        self.level_since = now;
+        self.window = None;
+    }
+
+    fn hold(&mut self, now: Instant) {
+        self.phase = Phase::Hold { until: now + self.hold_for };
+        self.window = None;
+    }
+
+    /// The server refused a connection while `healthy` others were working.
+    pub fn limit_hit(&mut self, now: Instant, healthy: usize, wait: Duration) {
+        self.ceiling = healthy.clamp(1, self.max).min(self.ceiling);
+        self.blocked_until = Some(now + wait.max(self.retest));
+        self.retest = (self.retest * 2).min(Duration::from_secs(120));
+        self.target = self.target.min(self.ceiling);
+        self.hold(now);
+    }
+
+    /// The server cannot serve ranges, so only one connection is useful.
+    pub fn force_single(&mut self) {
+        self.ceiling = 1;
+        self.max = 1;
+        self.target = 1;
+        self.fixed = true;
+    }
+
+    /// Call a few times a second with total bytes received and live connections.
+    pub fn tick(&mut self, now: Instant, bytes: u64, connected: usize) {
+        if self.blocked_until.is_some_and(|t| now >= t) {
+            // Let the ceiling creep back up in case the refusal was temporary.
+            self.ceiling = (self.ceiling + self.ceiling.div_ceil(4)).min(self.max);
+            self.blocked_until = (self.ceiling < self.max).then(|| now + self.retest);
+        }
+        if self.fixed {
+            return;
+        }
+        if let Phase::Hold { until } = self.phase
+            && now < until
+        {
+            return;
+        }
+
+        // Wait for connections to open and leave slow start before measuring.
+        let at_level = now - self.level_since;
+        // The ramp hurries, because short downloads end before a careful one pays off.
+        // Any overshoot is corrected by the downward trials later.
+        let ramp = matches!(self.phase, Phase::Ramp);
+        let settle = Duration::from_millis(if ramp { 300 } else { 1000 });
+        let ready = connected * 10 >= self.target * 8 && at_level >= settle;
+        if self.window.is_none() {
+            if ready || at_level >= Duration::from_secs(3) {
+                self.window = Some((now, bytes));
+            }
+            return;
+        }
+        let (t0, b0) = self.window.unwrap();
+        let length = Duration::from_millis(if ramp { 500 } else { 2000 });
+        if now - t0 < length {
+            return;
+        }
+        let rate = (bytes - b0) as f64 / (now - t0).as_secs_f64();
+
+        match self.phase {
+            Phase::Ramp => {
+                let gain = match self.previous {
+                    Some((_, before)) if before > 0.0 => rate / before,
+                    _ => f64::INFINITY,
+                };
+                if gain >= GOOD_GAIN && self.target < self.ceiling {
+                    self.previous = Some((self.target, rate));
+                    let next = self.target * 2;
+                    self.set(now, next);
+                } else {
+                    self.try_up = false;
+                    if gain < KEEP_GAIN && let Some((n, _)) = self.previous {
+                        self.set(now, n);
+                    }
+                    self.hold(now);
+                }
+            }
+            Phase::Hold { .. } => {
+                let n = self.target;
+                let up = (n + n.div_ceil(4)).min(self.ceiling);
+                let down = (n - n / 5).max(1);
+                let next = if self.try_up { up } else { down };
+                self.try_up = !self.try_up;
+                if next == n {
+                    self.hold(now);
+                } else {
+                    self.phase = Phase::Trial { base: n, base_rate: rate };
+                    self.set(now, next);
+                }
+            }
+            Phase::Trial { base, base_rate } => {
+                let gain = rate / base_rate.max(1.0);
+                let keep = if self.target > base { gain > 1.05 } else { gain > 0.99 };
+                if keep {
+                    // Keep going the same way soon, while conditions are changing.
+                    self.try_up = self.target > base;
+                    self.hold_for = Duration::from_secs(4);
+                } else {
+                    self.set(now, base);
+                    self.hold_for = (self.hold_for * 2).min(Duration::from_secs(60));
+                }
+                self.hold(now);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Runs the controller against a simulated server and returns the final level.
+    fn simulate(start: usize, secs: u64, rate: impl Fn(usize) -> f64) -> usize {
+        let t0 = Instant::now();
+        let mut c = Controller::new(t0, start, 128, false);
+        let mut bytes = 0.0;
+        for i in 1..secs * 4 {
+            bytes += rate(c.target()) / 4.0;
+            c.tick(t0 + Duration::from_millis(250 * i), bytes as u64, c.target());
+        }
+        c.best(None).unwrap()
+    }
+
+    #[test]
+    fn climbs_when_each_connection_is_capped() {
+        assert_eq!(simulate(8, 15, |n| n as f64 * 1e6), 128);
+    }
+
+    #[test]
+    fn stays_low_when_the_line_is_already_full() {
+        assert!(simulate(8, 60, |_| 1e8) <= 8);
+    }
+
+    #[test]
+    fn stops_near_the_knee() {
+        let n = simulate(8, 60, |n| (n as f64 * 1e6).min(30e6));
+        assert!((26..=64).contains(&n), "settled at {n}");
+    }
+
+    #[test]
+    fn short_downloads_still_teach_something() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(t0, 16, 128, false);
+        assert_eq!(c.best(None), None);
+        for i in 1..=20 {
+            c.tick(t0 + Duration::from_millis(100 * i), i * c.target() as u64 * 100_000, c.target());
+        }
+        assert_eq!(c.best(None), Some(32));
+        assert_eq!(c.best(Some(64)), Some(64));
+    }
+
+    #[test]
+    fn respects_refusals_then_recovers() {
+        let t = Instant::now();
+        let mut c = Controller::new(t, 32, 128, false);
+        c.limit_hit(t, 6, Duration::ZERO);
+        assert_eq!((c.target(), c.ceiling()), (6, 6));
+        c.tick(t + Duration::from_secs(31), 0, 6);
+        assert_eq!(c.ceiling(), 8);
+    }
+}

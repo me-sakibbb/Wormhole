@@ -1,0 +1,40 @@
+use std::io;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("invalid address: {0}")]
+    Url(String),
+    #[error("could not connect to {host}: {source}")]
+    Connect { host: String, source: io::Error },
+    #[error("network error: {0}")]
+    Network(String),
+    #[error("server answered HTTP {0}")]
+    Status(u16),
+    #[error("too many redirects")]
+    Redirects,
+    #[error("server sent an invalid reply: {0}")]
+    Protocol(String),
+    #[error("the file changed on the server during the download")]
+    Changed,
+    #[error("not enough disk space: need {need} bytes, {free} free")]
+    NoSpace { need: u64, free: u64 },
+    #[error("disk error: {0}")]
+    Disk(#[from] io::Error),
+    #[error("checksum mismatch: expected {expected}, got {actual}")]
+    Checksum { expected: String, actual: String },
+    #[error("cancelled")]
+    Cancelled,
+}
+
+impl Error {
+    /// Whether trying the same download again could plausibly work.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            Error::Connect { .. } | Error::Network(_) | Error::Changed => true,
+            Error::Status(s) => matches!(s, 401 | 403 | 408 | 410 | 425 | 429 | 500..=599),
+            _ => false,
+        }
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;

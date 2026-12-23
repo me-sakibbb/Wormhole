@@ -1,0 +1,45 @@
+import { invoke } from "@tauri-apps/api/core";
+
+export type State = "queued" | "running" | "paused" | "done" | "failed";
+export interface Item {
+  id: number; url: string; name: string; dir: string; state: State; total: number | null; done: number;
+  error: string | null; category: string; added: number; finished: number | null; path: string | null;
+}
+export interface Live {
+  id: number; name: string; total: number | null; done: number; received: number; connections: number;
+  pieces: [start: number, pos: number, end: number, speed: number][];
+}
+export interface Settings {
+  folder: string; sort_into_folders: boolean; max_connections: number; parallel: number;
+  parallel_per_server: number; speed_limit: number; watch_clipboard: boolean; schedule: [number, number] | null;
+}
+export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string }
+
+export const api = {
+  list: () => invoke<Item[]>("list"),
+  live: () => invoke<Live[]>("live"),
+  add: (download: NewDownload) => invoke<number>("add", { download }),
+  pause: (id: number) => invoke("pause", { id }),
+  resume: (id: number) => invoke("resume", { id }),
+  remove: (id: number, deleteFile: boolean) => invoke("remove", { id, deleteFile }),
+  settings: () => invoke<Settings>("settings"),
+  saveSettings: (settings: Settings) => invoke("save_settings", { settings }),
+  extensionFolder: () => invoke("extension_folder"),
+  open: (id: number, folder: boolean) => invoke("open", { id, folder }),
+};
+
+export function size(n: number | null): string {
+  if (n === null) return "unknown size";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let i = 0;
+  while (n >= 1000 && i < 4) { n /= 1000; i++; }
+  return `${n.toFixed(i === 0 || n >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+export function duration(s: number): string {
+  if (!isFinite(s)) return "";
+  s = Math.ceil(s);
+  if (s < 60) return `${s} s left`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s left`;
+  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min left`;
+}

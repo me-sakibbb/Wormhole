@@ -1,0 +1,93 @@
+//! Small Windows integrations.
+use std::fs::File;
+use std::io;
+use std::path::Path;
+
+/// Prevents sleep while alive.
+pub struct KeepAwake(#[allow(dead_code)] std::sync::mpsc::Sender<()>);
+
+impl Default for KeepAwake {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl KeepAwake {
+    pub fn new() -> Self {
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        // The request lasts as long as the thread that made it.
+        std::thread::spawn(move || {
+            #[cfg(windows)]
+            {
+                use windows_sys::Win32::System::Power::*;
+                // SAFETY: plain flag argument.
+                unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED) };
+            }
+            let _ = rx.recv();
+        });
+        Self(tx)
+    }
+}
+
+/// Turns sparse mode on, or off again once every byte is present. Some programs,
+/// such as Hyper-V, refuse sparse files.
+pub fn set_sparse(f: &File, on: bool) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::System::{IO::DeviceIoControl, Ioctl::FSCTL_SET_SPARSE};
+        let flag = on as u8;
+        let mut returned = 0u32;
+        // Failure is harmless: FAT drives have no sparse files and simply run slower.
+        // SAFETY: valid handle; the input buffer is one BOOLEAN as documented.
+        unsafe {
+            DeviceIoControl(
+                f.as_raw_handle() as _,
+                FSCTL_SET_SPARSE,
+                (&raw const flag).cast(),
+                1,
+                std::ptr::null_mut(),
+                0,
+                &mut returned,
+                std::ptr::null_mut(),
+            )
+        };
+    }
+    #[cfg(not(windows))]
+    let _ = (f, on);
+}
+
+/// Marks the file as coming from the internet so SmartScreen still checks it.
+pub fn mark_of_the_web(path: &Path, url: &url::Url) {
+    if cfg!(windows) {
+        let mut stream = path.as_os_str().to_owned();
+        stream.push(":Zone.Identifier");
+        // Only the site is recorded; full links can contain private tokens.
+        let origin = url.origin().ascii_serialization();
+        let _ = std::fs::write(stream, format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={origin}/\r\n"));
+    }
+}
+
+/// Renames, retrying briefly because virus scanners may hold new files open.
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(e) if tries < 20 && e.kind() == io::ErrorKind::PermissionDenied => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            r => return r,
+        }
+    }
+}
+
+/// Keeps downloads moving while other programs are busy.
+pub fn raise_priority() {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::Threading::*;
+        // SAFETY: the pseudo-handle for this process is always valid.
+        unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) };
+    }
+}

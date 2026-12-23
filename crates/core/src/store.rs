@@ -1,0 +1,166 @@
+//! SQLite storage.
+use crate::{Item, NewDownload, Settings, State, secret};
+use rusqlite::{Connection, OptionalExtension, Result, Row, params};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+pub struct Store(Mutex<Connection>);
+
+type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>);
+
+const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path";
+
+fn state_name(s: State) -> &'static str {
+    match s {
+        State::Queued => "queued",
+        State::Running => "running",
+        State::Paused => "paused",
+        State::Done => "done",
+        State::Failed => "failed",
+    }
+}
+
+fn parse_state(s: &str) -> State {
+    match s {
+        "queued" => State::Queued,
+        "running" => State::Running,
+        "done" => State::Done,
+        "failed" => State::Failed,
+        _ => State::Paused,
+    }
+}
+
+fn item(r: &Row) -> Result<Item> {
+    Ok(Item {
+        id: r.get(0)?,
+        url: r.get(1)?,
+        name: r.get(2)?,
+        dir: PathBuf::from(r.get::<_, String>(3)?),
+        state: parse_state(&r.get::<_, String>(4)?),
+        total: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
+        done: r.get::<_, i64>(6)? as u64,
+        error: r.get(7)?,
+        category: r.get(8)?,
+        added: r.get(9)?,
+        finished: r.get(10)?,
+        path: r.get::<_, Option<String>>(11)?.map(PathBuf::from),
+    })
+}
+
+impl Store {
+    pub fn open(path: &Path) -> Result<Self> {
+        let db = Connection::open(path)?;
+        db.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             CREATE TABLE IF NOT EXISTS downloads (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                 url TEXT NOT NULL, name TEXT NOT NULL, dir TEXT NOT NULL,
+                 state TEXT NOT NULL, total INTEGER, done INTEGER NOT NULL DEFAULT 0,
+                 error TEXT, category TEXT NOT NULL,
+                 added INTEGER NOT NULL DEFAULT (unixepoch()), finished INTEGER,
+                 path TEXT, etag TEXT, wanted_name TEXT, sha256 TEXT, headers BLOB);
+             CREATE INDEX IF NOT EXISTS by_url ON downloads (url);
+             CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
+             -- Whatever was running when the app closed carries on.
+             UPDATE downloads SET state = 'queued' WHERE state = 'running';",
+        )?;
+        Ok(Self(Mutex::new(db)))
+    }
+
+    fn db(&self) -> std::sync::MutexGuard<'_, Connection> {
+        self.0.lock().unwrap()
+    }
+
+    pub fn insert(&self, n: &NewDownload, name: &str, dir: &Path, category: &str) -> Result<i64> {
+        let state = state_name(if n.paused { State::Paused } else { State::Queued });
+        let headers = serde_json::to_vec(&n.headers).ok().filter(|_| !n.headers.is_empty());
+        let sealed = headers.and_then(|h| secret::protect(&h));
+        let db = self.db();
+        db.execute(
+            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![n.url, name, dir.to_string_lossy(), state, category, n.name, n.sha256, sealed],
+        )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    pub fn list(&self) -> Result<Vec<Item>> {
+        self.select("ORDER BY id DESC")
+    }
+
+    pub fn queued(&self) -> Result<Vec<Item>> {
+        self.select("WHERE state = 'queued' ORDER BY id")
+    }
+
+    fn select(&self, rest: &str) -> Result<Vec<Item>> {
+        let db = self.db();
+        let mut q = db.prepare(&format!("SELECT {COLUMNS} FROM downloads {rest}"))?;
+        q.query_map([], item)?.collect()
+    }
+
+    pub fn get(&self, id: i64) -> Result<Option<Item>> {
+        self.db().query_row(&format!("SELECT {COLUMNS} FROM downloads WHERE id = ?1"), [id], item).optional()
+    }
+
+    pub fn state(&self, id: i64) -> Option<State> {
+        let s: Result<String> = self.db().query_row("SELECT state FROM downloads WHERE id = ?1", [id], |r| r.get(0));
+        s.ok().map(|s| parse_state(&s))
+    }
+
+    pub fn request(&self, id: i64) -> Result<RequestParts> {
+        let q = "SELECT headers, wanted_name, sha256 FROM downloads WHERE id = ?1";
+        self.db().query_row(q, [id], |r| {
+            let sealed: Option<Vec<u8>> = r.get(0)?;
+            let plain = sealed.and_then(|s| secret::unprotect(&s));
+            let headers = plain.and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_default();
+            Ok((headers, r.get(1)?, r.get(2)?))
+        })
+    }
+
+    /// The latest completed download of this address: path, length and ETag.
+    pub fn earlier(&self, url: &str) -> Option<(PathBuf, u64, String)> {
+        let q = "SELECT path, total, etag FROM downloads
+                 WHERE url = ?1 AND state = 'done' AND etag IS NOT NULL ORDER BY id DESC LIMIT 1";
+        self.db()
+            .query_row(q, [url], |r| Ok((r.get::<_, String>(0)?.into(), r.get::<_, i64>(1)? as u64, r.get(2)?)))
+            .ok()
+    }
+
+    pub fn set_state(&self, id: i64, s: State, error: Option<&str>) -> Result<()> {
+        let q = "UPDATE downloads SET state = ?2, error = ?3 WHERE id = ?1";
+        self.db().execute(q, params![id, state_name(s), error]).map(drop)
+    }
+
+    pub fn set_progress(&self, id: i64, name: &str, category: &str, total: Option<u64>, done: u64) -> Result<()> {
+        let q = "UPDATE downloads SET name = ?2, category = ?3, total = ?4, done = ?5 WHERE id = ?1";
+        self.db().execute(q, params![id, name, category, total.map(|n| n as i64), done as i64]).map(drop)
+    }
+
+    pub fn complete(&self, id: i64, name: &str, category: &str, path: &Path, len: u64, etag: Option<&str>) -> Result<()> {
+        // The login details are no longer needed.
+        let q = "UPDATE downloads SET state = 'done', error = NULL, name = ?2, category = ?3, path = ?4,
+                 total = ?5, done = ?5, etag = ?6, finished = unixepoch(), headers = NULL WHERE id = ?1";
+        self.db().execute(q, params![id, name, category, path.to_string_lossy(), len as i64, etag]).map(drop)
+    }
+
+    pub fn delete(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM downloads WHERE id = ?1", [id]).map(drop)
+    }
+
+    pub fn settings(&self) -> Option<Settings> {
+        let s: String = self.db().query_row("SELECT json FROM settings", [], |r| r.get(0)).ok()?;
+        serde_json::from_str(&s).ok()
+    }
+
+    pub fn save_settings(&self, s: &Settings) -> Result<()> {
+        let json = serde_json::to_string(s).expect("settings are plain data");
+        let q = "INSERT INTO settings (id, json) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET json = ?1";
+        self.db().execute(q, [json]).map(drop)
+    }
+
+    /// Minutes since local midnight; SQLite already knows the time zone.
+    pub fn local_minute(&self) -> u16 {
+        let q = "SELECT strftime('%H', 'now', 'localtime') * 60 + strftime('%M', 'now', 'localtime')";
+        self.db().query_row(q, [], |r| r.get(0)).unwrap_or(0)
+    }
+}

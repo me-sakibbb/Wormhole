@@ -1,0 +1,167 @@
+// End-to-end test: a real browser, the extension, the relay and the app.
+// usage: node capture.mjs chrome|edge <folder with wormhole-app.exe and wormhole-host.exe>
+import { spawn, execFileSync } from "node:child_process";
+import { createHash, randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
+const [which, bin] = process.argv.slice(2);
+const exe = [
+  ...(which === "edge" ? ["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"]
+    : ["C:/Program Files/Google/Chrome/Application/chrome.exe", "C:/Program Files (x86)/Google/Chrome/Application/chrome.exe", `${process.env.LOCALAPPDATA}/Google/Chrome/Application/chrome.exe`]),
+].find(existsSync);
+if (!exe) { console.log(`${which}: not installed`); process.exit(2); }
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const root = mkdtempSync(join(tmpdir(), "wh-e2e-"));
+const [profile, data, ours, theirs] = ["profile", "data", "wormhole", "browser"].map((d) => { const p = join(root, d); mkdirSync(p); return p; });
+const env = { ...process.env, WORMHOLE_DATA: data, WORMHOLE_PIPE: `-test-${process.pid}` };
+
+// --- A site that behaves like real ones -------------------------------------------------
+const file = randomBytes(6_000_000);
+const hash = (b) => createHash("sha256").update(b).digest("hex");
+let used = 0;
+const seen = [];
+const site = createServer((q, r) => {
+  const path = q.url.split("?")[0];
+  seen.push(`${q.method} ${path} ${q.headers.range ?? ""}`);
+  const page = (html) => r.writeHead(200, { "Content-Type": "text/html" }).end(html);
+  const send = (name) => {
+    const h = { "Content-Type": "application/zip", ETag: '"1"', "Accept-Ranges": "bytes", "Content-Disposition": `attachment; filename="${name}"` };
+    const m = /bytes=(\d+)-(\d*)/.exec(q.headers.range ?? "");
+    if (!m) return r.writeHead(200, { ...h, "Content-Length": file.length }).end(file);
+    const [a, b] = [Number(m[1]), m[2] ? Number(m[2]) : file.length - 1];
+    r.writeHead(206, { ...h, "Content-Length": b - a + 1, "Content-Range": `bytes ${a}-${b}/${file.length}` }).end(file.subarray(a, b + 1));
+  };
+  const port = site.address().port;
+  switch (path) {
+    case "/": return page(`<a id=plain href=/plain.zip>a</a> <a id=private href=/private.zip>b</a> <a id=redirect href=/redirect>c</a>
+      <a id=once href=/once.zip>d</a> <a id=alt href=/alt.zip>e</a> <a id=small href=/small>f</a><form id=form method=post action=/form.zip><button>g</button></form>`);
+    case "/login": return r.writeHead(200, { "Set-Cookie": "session=ok; HttpOnly", "Content-Type": "text/html" }).end("ok");
+    case "/private.zip": return /session=ok/.test(q.headers.cookie ?? "") ? send("private.zip") : page("please log in");
+    case "/redirect": return r.writeHead(302, { Location: `http://localhost:${port}/redirected.zip` }).end();
+    case "/once.zip": return used++ ? r.writeHead(403).end() : send("once.zip");
+    case "/small": return r.writeHead(200, { "Content-Disposition": "attachment; filename=small.txt", "Content-Length": 2 }).end("hi");
+    case "/favicon.ico": return r.writeHead(404).end();
+    default: return send(path.slice(1));
+  }
+});
+await new Promise((r) => site.listen(0, "0.0.0.0", r));
+const base = `http://127.0.0.1:${site.address().port}`;
+
+// --- The app and the browser --------------------------------------------------------------
+{
+  const db = new DatabaseSync(join(data, "wormhole.db"));
+  db.exec("CREATE TABLE settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL)");
+  db.prepare("INSERT INTO settings VALUES (1, ?)").run(JSON.stringify({ folder: ours }));
+  db.close();
+}
+// The app registers itself with the browsers; put back whatever was there before.
+const keys = ["Google", "Microsoft"].map((v) => ["HKCU", "Software", v, v === "Google" ? "Chrome" : "Edge", "NativeMessagingHosts", "app.wormhole.host"].join("\\"));
+const reg = (...a) => { try { return String(execFileSync("reg", a, { stdio: ["ignore", "pipe", "ignore"] })); } catch { return ""; } };
+const registered = keys.map((k) => /REG_SZ\s+(.+?)\r?\n/.exec(reg("query", k, "/ve"))?.[1]);
+
+const startApp = () => spawn(join(resolve(bin), "wormhole-app.exe"), ["--hidden"], { env, stdio: "ignore" });
+let app = startApp();
+await sleep(2500);
+mkdirSync(join(profile, "Default"));
+writeFileSync(join(profile, "Default", "Preferences"), JSON.stringify({ download: { default_directory: theirs, prompt_for_download: false } }));
+const browser = spawn(exe, [`--user-data-dir=${profile}`, "--remote-debugging-pipe", "--enable-unsafe-extension-debugging", "--no-first-run", // Covered windows ignore simulated clicks.
+  "--disable-features=CalculateNativeWinOcclusion", "--disable-backgrounding-occluded-windows", "--no-default-browser-check", "about:blank"],
+  { env, stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
+let id = 0, buffer = "";
+const waiting = new Map(), logs = [];
+browser.stdio[4].on("data", (d) => {
+  buffer += d;
+  for (let i; (i = buffer.indexOf("\0")) >= 0; buffer = buffer.slice(i + 1)) {
+    const m = JSON.parse(buffer.slice(0, i));
+    if (m.id) waiting.get(m.id)?.(m);
+    else if (/consoleAPICalled|exceptionThrown/.test(m.method)) logs.push(JSON.stringify(m.params.args?.map((a) => a.value ?? a.description) ?? m.params.exceptionDetails));
+  }
+});
+const cdp = (method, params = {}, sessionId) => new Promise((ok, bad) => {
+  waiting.set(++id, (m) => (m.error ? bad(new Error(`${method}: ${m.error.message}`)) : ok(m.result)));
+  browser.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
+});
+
+const history = () => {
+  const db = new DatabaseSync(join(data, "wormhole.db"), { readOnly: true });
+  try { return db.prepare("SELECT name, state, error, path FROM downloads").all(); } finally { db.close(); }
+};
+const results = [];
+const check = (name, ok, extra = "") => { results.push(ok); console.log(`${which}: ${ok ? "ok  " : "FAIL"} ${name} ${ok ? "" : extra}`); };
+const names = (dir) => readdirSync(dir).filter((f) => !/crdownload|tmp$|\.wh/.test(f));
+const arrives = async (dir, name) => {
+  for (let i = 0; i < 60; i++) {
+    if (names(dir).includes(name)) { await sleep(150); return hash(readFileSync(join(dir, name))) === hash(file); }
+    await sleep(200);
+  }
+  return false;
+};
+try {
+  const ext = await cdp("Extensions.loadUnpacked", { path: resolve(import.meta.dirname, "../../extension") });
+  check("extension has the registered ID", readFileSync(join(data, "app.wormhole.host.json"), "utf8").includes(ext.id), ext.id);
+  await sleep(800);
+  const { targetInfos } = await cdp("Target.getTargets");
+  const attach = async (t) => (await cdp("Target.attachToTarget", { targetId: t.targetId, flatten: true })).sessionId;
+  const tab = await attach(targetInfos.find((t) => t.type === "page"));
+  const worker = targetInfos.find((t) => t.type === "service_worker" && t.url.includes(ext.id));
+  const inWorker = worker && await attach(worker);
+  if (worker) await cdp("Runtime.enable", {}, inWorker);
+  /** What the browser thinks happened, for failure reports. */
+  const downloads = async () => {
+    const expression = `chrome.downloads.search({}).then((l) => l.map((d) => [d.url.split("/").pop(), d.state, d.error, d.filename].join(" ")))`;
+    const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, inWorker).catch((e) => ({ result: { value: String(e) } }));
+    return JSON.stringify(r.result.value ?? r.exceptionDetails ?? r);
+  };
+  const go = async (url) => { await cdp("Page.navigate", { url }, tab); await cdp("Page.bringToFront", {}, tab); await sleep(700); };
+  const click = async (sel, modifiers = 0) => {
+    const { result } = await cdp("Runtime.evaluate", { returnByValue: true, expression: `(()=>{const r=document.querySelector("${sel}").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()` }, tab);
+    for (const type of ["mousePressed", "mouseReleased"])
+      await cdp("Input.dispatchMouseEvent", { type, x: result.value[0], y: result.value[1], button: "left", clickCount: 1, modifiers }, tab);
+  };
+  const report = (dir) => `ours=${names(ours)} theirs=${names(theirs)} logs=${logs.splice(0)}`;
+
+  await go(`${base}/login`);
+  await go(base);
+  await click("#plain");
+  check("plain link goes to Wormhole", await arrives(ours, "plain.zip"), report());
+  await click("#private");
+  check("logged-in download works", await arrives(ours, "private.zip"), report());
+  await click("#redirect");
+  check("redirect to another site works", await arrives(ours, "redirected.zip"), report());
+  await click("#once");
+  check("single-use link stays in the browser", await arrives(theirs, "once.zip"), report());
+  await click("#alt", 1);
+  check("Alt+click stays in the browser", await arrives(theirs, "alt.zip"), report());
+  await sleep(4200);
+  await click("#small");
+  await sleep(1500);
+  check("small file stays in the browser", names(theirs).includes("small.txt"), report());
+  await click("#form button");
+  check("form download stays in the browser", await arrives(theirs, "form.zip"), report());
+  check("form was sent only once", seen.filter((s) => s.includes("/form.zip")).length === 1);
+
+  app.kill();
+  await sleep(800);
+  await go(`${base}/`);
+  await click("#plain");
+  check("a closed app is started when needed", await arrives(ours, "plain (1).zip"), `${report()}\n  requests: ${seen.slice(-4)}\n  browser: ${await downloads()}\n  app: ${JSON.stringify(history())}`);
+  check("nothing was downloaded twice", names(ours).length === 4 && names(theirs).length === 4, report());
+} catch (e) {
+  check("test ran to the end", false, e.stack + logs);
+} finally {
+  browser.kill();
+  app.kill();
+  // The relay started its own copy of the app; stop only the one from this folder.
+  const path = join(resolve(bin), "wormhole-app.exe").replaceAll("'", "''");
+  try { execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process wormhole-app -ErrorAction SilentlyContinue | Where-Object Path -eq '${path}' | Stop-Process -Force`]); } catch {}
+  keys.forEach((k, i) => (registered[i] ? reg("add", k, "/ve", "/d", registered[i], "/f") : reg("delete", k, "/f")));
+  site.close();
+  await sleep(1000);
+  try { rmSync(root, { recursive: true, force: true, maxRetries: 5 }); } catch {}
+}
+process.exit(results.every(Boolean) ? 0 : 1);

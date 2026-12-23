@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Wormhole</title>
+  <link rel="stylesheet" href="ui.css" />
+  <body class="popup">
+    <h1>Wormhole</h1>
+    <p id="status" role="status">Checking the app…</p>
+    <label class="check"><input type="checkbox" id="enabled" /> Send downloads to Wormhole</label>
+    <label>Leave files smaller than (MB) to the browser <input type="number" id="minSize" min="0" step="any" /></label>
+    <label>File types to leave alone <input id="skipTypes" placeholder="pdf, torrent" /></label>
+    <label>Sites to leave alone <input id="skipSites" placeholder="example.com" /></label>
+    <p>Hold Alt while clicking to use the browser once.</p>
+    <button id="show">Open Wormhole</button>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

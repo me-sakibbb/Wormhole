@@ -1,0 +1,6 @@
+/target
+node_modules
+dist
+*.whpart
+*.whmeta
+/app/src-tauri/gen/schemas

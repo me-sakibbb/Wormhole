@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/engine", "crates/core", "crates/ipc", "crates/host", "crates/cli", "crates/testserver", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+tokio = { version = "1.55", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "signal"] }
+tokio-util = "0.7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.11"
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
+
+# For trying things out: nearly release speed, much quicker to rebuild.
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

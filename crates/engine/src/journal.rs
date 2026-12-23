@@ -1,0 +1,72 @@
+//! Crash-safe progress record kept next to a partial download.
+use crate::rangeset::RangeSet;
+use serde::{Deserialize, Serialize};
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
+
+pub const PART: &str = "whpart";
+pub const META: &str = "whmeta";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Journal {
+    pub version: u32,
+    /// The address as requested, before redirects.
+    pub url: String,
+    pub name: String,
+    pub len: u64,
+    pub etag: Option<String>,
+    pub last_modified: Option<String>,
+    pub done: Vec<(u64, u64)>,
+}
+
+pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut s = path.as_os_str().to_owned();
+    s.push(".");
+    s.push(suffix);
+    s.into()
+}
+
+impl Journal {
+    pub fn done_set(&self) -> RangeSet {
+        RangeSet::from_ranges(&self.done)
+    }
+
+    pub fn load(target: &Path) -> Option<Self> {
+        let j: Self = serde_json::from_slice(&fs::read(with_suffix(target, META)).ok()?).ok()?;
+        let part = fs::metadata(with_suffix(target, PART)).ok()?;
+        let sane = j.version == 1 && part.len() == j.len && j.done.iter().all(|&(s, e)| s < e && e <= j.len);
+        sane.then_some(j)
+    }
+
+    /// Finds an unfinished download of `url` in `dir`.
+    pub fn find(dir: &Path, url: &str) -> Option<PathBuf> {
+        for entry in fs::read_dir(dir).ok()?.flatten() {
+            let path = entry.path();
+            if path.extension().is_some_and(|e| e == META) {
+                let target = path.with_extension("");
+                if Self::load(&target).is_some_and(|j| j.url == url) {
+                    return Some(target);
+                }
+            }
+        }
+        None
+    }
+
+    /// `self.done` must describe writes issued before this call: the data is flushed
+    /// to disk first, so the record never claims bytes a power cut could lose.
+    pub fn save(&self, target: &Path) -> io::Result<()> {
+        OpenOptions::new().write(true).open(with_suffix(target, PART))?.sync_data()?;
+        let meta = with_suffix(target, META);
+        let tmp = with_suffix(&meta, "tmp");
+        let mut f = File::create(&tmp)?;
+        f.write_all(&serde_json::to_vec(self)?)?;
+        f.sync_all()?;
+        drop(f);
+        fs::rename(tmp, meta)
+    }
+
+    pub fn remove(target: &Path) {
+        let _ = fs::remove_file(with_suffix(target, META));
+    }
+}

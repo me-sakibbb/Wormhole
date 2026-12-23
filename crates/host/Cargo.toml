@@ -1,0 +1,8 @@
+[package]
+name = "wormhole-host"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+wormhole-ipc = { path = "../ipc" }
+serde_json.workspace = true

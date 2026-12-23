@@ -1,0 +1,20 @@
+[package]
+name = "wormhole-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+wormhole-engine = { path = "../engine" }
+tokio.workspace = true
+tokio-util.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+rusqlite = { version = "0.44", features = ["bundled"] }
+url = "2.5"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+wormhole-testserver = { path = "../testserver" }
+tempfile = "3"
