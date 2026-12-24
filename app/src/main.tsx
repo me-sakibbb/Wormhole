@@ -57,7 +57,7 @@ function App() {
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
   const search = useRef<HTMLInputElement>(null);
-  const all = useMemo(() => items ?? [], [items]);
+  const all = useMemo(() => (items ?? []).filter((i) => i.stopping !== "removing"), [items]);
   const live = useLive(all.some((i) => i.state === "running"));
 
   const run = useCallback((p: Promise<unknown>) => { p.catch((e) => setToast({ text: String(e), bad: true })); }, []);
@@ -65,7 +65,8 @@ function App() {
   useEffect(() => {
     refresh();
     run(api.settings().then(setSettings));
-    const stops = [listen("changed", refresh), listen<string>("offer", (e) => setAdding((now) => now ?? e.payload))];
+    const stops = [listen("changed", refresh), listen<string>("offer", (e) => setAdding((now) => now ?? e.payload)),
+      listen<number>("started", (e) => { setView("All"); setQuery(""); setSelected(e.payload); })];
     return () => stops.forEach((s) => s.then((stop) => stop()));
   }, [refresh, run]);
   useEffect(() => {
@@ -98,10 +99,10 @@ function App() {
   const order = [...groups.values()].flat();
   const item = page ? undefined : all.find((i) => i.id === selected);
   const speed = [...live.values()].reduce((s, l) => s + l.speed, 0);
-  const running = all.filter((i) => i.state === "running").length;
+  const running = all.filter((i) => i.state === "running" && !i.stopping).length;
   const waiting = all.filter((i) => i.state === "queued").length;
-  const paused = all.filter((i) => i.state === "paused");
-  const pausable = all.filter((i) => i.state === "running" || i.state === "queued");
+  const paused = all.filter((i) => i.state === "paused" || i.stopping);
+  const pausable = all.filter((i) => (i.state === "running" || i.state === "queued") && !i.stopping);
 
   const copy = (i: Item) => run(navigator.clipboard.writeText(i.url).then(() => setToast({ text: "Link copied.", bad: false })));
   const move = async (i: Item) => { const dir = await pickFolder(i.move_to ?? i.dir); if (dir) await api.setFolder(i.id, dir); };
@@ -112,7 +113,7 @@ function App() {
     paused: { label: "Resume", icon: "play" as const, run: () => run(api.resume(i.id)) },
     failed: { label: "Try again", icon: "retry" as const, run: () => run(api.resume(i.id)) },
     done: { label: "Open", icon: "open" as const, run: () => run(api.open(i.id, false)) },
-  })[i.state];
+  })[i.stopping ? "paused" : i.state];
   const showFolder = (i: Item): Command => ({ label: i.state === "done" ? "Show in folder" : "Open folder", icon: "folder", run: () => run(api.open(i.id, true)) });
   const changeFolder = (i: Item): Command => ({ label: i.state === "done" ? "Move to folder" : "Change folder", icon: "move", run: () => run(move(i)) });
   const remove = (i: Item): Command => ({ label: "Remove", icon: "remove", danger: true, run: () => setRemoving(i) });
@@ -231,13 +232,13 @@ function Row({ item, live, selected, main, onSelect, onOpen, onMenu }: {
   const total = live?.total ?? item.total;
   const done = live ? live.done : item.done;
   const amount = total ? `${size(done)} of ${size(total)}` : size(done);
-  const arriving = live && live.done + live.received > 0;
+  const arriving = live && !item.stopping && live.done + live.received > 0;
   const status = {
     queued: "Waiting for its turn",
     paused: `Paused at ${amount}`,
     done: [size(item.total), item.error].filter(Boolean).join(", "),
     failed: item.error ?? "Failed",
-    running: arriving ? amount : "Connecting",
+    running: item.stopping ? "Pausing" : arriving ? amount : "Connecting",
   }[item.state];
   return (
     <li className={`${item.state} ${selected ? "selected" : ""}`} onContextMenu={(e) => { e.preventDefault(); onMenu(e.clientX, e.clientY); }}>
@@ -248,7 +249,7 @@ function Row({ item, live, selected, main, onSelect, onOpen, onMenu }: {
           <span className="status">{status}</span>
         </span>
         {arriving && <span className="figures"><b>{size(live.speed)}/s</b><span>{total && live.speed > 0 ? `${duration((total - done) / live.speed)} left` : ""}</span></span>}
-        {item.state !== "done" && <progress max={total || 1} value={total ? done : item.state === "running" ? undefined : 0} aria-label="Progress" />}
+        {item.state !== "done" && <progress max={total || 1} value={total ? done : item.state === "running" && !item.stopping ? undefined : 0} aria-label="Progress" />}
       </button>
       <div className="actions">
         <IconButton icon={main.icon} label={main.label} onClick={main.run} />

@@ -28,6 +28,7 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 
 ## Engine invariants
 - Once any byte of a reply is dropped, that reply cannot be used again: everything after it would land in the wrong place. Extend the piece before dropping data (`Ctx::receive`). Breaking this once corrupted files.
+- Pausing gives queued writes one second (`Writer::hurry`) and drops the rest: a slow disk once needed 21 s, and the button seemed dead. Dropped data is never marked as done. `Item::stopping` shows the click at once.
 - The journal is saved only after the data is flushed, so it never claims bytes that a crash could lose.
 - We compare ETag, Last-Modified and length on every reply ourselves, and do not send `If-Range`.
 - Mirror data needs a known SHA-256 or an equal strong ETag. The checksum is stored in the journal so that the check survives a restart.
@@ -47,12 +48,14 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 - `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
 - The user wants no gradients, no emojis and no generic decoration. Teal is the only accent; amber marks data that is arriving.
 - Icons are characters of the icon font that comes with Windows, listed in `ui.tsx`.
+- `extension/button.js` (the button on videos) runs inside websites: `fromButton` in `background.js` must check everything it sends. Its styles are set inline with `!important`; an `all: initial !important` in `:host` once wiped its position.
 - Settings save on every change. Dialogs focus their first field, or else the harmless button, which must come first in the footer.
 
 ## Tests
 - The stream tests need ffmpeg on PATH and silently pass without it.
 - `crates/testserver` misbehaves according to the query string; the options are listed at the top of its `lib.rs`.
 - Tests in `downloads.rs` that judge speed use `get_alone` or `simple_alone`, because parallel tests slow them down.
+- Only one app can run at a time, so the browser tests fail while the user's own copy is open. A build with another identifier avoids that: `pnpm tauri build --no-bundle --config '{"identifier":"app.wormhole.test"}'` with its own `CARGO_TARGET_DIR`.
 - Set `WORMHOLE_DATA` when running the app in a test, so that it leaves the real download list alone. `WORMHOLE_PIPE` separates the pipe name.
 - Running the app registers the native messaging host under HKCU for Chrome and Edge. `capture.mjs` restores the old value; anything else that starts the app must clean up itself.
 - The extension ID `fmadlehgpjklofhbimecedencjgdfcip` is fixed by the key in the manifest and must match `crates/ipc`.

@@ -487,7 +487,11 @@ impl Job {
             }
         };
 
-        // Let connections hand over what they hold, then empty the write queue.
+        // Let connections hand over what they hold, then empty the write queue. A slow disk can
+        // need half a minute for that, which is too long for someone who pressed Pause.
+        if matches!(result, Err(Error::Cancelled)) {
+            ctx.writer.hurry(Duration::from_secs(1));
+        }
         ctx.stop.cancel();
         if tokio::time::timeout(Duration::from_secs(3), async { while workers.join_next().await.is_some() {} })
             .await

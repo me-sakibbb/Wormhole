@@ -8,11 +8,15 @@ A download manager for Windows that opens many connections per file and tunes it
 
 Hold Alt while clicking a link to leave that download to the browser.
 
+When the browser hands over a download, the Wormhole window opens with it selected.
+
+Videos show a "Download video" button while they start and while the pointer moves over them. It can be turned off in the extension's popup, for all sites or for one. After updating Wormhole, press the reload button of the extension on the browser's extensions page.
+
 ## Videos and torrents
 | Type | How to start it | Notes |
 |---|---|---|
-| HLS and DASH streams | Play the video, then open the extension's popup. Or paste the `.m3u8` or `.mpd` address | Live broadcasts, copy-protected streams and streams that change format part-way are refused |
-| Video pages such as YouTube | Paste the address, or use "Find the video on this page" in the popup | Needs yt-dlp and Deno: Settings, "Videos and torrents", "Install" next to "Video tools". Site terms may restrict downloading |
+| HLS and DASH streams | Press "Download video" on the video, or pick it in the extension's popup. Or paste the `.m3u8` or `.mpd` address | Live broadcasts, copy-protected streams and streams that change format part-way are refused |
+| Video pages such as YouTube | Press "Download video" on the video, paste the address, or use "Find the video on this page" in the popup | Needs yt-dlp and Deno: Settings, "Videos and torrents", "Install" next to "Video tools". Site terms may restrict downloading |
 | Torrents | Paste a magnet link or `.torrent` address, or open a torrent file | Web seeds are used together with peers. Parts are shared while downloading, never afterwards |
 
 Joining separate picture and sound needs ffmpeg. An installed copy on PATH is used; otherwise "Install" next to "Video tools" fetches one.

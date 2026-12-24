@@ -5,7 +5,8 @@ use std::alloc::{Layout, alloc, dealloc};
 use std::fs::{File, OpenOptions};
 use std::io;
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 pub const BUF: usize = 1 << 20;
@@ -74,6 +75,8 @@ pub struct Writer {
     memory: Arc<Semaphore>,
     pool: Arc<Mutex<Vec<Buf>>>,
     failure: Arc<Mutex<Option<io::Error>>>,
+    /// Whatever is still queued after this moment is dropped.
+    give_up: Arc<OnceLock<Instant>>,
 }
 
 fn open(path: &Path, unbuffered: bool) -> io::Result<File> {
@@ -145,15 +148,17 @@ impl Writer {
         let (tx, rx) = crossbeam_channel::unbounded::<Job>();
         let pool = Arc::new(Mutex::new(Vec::new()));
         let failure = Arc::new(Mutex::new(None));
+        let give_up = Arc::new(OnceLock::new());
         let mut handles = Vec::new();
         for _ in 0..threads.max(1) {
             // Windows serialises writes that share a file handle, so each thread opens its own.
             let normal = open(path, false).map_err(Error::Disk)?;
             let direct = if unbuffered { open(path, true).ok() } else { None };
-            let (rx, pool, failure, sched) = (rx.clone(), pool.clone(), failure.clone(), sched.clone());
+            let (rx, pool, failure, give_up, sched) = (rx.clone(), pool.clone(), failure.clone(), give_up.clone(), sched.clone());
             handles.push(std::thread::spawn(move || {
                 for Job { offset, mut buf, _permit } in rx {
-                    if failure.lock().unwrap().is_some() {
+                    let late = give_up.get().is_some_and(|&t| Instant::now() > t);
+                    if late || failure.lock().unwrap().is_some() {
                         continue;
                     }
                     let aligned = buf.len() % PAGE == 0 && offset % PAGE as u64 == 0;
@@ -176,6 +181,7 @@ impl Writer {
             memory: Arc::new(Semaphore::new((memory / BUF).max(4))),
             pool,
             failure,
+            give_up,
         })
     }
 
@@ -196,6 +202,12 @@ impl Writer {
         self.failure.lock().unwrap().as_ref().map(|e| io::Error::new(e.kind(), e.to_string()))
     }
 
+    /// Drops what cannot be written within this time. It is never marked as done, so
+    /// resuming fetches it again.
+    pub fn hurry(&self, limit: Duration) {
+        let _ = self.give_up.set(Instant::now() + limit);
+    }
+
     /// Writes everything queued and stops the threads.
     pub fn close(mut self) -> Result<()> {
         self.tx.take();
@@ -203,5 +215,37 @@ impl Writer {
             let _ = t.join();
         }
         self.take_error().map_or(Ok(()), |e| Err(Error::Disk(e)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sched::Tuning;
+
+    #[tokio::test]
+    async fn data_dropped_when_closing_early_is_never_marked_done() {
+        for (limit, all) in [(None, true), (Some(Duration::ZERO), false)] {
+            let dir = tempfile::TempDir::new().unwrap();
+            let (path, len) = (dir.path().join("a"), 64 * BUF as u64);
+            prepare(&path, Some(len)).unwrap();
+            let tuning = Tuning { steal: false, hedge: false, recycle: false, max_chunk: len };
+            let sched = Arc::new(Sched::new(len, Default::default(), tuning));
+            let w = Writer::new(&path, sched.clone(), 1, len as usize, true).unwrap();
+            for i in 0..64 {
+                let (mut buf, permit) = w.buffer().await;
+                buf.push(&vec![7; BUF], BUF);
+                w.write(i * BUF as u64, buf, permit);
+            }
+            if let Some(d) = limit {
+                w.hurry(d);
+            }
+            w.close().unwrap();
+            let data = std::fs::read(&path).unwrap();
+            for (s, e) in sched.done().to_vec() {
+                assert!(data[s as usize..e as usize].iter().all(|&b| b == 7));
+            }
+            assert_eq!(sched.done().total() == len, all);
+        }
     }
 }

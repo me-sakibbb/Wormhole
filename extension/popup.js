@@ -5,6 +5,8 @@ const words = (s) => s.toLowerCase().split(/[\s,]+/).map((w) => w.replace(/^(htt
 
 const rules = await loadRules();
 $("enabled").checked = rules.enabled;
+$("button").checked = rules.button;
+$("button").onchange = () => chrome.storage.local.set({ button: $("button").checked });
 $("minSize").value = rules.minSize / 1e6;
 $("skipTypes").value = rules.skipTypes.join(", ");
 $("skipSites").value = rules.skipSites.join(", ");

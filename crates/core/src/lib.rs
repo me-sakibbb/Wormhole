@@ -29,6 +29,13 @@ pub enum State {
     Failed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Stopping {
+    Pausing,
+    Removing,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
     pub id: i64,
@@ -39,6 +46,8 @@ pub struct Item {
     /// Where the file goes once it is finished, if the user changed the folder.
     pub move_to: Option<PathBuf>,
     pub state: State,
+    /// Set while a running download is coming to a stop, which can take a moment.
+    pub stopping: Option<Stopping>,
     pub total: Option<u64>,
     pub done: u64,
     pub error: Option<String>,
@@ -245,7 +254,16 @@ impl Manager {
     }
 
     pub fn list(&self) -> Result<Vec<Item>> {
-        self.0.store.list().map_err(|e| e.to_string())
+        let mut list = self.0.store.list().map_err(|e| e.to_string())?;
+        let running = self.0.running.lock().unwrap();
+        for i in &mut list {
+            i.stopping = running.get(&i.id).and_then(|r| match (r.remove, r.then) {
+                (Some(_), _) => Some(Stopping::Removing),
+                (None, State::Paused) => Some(Stopping::Pausing),
+                _ => None,
+            });
+        }
+        Ok(list)
     }
 
     pub fn settings(&self) -> Settings {
@@ -323,6 +341,7 @@ impl Manager {
         if let Some(r) = self.0.running.lock().unwrap().get_mut(&id) {
             r.then = State::Paused;
             r.cancel.cancel();
+            self.emit(Event::Changed);
             return Ok(());
         }
         if self.0.store.state(id) == Some(State::Queued) {
@@ -333,7 +352,10 @@ impl Manager {
 
     pub fn resume(&self, id: i64) -> Result<()> {
         if let Some(r) = self.0.running.lock().unwrap().get_mut(&id) {
-            r.then = State::Queued; // Covers "resume" pressed while still pausing.
+            if r.cancel.is_cancelled() {
+                r.then = State::Queued; // Pressed while still pausing.
+                self.emit(Event::Changed);
+            }
             return Ok(());
         }
         if matches!(self.0.store.state(id), Some(State::Paused | State::Failed)) {
@@ -379,6 +401,7 @@ impl Manager {
         if let Some(r) = self.0.running.lock().unwrap().get_mut(&id) {
             r.remove = Some(delete_file);
             r.cancel.cancel();
+            self.emit(Event::Changed);
             return Ok(());
         }
         self.discard(id, delete_file)
@@ -601,7 +624,8 @@ impl Manager {
         let (then, remove) = r.map_or((State::Paused, None), |r| (r.then, r.remove));
         match result {
             Ok(o) => self.completed(item.id, &o).await,
-            Err(EngineError::Cancelled) => {
+            // A connection that breaks while stopping is no failure.
+            Err(e) if matches!(e, EngineError::Cancelled) || then != State::Running || remove.is_some() => {
                 let s = if then == State::Running { State::Paused } else { then };
                 self.set_state(item.id, s, None);
             }

@@ -45,6 +45,13 @@ const site = createServer((q, r) => {
     case "/": return page(`<a id=plain href=/plain.zip>a</a> <a id=private href=/private.zip>b</a> <a id=redirect href=/redirect>c</a>
       <a id=once href=/once.zip>d</a> <a id=alt href=/alt.zip>e</a> <a id=small href=/small>f</a><form id=form method=post action=/form.zip><button>g</button></form>`);
     case "/film": return page(`<title>My film</title><script>fetch("/hls/out.m3u8")</script>`);
+    case "/clip.mp4": try { return r.writeHead(200, { "Content-Type": "video/mp4" }).end(readFileSync(join(root, "clip.mp4"))); } catch { return r.writeHead(404).end(); }
+    case "/watch": return page(`<title>A clip</title><body style="margin:60px"><video muted autoplay width=640 height=360 src=/clip.mp4></video>`);
+    // As real players do: the picture comes from memory, after a main playlist and one inside it.
+    case "/player": return page(`<title>Blob film</title><body style="margin:60px"><video muted width=640 height=360></video><script>(async () => {
+      await fetch("/hls/main.m3u8"); await fetch("/hls/out.m3u8");
+      const v = document.querySelector("video"); v.src = URL.createObjectURL(await (await fetch("/clip.mp4")).blob()); v.play();
+    })()</script>`);
     case "/login": return r.writeHead(200, { "Set-Cookie": "session=ok; HttpOnly", "Content-Type": "text/html" }).end("ok");
     case "/private.zip": return /session=ok/.test(q.headers.cookie ?? "") ? send("private.zip") : page("please log in");
     case "/redirect": return r.writeHead(302, { Location: `http://localhost:${port}/redirected.zip` }).end();
@@ -145,6 +152,8 @@ try {
   await go(base);
   await click("#plain");
   check("plain link goes to Wormhole", await arrives(ours, "plain.zip"), report());
+  const window = () => String(execFileSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${app.pid}).MainWindowTitle`])).trim();
+  check("the hidden app opens its window when a download starts", window() === "Wormhole", window());
   await click("#private");
   check("logged-in download works", await arrives(ours, "private.zip"), report());
   await click("#redirect");
@@ -183,6 +192,31 @@ try {
     for (let i = 0; i < 60 && !names(ours).includes("My film.mp4"); i++) await sleep(200);
     check("the stream arrives as one video", names(ours).includes("My film.mp4"), `${report()} ${JSON.stringify(history())}`);
     await cdp("Target.closeTarget", { targetId });
+
+    execFileSync("ffmpeg", "-v error -f lavfi -i testsrc2=size=640x360:duration=20 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart clip.mp4".split(" "), { cwd: root });
+    writeFileSync(join(root, "hls", "main.m3u8"), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180\nout.m3u8\n");
+    /** Clicks the button; its insides are hidden from the page, so by position. */
+    const press = async (path) => {
+      await go(base + path);
+      for (let i = 0; i < 20; i++) {
+        const find = `(() => { const h = [...document.documentElement.children].at(-1); const r = h.getBoundingClientRect(); const v = document.querySelector("video").getBoundingClientRect(); return h.localName === "div" && r.width && r.right <= v.right && r.left >= v.left && r.top >= v.top && r.bottom <= v.bottom ? [r.x + 40, r.y + r.height / 2] : null; })()`;
+        const at = (await cdp("Runtime.evaluate", { expression: find, returnByValue: true }, tab)).result.value;
+        if (at) {
+          if (process.env.SHOT) writeFileSync(`${process.env.SHOT}${path.slice(1)}.png`, Buffer.from((await cdp("Page.captureScreenshot", {}, tab)).data, "base64"));
+          for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: at[0], y: at[1], button: "left", clickCount: 1 }, tab);
+          await sleep(1500);
+          if (process.env.SHOT) writeFileSync(`${process.env.SHOT}${path.slice(1)}-sent.png`, Buffer.from((await cdp("Page.captureScreenshot", {}, tab)).data, "base64"));
+          return true;
+        }
+        await sleep(200);
+      }
+      return false;
+    };
+    const saved = async (name) => { for (let i = 0; i < 50 && !names(ours).includes(name); i++) await sleep(200); return names(ours).includes(name); };
+    check("a video gets a download button", await press("/watch"), report());
+    check("the button downloads the video", await saved("clip.mp4"), `${report()} ${JSON.stringify(history())}`);
+    check("a player gets a download button", await press("/player"), report());
+    check("the button downloads the player's stream", await saved("Blob film.mp4"), `${report()} ${JSON.stringify(history())}`);
   }
 
   app.kill();

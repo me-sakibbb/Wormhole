@@ -56,6 +56,7 @@ fn item(r: &Row) -> Result<Item> {
         name: r.get(2)?,
         dir: PathBuf::from(r.get::<_, String>(3)?),
         state: parse_state(&r.get::<_, String>(4)?),
+        stopping: None,
         total: r.get::<_, Option<i64>>(5)?.map(|n| n as u64),
         done: r.get::<_, i64>(6)? as u64,
         error: r.get(7)?,

@@ -1,4 +1,4 @@
-import { loadRules, shouldCapture, videoKind } from "./rules.js";
+import { innerPlaylists, loadRules, offers, shouldCapture, showsButton, videoKind } from "./rules.js";
 
 const HOST = "app.wormhole.host";
 const VERSION = 1;
@@ -134,26 +134,65 @@ chrome.webRequest.onResponseStarted.addListener((d) => {
   const kind = videoKind({ url: d.url, type: d.type, mime });
   if (!kind) return;
   const headers = requests.get(d.url)?.headers ?? [["User-Agent", navigator.userAgent]];
-  changeVideos(d.tabId, (list) => (list.length >= 20 || list.some((v) => v.url === d.url) ? list : [...list, { url: d.url, kind, headers }]));
+  changeVideos(d.tabId, (list) => (list.length >= 20 || list.some((v) => v.url === d.url) ? list : [...list, { url: d.url, kind, headers, frame: d.frameId }]));
 }, { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "xmlhttprequest", "media", "other"] }, ["responseHeaders"]);
 
 chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(videosKey(tabId)));
 
+const videosOf = async (tabId) => (await chrome.storage.session.get(videosKey(tabId)))[videosKey(tabId)] ?? [];
+
 async function addVideo({ tabId, url, title }) {
-  const list = (await chrome.storage.session.get(videosKey(tabId)))[videosKey(tabId)] ?? [];
-  const found = list.find((v) => v.url === url);
+  const found = (await videosOf(tabId)).find((v) => v.url === url);
   if (!found) return { ok: false, error: "the video is no longer on the page" };
   // A plain file keeps its own name, because the title lacks the file type.
   return send({ type: "add", links: [{ ...found, name: found.kind === "stream" ? title || null : null }] });
 }
 
+// --- The button on videos ---------------------------------------------------------------
+
+/** Players load a main playlist and then the ones inside it. Only the main one is of use. */
+async function withoutInner(list) {
+  if (list.filter((o) => o.kind === "stream").length < 2) return list;
+  const inner = await Promise.all(list.filter((o) => o.kind === "stream").map(async ({ url }) => {
+    try {
+      const reply = await fetch(url, { credentials: "include", signal: AbortSignal.timeout(2500) });
+      return innerPlaylists(await reply.text(), reply.url);
+    } catch { return []; }
+  }));
+  const plain = (u) => u.split("?")[0]; // The part after "?" often changes with each request.
+  const known = new Set(inner.flat().map(plain));
+  return list.filter((o) => o.kind !== "stream" || !known.has(plain(o.url)));
+}
+
+/** Messages from button.js, which runs inside websites, so nothing in them is trusted. */
+async function fromButton(m, { tab, frameId, url }) {
+  const sender = /^https?:/.test(url ?? "") ? url : tab.url; // Frames without an address belong to the page.
+  if (!showsButton(await loadRules(), tab.url ?? sender)) return m.type === "button" ? { show: false } : { ok: false, error: "turned off for this site" };
+  if (m.type === "button") return { show: true };
+  const origin = (u) => { try { return new URL(u).origin; } catch { return null; } };
+  if (m.type === "offers") {
+    // A page may only name addresses of its own site as the page about a video.
+    const page = origin(m.page) === origin(sender) ? m.page : sender;
+    return { offers: await withoutInner(offers({ videos: await videosOf(tab.id), frame: frameId, src: String(m.src ?? ""), page, sure: !!m.sure })) };
+  }
+  const { url: wanted, kind } = m.offer ?? {};
+  if (kind === "stream") return addVideo({ tabId: tab.id, url: wanted, title: tab.title });
+  if (!/^https?:/.test(wanted ?? "")) return { ok: false, error: "that is not a web address" };
+  if (kind === "file") return send({ type: "add", links: [{ url: wanted, kind, headers: await headersFor(wanted, sender) }] });
+  if (kind === "video" && origin(wanted) === origin(sender)) return send({ type: "add", links: [{ url: wanted, kind }] });
+  return { ok: false, error: "unknown request" };
+}
+
 // --- Menus and messages ----------------------------------------------------------------
 
-chrome.runtime.onInstalled.addListener(() => {
+chrome.runtime.onInstalled.addListener(async () => {
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "link", title: "Download with Wormhole", contexts: ["link", "image", "video", "audio"] });
     chrome.contextMenus.create({ id: "all", title: "Choose from all links on this page", contexts: ["page", "selection"] });
   });
+  // Pages that are already open get the button too, without having to be reloaded.
+  for (const tab of await chrome.tabs.query({ url: ["http://*/*", "https://*/*"] }))
+    chrome.scripting.executeScript({ target: { tabId: tab.id, allFrames: true }, files: ["button.js"] }).catch(() => {});
 });
 
 function flash(text) {
@@ -180,6 +219,10 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 chrome.runtime.onMessage.addListener((m, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return;
   if (m.type === "bypass") { bypassUntil = Date.now() + 4000; return; }
+  if (["button", "offers", "grab"].includes(m.type) && sender.tab) {
+    fromButton(m, sender).then(respond, (e) => respond({ ok: false, error: String(e) }));
+    return true;
+  }
   // The rest is only for our own pages, not for scripts running inside websites.
   if (!sender.url?.startsWith(chrome.runtime.getURL(""))) return;
   if (m.type === "ping" || m.type === "show") { send({ type: m.type }).then(respond); return true; }

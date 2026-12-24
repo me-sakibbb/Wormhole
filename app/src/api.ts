@@ -3,7 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 export type Kind = "file" | "stream" | "video" | "torrent";
 export type State = "queued" | "running" | "paused" | "done" | "failed";
 export interface Item {
-  id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; total: number | null; done: number;
+  id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; stopping: "pausing" | "removing" | null; total: number | null; done: number;
   error: string | null; category: string; added: number; finished: number | null; path: string | null;
 }
 export interface Live {

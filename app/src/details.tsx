@@ -20,7 +20,7 @@ export function Details({ item, live, commands, onClose, onCopy }: {
       <div className="details-body">
         {item.error && <Problem>{item.error}</Problem>}
         <div className="commands">{commands.map((c) => <button key={c.label} type="button" className={c.danger ? "danger" : ""} onClick={c.run}><Icon name={c.icon} />{c.label}</button>)}</div>
-        {live && <>
+        {live && !item.stopping && <>
           <Speed live={live} />
           {live.total !== null && (live.pieces.length > 0 || live.have.length > 0) && <FileMap live={live} total={live.total} percent={percent!} />}
           {live.routes.length > 1 && <section>

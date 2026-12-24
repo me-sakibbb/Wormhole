@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 use tempfile::TempDir;
-use wormhole_core::{Manager, NewDownload, Settings, State};
+use wormhole_core::{Manager, NewDownload, Settings, State, Stopping};
 use wormhole_engine::Options;
 use wormhole_testserver::{Server, start};
 
@@ -84,7 +84,11 @@ async fn pause_resume_and_remove() {
     let id = m.add(r.new_download("a.bin", "size=90000000&cap=1000000")).unwrap();
     tokio::time::sleep(Duration::from_millis(800)).await;
     m.pause(id).unwrap();
+    // The click must show at once, even if the engine still has data to write.
+    let item = m.list().unwrap().remove(0);
+    assert!(item.stopping == Some(Stopping::Pausing) || item.state == State::Paused, "{item:?}");
     wait(&m, id, State::Paused).await;
+    assert_eq!(m.list().unwrap()[0].stopping, None);
     m.resume(id).unwrap();
     wait(&m, id, State::Running).await;
     tokio::time::sleep(Duration::from_millis(400)).await;

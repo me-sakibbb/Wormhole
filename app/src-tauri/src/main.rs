@@ -99,6 +99,12 @@ pub fn show(app: &AppHandle) {
     }
 }
 
+/// Brings up the window with this download selected, so the user sees that it has begun.
+fn show_started(app: &AppHandle, id: i64) {
+    show(app);
+    let _ = app.emit("started", id);
+}
+
 fn notify(app: &AppHandle, title: &str, body: &str) {
     let _ = app.notification().builder().title(title).body(body).show();
 }
@@ -135,7 +141,8 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
             Ok(())
         }
         Body::Capture { url, headers, name, size, mime } => {
-            m.capture(NewDownload { url, headers, name, ..Default::default() }, size, mime).await.map(drop)
+            let new = NewDownload { url, headers, name, ..Default::default() };
+            m.capture(new, size, mime).await.map(|id| show_started(&app, id))
         }
         Body::Add { links } => {
             let mut result = Ok(());
@@ -148,8 +155,9 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
                     _ => None,
                 };
                 // One bad link must not stop the rest.
-                if let Err(e) = m.add(NewDownload { url: l.url, headers: l.headers, name: l.name, kind, ..Default::default() }) {
-                    result = Err(e);
+                match m.add(NewDownload { url: l.url, headers: l.headers, name: l.name, kind, ..Default::default() }) {
+                    Ok(id) => show_started(&app, id),
+                    Err(e) => result = Err(e),
                 }
             }
             result
