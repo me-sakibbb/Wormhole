@@ -71,30 +71,59 @@ pub fn content_range(h: &HeaderMap) -> Option<(u64, u64, Option<u64>)> {
     Some((a.trim().parse().ok()?, end, total.trim().parse().ok()))
 }
 
+async fn connect(url: &Url, found: Result<Vec<SocketAddr>>, proxies: &[Arc<Url>]) -> Result<Conn> {
+    let route = |addr, via| Route { source: 0, addr, via, protocol: Protocol::H1 };
+    let direct = match found {
+        Ok(a) => Conn::open_any(url, a.into_iter().map(|a| route(a, Via::Direct)).collect()).await,
+        Err(e) => Err(e),
+    };
+    match direct {
+        Err(_) if !proxies.is_empty() => {
+            let via = proxies.iter().map(|p| route(([0; 4], 0).into(), Via::Proxy(p.clone())));
+            Conn::open_any(url, via.collect()).await
+        }
+        other => other,
+    }
+}
+
 /// Proxies are only used here if the site cannot be reached directly.
 pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64, proxies: &[Arc<Url>]) -> Result<Probe> {
+    probe_part(start, headers, offset, None, proxies, false).await
+}
+
+/// Like `probe`, but the reply holds at most `most` bytes, if the server supports ranges.
+/// `warm` allows a connection that was opened in advance.
+pub async fn probe_part(
+    start: &Url,
+    headers: &HeaderMap,
+    offset: u64,
+    most: Option<u64>,
+    proxies: &[Arc<Url>],
+    warm: bool,
+) -> Result<Probe> {
     let mut url = start.clone();
     let mut headers = headers.clone();
-    let mut range = Some((offset, None));
+    let mut range = Some((offset, most.map(|m| offset + m)));
     for _ in 0..12 {
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Error::Url(format!("unsupported address type: {}", url.scheme())));
         }
         let found = resolve(&url).await;
         let addrs = found.as_deref().unwrap_or_default().to_vec();
-        let route = |addr, via| Route { source: 0, addr, via, protocol: Protocol::H1 };
-        let direct = match found {
-            Ok(a) => Conn::open_any(&url, a.into_iter().map(|a| route(a, Via::Direct)).collect()).await,
-            Err(e) => Err(e),
+        let waiting = if warm { crate::warm::take(&url).await } else { None };
+        // The server may close a waiting connection just as it is used; then connect as usual.
+        let early = match waiting {
+            Some(mut conn) => conn.get(&url, &headers, range).await.ok().map(|reply| (conn, reply)),
+            None => None,
         };
-        let mut conn = match direct {
-            Err(_) if !proxies.is_empty() => {
-                let via = proxies.iter().map(|p| route(([0; 4], 0).into(), Via::Proxy(p.clone())));
-                Conn::open_any(&url, via.collect()).await?
+        let (conn, reply) = match early {
+            Some(e) => e,
+            None => {
+                let mut conn = connect(&url, found, proxies).await?;
+                let reply = conn.get(&url, &headers, range).await?;
+                (conn, reply)
             }
-            other => other?,
         };
-        let reply = conn.get(&url, &headers, range).await?;
         let status = reply.status.as_u16();
         let h = &reply.headers;
         match status {
@@ -116,7 +145,7 @@ pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64, proxies: &[Arc
                     if s != range.map_or(0, |r: (u64, Option<u64>)| r.0) {
                         return Err(Error::Protocol("wrong range returned".into()));
                     }
-                    if total.is_none_or(|t| t != e) {
+                    if total.is_none_or(|t| e != range.and_then(|r| r.1).map_or(t, |end| end.min(t))) {
                         return Err(Error::Protocol("incomplete range returned".into()));
                     }
                     (at, len) = (s, total);

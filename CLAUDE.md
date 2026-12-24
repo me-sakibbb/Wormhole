@@ -1,0 +1,58 @@
+# Wormhole
+
+Windows download manager (Rust engine, Tauri app, Chrome/Edge extension). The goal is the fastest possible download of any file; PC resource use does not matter. See README.md for the folder layout and user-facing features.
+
+## Commands
+In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
+
+| Task | Command |
+|---|---|
+| Lint (keep at zero warnings) | `cargo clippy --workspace --all-targets` |
+| Test | `cargo test --workspace` |
+| Quick optimised build | `cargo build --profile fast -p wormhole-cli -p wormhole-testserver` |
+| Installer | `cd app && pnpm tauri build` |
+| CLI, test server and other binaries | `cargo build --release --workspace --bins` |
+| Browser tests | `node tests/browser/capture.mjs chrome\|edge target/release` |
+| Corruption stress | `cargo build --release -p wormhole-engine --example stress`, then `target/release/examples/stress.exe <seconds> direct\|cached "<query>"` |
+| Benchmarks | `python scripts/bench.py capped\|raw\|crash\|ablate\|recycle\|disk\|web` |
+
+- `pnpm tauri build` does not rebuild the CLI. Build the release binaries too before benchmarking, or old code gets measured.
+- The browser tests also need the release app and host, so build the installer first.
+
+## Rules
+- **A speed technique must earn its place.** Each has an `Options` field and a CLI switch, and is benchmarked both ways. If it shows no gain, it stays off by default.
+- **Correct bytes come before speed.** After changing `download.rs`, `sched.rs`, `writer.rs` or `route.rs`, run the stress example with `lie&cap=8000000`, `norange`, `chunked`, `reset=700001` and `maxconn=2`, plus `bench.py crash`.
+- Windows IoRing was measured (`cargo run --release -p wormhole-engine --example diskbench <folder> 512 7`) and left out: no faster than plain unbuffered threads.
+- Compare speed by alternating old and new builds, with medians of at least 5 runs. Single runs on real servers vary several-fold.
+- Left out on purpose: TLS fingerprint imitation or other anti-bot bypass, DRM removal, `SetFileValidData`, a fixed `SO_RCVBUF` on TCP (it disables Windows auto-tuning).
+
+## Engine invariants
+- Once any byte of a reply is dropped, that reply cannot be used again: everything after it would land in the wrong place. Extend the piece before dropping data (`Ctx::receive`). Breaking this once corrupted files.
+- The journal is saved only after the data is flushed, so it never claims bytes that a crash could lose.
+- We compare ETag, Last-Modified and length on every reply ourselves, and do not send `If-Range`.
+- Mirror data needs a known SHA-256 or an equal strong ETag. The checksum is stored in the journal so that the check survives a restart.
+- Cookies and login headers never go to another origin: not on redirects, and not to mirrors.
+- A new folder for a running download is stored as `move_to`; the file moves only after it is finished (`core/src/relocate.rs`). `dir` must keep naming the folder with the partial data, or resuming fails.
+- A refused connection limits its own route first, and the whole download only if no other route has room.
+
+## Media and torrents
+- `crates/media/src/segments.rs` has its own fetcher for many small parts; `download.rs` handles whole files only.
+- Always tell ffmpeg the input format (`mux.rs`). If it guesses, a hostile stream can make it open local files.
+- YouTube slows requests above 10 MiB to about 0.4 MB/s, so `http_chunk_size` from yt-dlp must reach `max_chunk`, and `bounded_start` must limit the first request too (median 4.1 s instead of 7.3 s).
+- librqbit has no web seeds. `webseed.rs` poses as local peers, and librqbit still checks every piece.
+- librqbit stays because it beat libtorrent once its peer limit was raised to 500; its default of 128 was slower.
+- Unfinished streams and torrents live in a `*.whwork` folder next to the target (`engine/src/work.rs`).
+
+## Interface
+- `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
+- The user wants no gradients, no emojis and no generic decoration. Teal is the only accent; amber marks data that is arriving.
+- Icons are characters of the icon font that comes with Windows, listed in `ui.tsx`.
+- Settings save on every change. Dialogs focus their first field, or else the harmless button, which must come first in the footer.
+
+## Tests
+- The stream tests need ffmpeg on PATH and silently pass without it.
+- `crates/testserver` misbehaves according to the query string; the options are listed at the top of its `lib.rs`.
+- Tests in `downloads.rs` that judge speed use `get_alone` or `simple_alone`, because parallel tests slow them down.
+- Set `WORMHOLE_DATA` when running the app in a test, so that it leaves the real download list alone. `WORMHOLE_PIPE` separates the pipe name.
+- Running the app registers the native messaging host under HKCU for Chrome and Edge. `capture.mjs` restores the old value; anything else that starts the app must clean up itself.
+- The extension ID `fmadlehgpjklofhbimecedencjgdfcip` is fixed by the key in the manifest and must match `crates/ipc`.

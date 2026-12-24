@@ -9,9 +9,11 @@
 //!   redirect     302 to the real file   notag       send no ETag
 //!   data=N       contents of version N, without admitting it in the ETag
 //!   link=PORT    announce a mirror on that port in a Link header
+//! `start_dir` serves real files instead; its query applies to every request.
 //! Paths ending in .meta4 return a Metalink file: ports=A,B  size=N  sha=HEX
 use std::collections::HashMap;
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -59,7 +61,19 @@ impl Drop for Active<'_> {
     }
 }
 
+/// A folder to serve, and the scenario to add to every request.
+#[derive(Clone)]
+struct Site(Arc<(PathBuf, String)>);
+
 pub async fn start(addr: &str) -> std::io::Result<Server> {
+    run(addr, None).await
+}
+
+pub async fn start_dir(addr: &str, dir: &Path, query: &str) -> std::io::Result<Server> {
+    run(addr, Some(Site(Arc::new((dir.into(), query.into()))))).await
+}
+
+async fn run(addr: &str, site: Option<Site>) -> std::io::Result<Server> {
     let listener = TcpListener::bind(addr).await?;
     let addr = listener.local_addr()?;
     let stats = Arc::new(Stats::default());
@@ -67,17 +81,23 @@ pub async fn start(addr: &str) -> std::io::Result<Server> {
     let total = Arc::new(Mutex::new((Instant::now(), 0f64)));
     tokio::spawn(async move {
         while let Ok((tcp, _)) = listener.accept().await {
-            let (stats, total) = (shared.clone(), total.clone());
+            let (stats, total, site) = (shared.clone(), total.clone(), site.clone());
             let id = stats.connections.fetch_add(1, SeqCst) + 1;
             tokio::spawn(async move {
-                let _ = serve(tcp, &stats, &total, id).await;
+                let _ = serve(tcp, &stats, &total, id, site).await;
             });
         }
     });
     Ok(Server { addr, stats })
 }
 
-async fn serve(mut tcp: TcpStream, stats: &Stats, total: &Mutex<(Instant, f64)>, id: usize) -> std::io::Result<()> {
+async fn serve(
+    mut tcp: TcpStream,
+    stats: &Stats,
+    total: &Mutex<(Instant, f64)>,
+    id: usize,
+    site: Option<Site>,
+) -> std::io::Result<()> {
     tcp.set_nodelay(true)?;
     let mut inbox = Vec::new();
     loop {
@@ -94,6 +114,18 @@ async fn serve(mut tcp: TcpStream, stats: &Stats, total: &Mutex<(Instant, f64)>,
         stats.heads.lock().unwrap().push(head.clone());
         let target = head.split(' ').nth(1).unwrap_or("/").to_string();
         let (path, query) = target.split_once('?').unwrap_or((&target, ""));
+        let joined = site.as_ref().map(|s| format!("{}&{query}", s.0.1));
+        let query = joined.as_deref().unwrap_or(query);
+        let file = match &site {
+            Some(s) => match std::fs::read(s.0.0.join(path.trim_start_matches('/'))) {
+                Ok(f) => Some(f),
+                Err(_) => {
+                    tcp.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n").await?;
+                    continue;
+                }
+            },
+            None => None,
+        };
         let q: HashMap<&str, &str> = query.split('&').map(|p| p.split_once('=').unwrap_or((p, ""))).collect();
         let num = |k: &str| q.get(k).and_then(|v| v.parse::<u64>().ok());
         let count = stats.requests.fetch_add(1, SeqCst) as u64 + 1;
@@ -140,7 +172,7 @@ async fn serve(mut tcp: TcpStream, stats: &Stats, total: &Mutex<(Instant, f64)>,
         }
         stats.peak.fetch_max(active, SeqCst);
 
-        let size = num("size").unwrap_or(1 << 20);
+        let size = file.as_ref().map_or(num("size").unwrap_or(1 << 20), |f| f.len() as u64);
         let version = num("change").map_or(0, |n| (count > n) as u64);
         let range = head.lines().find_map(|l| {
             let (k, v) = l.split_once(':')?;
@@ -182,7 +214,10 @@ async fn serve(mut tcp: TcpStream, stats: &Stats, total: &Mutex<(Instant, f64)>,
                 return Ok(());
             }
             let n = block.min(to - from) as usize;
-            fill(&mut buf[..n], from, version);
+            match &file {
+                Some(f) => buf[..n].copy_from_slice(&f[from as usize..][..n]),
+                None => fill(&mut buf[..n], from, version),
+            }
             if let Some(rate) = num("total") {
                 let wait = {
                     let mut t = total.lock().unwrap();

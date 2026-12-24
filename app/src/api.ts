@@ -1,22 +1,28 @@
 import { invoke } from "@tauri-apps/api/core";
 
+export type Kind = "file" | "stream" | "video" | "torrent";
 export type State = "queued" | "running" | "paused" | "done" | "failed";
 export interface Item {
-  id: number; url: string; name: string; dir: string; state: State; total: number | null; done: number;
+  id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; total: number | null; done: number;
   error: string | null; category: string; added: number; finished: number | null; path: string | null;
 }
 export interface Live {
   id: number; name: string; total: number | null; done: number; received: number; connections: number;
   pieces: [start: number, pos: number, end: number, speed: number][];
+  have: [start: number, end: number][];
   routes: [label: string, bytes: number, speed: number][];
 }
 export interface Settings {
   folder: string; sort_into_folders: boolean; max_connections: number; parallel: number;
   parallel_per_server: number; speed_limit: number; watch_clipboard: boolean; schedule: [number, number] | null;
-  bond: boolean; edges: boolean; race_protocols: boolean; proxies: string[];
+  bond: boolean; edges: boolean; race_protocols: boolean; proxies: string[]; max_height: number;
 }
+export interface Tools { ytdlp: string | null; deno: string | null; ffmpeg: string | null }
 export interface Finding { good: boolean; title: string; detail: string; fix: string | null }
-export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[] }
+export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[]; kind?: Kind }
+
+/** Live figures with a smoothed speed, and that speed over the last minute. */
+export type Active = Live & { speed: number; history: number[] };
 
 export const api = {
   list: () => invoke<Item[]>("list"),
@@ -25,10 +31,16 @@ export const api = {
   pause: (id: number) => invoke("pause", { id }),
   resume: (id: number) => invoke("resume", { id }),
   remove: (id: number, deleteFile: boolean) => invoke("remove", { id, deleteFile }),
+  setFolder: (id: number, dir: string) => invoke("set_folder", { id, dir }),
+  copiedLinks: () => invoke<string | null>("copied_links"),
+  warm: (url: string) => invoke("warm", { url }),
   settings: () => invoke<Settings>("settings"),
   saveSettings: (settings: Settings) => invoke("save_settings", { settings }),
   diagnose: () => invoke<Finding[]>("diagnose_network"),
   fix: (fix: string) => invoke<string | null>("fix_network", { fix }),
+  tools: () => invoke<Tools>("tools"),
+  installTools: () => invoke<Tools>("install_tools"),
+  addTorrent: (dir: string | null) => invoke<boolean>("add_torrent", { dir }),
   extensionFolder: () => invoke("extension_folder"),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),
 };
@@ -41,10 +53,25 @@ export function size(n: number | null): string {
   return `${n.toFixed(i === 0 || n >= 100 ? 0 : 1)} ${units[i]}`;
 }
 
+/** Time left, in at most two units. */
 export function duration(s: number): string {
   if (!isFinite(s)) return "";
   s = Math.ceil(s);
-  if (s < 60) return `${s} s left`;
-  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s left`;
-  return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min left`;
+  if (s < 60) return `${s} s`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ${s % 60} s`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min`;
+  return "over a day";
 }
+
+const TIME = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+const DATE = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** "Today", "Yesterday" or a date, from seconds since 1970. */
+export function day(at: number): string {
+  const d = new Date(at * 1000), today = new Date();
+  if (d.toDateString() === today.toDateString()) return "Today";
+  today.setDate(today.getDate() - 1);
+  return d.toDateString() === today.toDateString() ? "Yesterday" : DATE.format(d);
+}
+
+export const moment = (at: number) => `${day(at)}, ${TIME.format(at * 1000)}`;

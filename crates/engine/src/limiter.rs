@@ -16,6 +16,10 @@ impl Limiter {
         *self.next.lock().unwrap() = None;
     }
 
+    pub fn rate(&self) -> u64 {
+        self.rate.load(Relaxed)
+    }
+
     pub async fn take(&self, bytes: usize) {
         let rate = self.rate.load(Relaxed);
         if rate == 0 {

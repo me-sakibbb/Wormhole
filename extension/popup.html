@@ -4,14 +4,29 @@
   <title>Wormhole</title>
   <link rel="stylesheet" href="ui.css" />
   <body class="popup">
-    <h1>Wormhole</h1>
-    <p id="status" role="status">Checking the app…</p>
-    <label class="check"><input type="checkbox" id="enabled" /> Send downloads to Wormhole</label>
-    <label>Leave files smaller than (MB) to the browser <input type="number" id="minSize" min="0" step="any" /></label>
-    <label>File types to leave alone <input id="skipTypes" placeholder="pdf, torrent" /></label>
-    <label>Sites to leave alone <input id="skipSites" placeholder="example.com" /></label>
-    <p>Hold Alt while clicking to use the browser once.</p>
-    <button id="show">Open Wormhole</button>
+    <header>
+      <img src="icons/48.png" alt="" width="24" height="24" />
+      <h1>Wormhole</h1>
+      <button id="show">Open app</button>
+    </header>
+    <p id="status" role="status" hidden></p>
+    <section class="card">
+      <label class="setting"><span>Send downloads to Wormhole<small>Hold Alt while clicking to use the browser once.</small></span><input type="checkbox" role="switch" id="enabled" /></label>
+      <label class="setting" id="siteRow" hidden><span>On this site<small id="siteName"></small></span><input type="checkbox" role="switch" id="site" /></label>
+    </section>
+    <section>
+      <h2>Videos on this page</h2>
+      <ul id="videos"></ul>
+      <p id="none" class="hint">None playing yet. Start the video, then open this again.</p>
+      <button id="page" class="wide">Find the video on this page</button>
+      <p id="result" role="status"></p>
+    </section>
+    <details>
+      <summary>What stays in the browser</summary>
+      <label>Files smaller than, in MB <input type="number" id="minSize" min="0" step="any" /></label>
+      <label>File types <input id="skipTypes" placeholder="pdf, torrent" spellcheck="false" /></label>
+      <label>Sites <input id="skipSites" placeholder="example.com" spellcheck="false" /></label>
+    </details>
     <script type="module" src="popup.js"></script>
   </body>
 </html>

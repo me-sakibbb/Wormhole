@@ -16,6 +16,8 @@ pub mod probe;
 pub mod rangeset;
 pub mod route;
 pub mod sched;
+pub mod warm;
+pub mod work;
 pub mod writer;
 
 pub use download::{Outcome, Piece, Progress, RouteUse, download};
@@ -36,6 +38,14 @@ pub struct Request {
     pub existing: Option<Existing>,
     /// Other addresses of the same file. Used only if a checksum or strong ETag proves it.
     pub mirrors: Vec<String>,
+    /// Recognises an unfinished download whose address changes every time. Default: the address.
+    pub key: Option<String>,
+}
+
+impl Request {
+    pub(crate) fn key(&self) -> &str {
+        self.key.as_deref().unwrap_or(&self.url)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -69,6 +79,11 @@ pub struct Options {
     pub recycle: bool,
     /// Largest single range request.
     pub max_chunk: u64,
+    /// Apply `max_chunk` to the very first request too, for sites that slow down large ones.
+    /// Off by default, because some servers only support open-ended ranges.
+    pub bounded_start: bool,
+    /// Start on a connection that `warm::warm` opened earlier, if there is one.
+    pub warm: bool,
     /// Bytes of RAM for data waiting to be written.
     pub memory: usize,
     pub writer_threads: usize,
@@ -97,6 +112,8 @@ impl Default for Options {
             hedge: true,
             recycle: true,
             max_chunk: 256 << 20,
+            bounded_start: false,
+            warm: true,
             memory: 512 << 20,
             writer_threads: 4,
             unbuffered: true,

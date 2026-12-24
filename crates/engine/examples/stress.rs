@@ -1,5 +1,6 @@
 //! Downloads repeatedly with the CPU kept busy, and checks every byte.
-//! usage: stress <seconds> <cached|direct> <query>
+//! usage: stress <seconds> <cached|direct> <query> [bounded]
+//! "bounded" limits every request to 1 MiB, the first one included.
 use std::time::{Duration, Instant};
 use wormhole_engine::{Options, Progress, Request, download};
 use wormhole_testserver::{fill, start};
@@ -17,8 +18,11 @@ async fn main() {
     while t.elapsed() < Duration::from_secs(secs) {
         let d = tempfile::tempdir().unwrap();
         let url = format!("http://{}/f.bin?size={size}&{query}", s.addr);
-        let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![] };
-        let opts = Options { remember_hosts: false, unbuffered: direct, ..Default::default() };
+        let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![], key: None };
+        let mut opts = Options { remember_hosts: false, unbuffered: direct, ..Default::default() };
+        if a.get(4).is_some_and(|x| x == "bounded") {
+            (opts.bounded_start, opts.max_chunk) = (true, 1 << 20);
+        }
         let o = download(req, opts, Default::default(), tokio::sync::watch::Sender::new(Progress::default())).await.unwrap();
         let got = std::fs::read(&o.path).unwrap();
         runs += 1;

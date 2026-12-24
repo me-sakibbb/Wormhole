@@ -1,5 +1,5 @@
 //! SQLite storage.
-use crate::{Item, NewDownload, Settings, State, secret};
+use crate::{Item, Kind, NewDownload, Settings, State, secret};
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -9,7 +9,7 @@ pub struct Store(Mutex<Connection>);
 /// Headers, wanted name, SHA-256 and mirrors.
 type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>);
 
-const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path";
+const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to";
 
 fn state_name(s: State) -> &'static str {
     match s {
@@ -31,6 +31,24 @@ fn parse_state(s: &str) -> State {
     }
 }
 
+fn kind_name(k: Kind) -> &'static str {
+    match k {
+        Kind::File => "file",
+        Kind::Stream => "stream",
+        Kind::Video => "video",
+        Kind::Torrent => "torrent",
+    }
+}
+
+fn parse_kind(s: Option<&str>) -> Kind {
+    match s {
+        Some("stream") => Kind::Stream,
+        Some("video") => Kind::Video,
+        Some("torrent") => Kind::Torrent,
+        _ => Kind::File,
+    }
+}
+
 fn item(r: &Row) -> Result<Item> {
     Ok(Item {
         id: r.get(0)?,
@@ -45,6 +63,8 @@ fn item(r: &Row) -> Result<Item> {
         added: r.get(9)?,
         finished: r.get(10)?,
         path: r.get::<_, Option<String>>(11)?.map(PathBuf::from),
+        kind: parse_kind(r.get::<_, Option<String>>(12)?.as_deref()),
+        move_to: r.get::<_, Option<String>>(13)?.map(PathBuf::from),
     })
 }
 
@@ -66,7 +86,7 @@ impl Store {
              UPDATE downloads SET state = 'queued' WHERE state = 'running';",
         )?;
         // Added later; these fail harmlessly when the column is already there.
-        for add in ["downloads ADD COLUMN mirrors TEXT", "settings ADD COLUMN proxies BLOB"] {
+        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "settings ADD COLUMN proxies BLOB"] {
             let _ = db.execute(&format!("ALTER TABLE {add}"), []);
         }
         Ok(Self(Mutex::new(db)))
@@ -82,9 +102,20 @@ impl Store {
         let sealed = headers.and_then(|h| secret::protect(&h));
         let db = self.db();
         db.execute(
-            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![n.url, name, dir.to_string_lossy(), state, category, n.name, n.sha256, sealed, n.mirrors.join("\n")],
+            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                n.url,
+                name,
+                dir.to_string_lossy(),
+                state,
+                category,
+                n.name,
+                n.sha256,
+                sealed,
+                n.mirrors.join("\n"),
+                kind_name(n.kind.unwrap_or_default())
+            ],
         )?;
         Ok(db.last_insert_rowid())
     }
@@ -147,6 +178,25 @@ impl Store {
         let q = "UPDATE downloads SET state = 'done', error = NULL, name = ?2, category = ?3, path = ?4,
                  total = ?5, done = ?5, etag = ?6, finished = unixepoch(), headers = NULL WHERE id = ?1";
         self.db().execute(q, params![id, name, category, path.to_string_lossy(), len as i64, etag]).map(drop)
+    }
+
+    pub fn set_move(&self, id: i64, dir: &Path) -> Result<()> {
+        let q = "UPDATE downloads SET move_to = ?2 WHERE id = ?1";
+        self.db().execute(q, params![id, dir.to_string_lossy()]).map(drop)
+    }
+
+    /// File and new folder of a finished download that is to be moved. Hands them out only once.
+    pub fn take_move(&self, id: i64) -> Option<(PathBuf, PathBuf)> {
+        let db = self.db();
+        let q = "SELECT path, move_to FROM downloads WHERE id = ?1 AND state = 'done' AND move_to IS NOT NULL";
+        let found: (String, String) = db.query_row(q, [id], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+        db.execute("UPDATE downloads SET move_to = NULL WHERE id = ?1", [id]).ok()?;
+        Some((found.0.into(), found.1.into()))
+    }
+
+    pub fn moved(&self, id: i64, dir: &Path, path: &Path, name: &str) -> Result<()> {
+        let q = "UPDATE downloads SET dir = ?2, path = ?3, name = ?4, error = NULL WHERE id = ?1";
+        self.db().execute(q, params![id, dir.to_string_lossy(), path.to_string_lossy(), name]).map(drop)
     }
 
     pub fn delete(&self, id: i64) -> Result<()> {

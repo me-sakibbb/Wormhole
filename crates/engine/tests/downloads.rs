@@ -21,6 +21,7 @@ fn request(s: &Server, query: &str, dir: &TempDir) -> Request {
         sha256: None,
         existing: None,
         mirrors: vec![],
+        key: None,
     }
 }
 
@@ -357,4 +358,58 @@ async fn a_better_mirror_wins_over_busy_connections() {
     check(&o, 60 * MB, 0);
     // About 18 MB if connections only moved between pieces, and far less if they never did.
     assert!(bytes_from(&o, "mirror") > 25_000_000, "{:?}", o.routes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_bounded_first_request_gets_the_whole_file() {
+    for query in ["", "norange", "chunked", "lie", "reset=700001", "cap=8000000"] {
+        for size in [0, 1, MB, 7 * MB + 3] {
+            let (s, dir) = (server().await, TempDir::new().unwrap());
+            let opts = Options { bounded_start: true, max_chunk: MB, ..options() };
+            let o = get(request(&s, &format!("size={size}&{query}"), &dir), opts).await.unwrap();
+            check(&o, size, 0);
+            let heads = s.stats.heads.lock().unwrap();
+            assert!(heads[0].to_ascii_lowercase().contains("range: bytes=0-1048575"), "{}", heads[0]);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_opened_early_is_used() {
+    for warm in [true, false] {
+        let (s, dir) = (server().await, TempDir::new().unwrap());
+        let r = request(&s, "size=1000", &dir);
+        let url = url::Url::parse(&r.url).unwrap();
+        wormhole_engine::warm::warm(&url).await;
+        wormhole_engine::warm::warm(&url).await; // Does not open a second one.
+        let o = get(r, Options { warm, ..options() }).await.unwrap();
+        check(&o, 1000, 0);
+        assert_eq!(s.stats.connections.load(SeqCst), if warm { 1 } else { 2 });
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_connection_the_server_closed_does_no_harm() {
+    let (s, dir) = (server().await, TempDir::new().unwrap());
+    // Accepts one connection, closes it, and leaves the address to nobody.
+    let dead = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = dead.local_addr().unwrap();
+    let url = url::Url::parse(&format!("http://{addr}/f.bin")).unwrap();
+    let close = tokio::spawn(async move { drop(dead.accept().await) });
+    wormhole_engine::warm::warm(&url).await;
+    close.await.unwrap();
+    // The same address now answers properly.
+    let again = tokio::net::TcpListener::bind(addr).await.unwrap();
+    let to = s.addr;
+    tokio::spawn(async move {
+        while let Ok((mut a, _)) = again.accept().await {
+            tokio::spawn(async move {
+                let mut b = tokio::net::TcpStream::connect(to).await.unwrap();
+                let _ = tokio::io::copy_bidirectional(&mut a, &mut b).await;
+            });
+        }
+    });
+    let mut r = request(&s, "size=1000", &dir);
+    r.url = r.url.replace(&s.addr.to_string(), &addr.to_string());
+    check(&get(r, options()).await.unwrap(), 1000, 0);
 }

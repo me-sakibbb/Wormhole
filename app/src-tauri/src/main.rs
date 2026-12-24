@@ -5,10 +5,11 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager as _, State, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use wormhole_core::diagnose::{self, Finding, Fix};
-use wormhole_core::{Event, Item, Live, Manager, NewDownload, Settings, category};
+use wormhole_core::{Event, Item, Kind, Live, Manager, NewDownload, Settings, Tools, category};
 
 use wormhole_ipc::{Body, Message, Reply};
 
@@ -43,6 +44,27 @@ async fn resume(m: State<'_, Manager>, id: i64) -> Res<()> {
 #[tauri::command]
 async fn remove(m: State<'_, Manager>, id: i64, delete_file: bool) -> Res<()> {
     m.remove(id, delete_file)
+}
+
+#[tauri::command]
+async fn set_folder(m: State<'_, Manager>, id: i64, dir: std::path::PathBuf) -> Res<()> {
+    m.set_folder(id, &dir).await
+}
+
+/// Links the user has copied, to fill in the form they just opened.
+#[tauri::command]
+fn copied_links(app: AppHandle) -> Option<String> {
+    let text = app.clipboard().read_text().ok()?.trim().to_string();
+    let is_link = |w: &str| url::Url::parse(w).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "magnet"));
+    (!text.is_empty() && text.len() < 20_000 && text.split_whitespace().all(is_link)).then_some(text)
+}
+
+/// Connects in advance while the user is still filling in the form.
+#[tauri::command]
+async fn warm(url: String) {
+    if let Ok(url) = url::Url::parse(&url) {
+        wormhole_engine::warm::warm(&url).await;
+    }
 }
 
 #[tauri::command]
@@ -96,7 +118,7 @@ async fn watch_clipboard(app: AppHandle, m: Manager) {
         last = text;
         let link = last.trim();
         let is_file = url::Url::parse(link)
-            .is_ok_and(|u| matches!(u.scheme(), "http" | "https") && category(u.path()) != "Other");
+            .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "magnet") && (category(u.path()) != "Other" || Kind::of(&u) != Kind::File));
         if is_file {
             show(&app);
             let _ = app.emit("offer", link);
@@ -118,8 +140,15 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
         Body::Add { links } => {
             let mut result = Ok(());
             for l in links {
+                let kind = match l.kind.as_deref() {
+                    Some("stream") => Some(Kind::Stream),
+                    Some("video") => Some(Kind::Video),
+                    Some("torrent") => Some(Kind::Torrent),
+                    Some("file") => Some(Kind::File),
+                    _ => None,
+                };
                 // One bad link must not stop the rest.
-                if let Err(e) = m.add(NewDownload { url: l.url, headers: l.headers, ..Default::default() }) {
+                if let Err(e) = m.add(NewDownload { url: l.url, headers: l.headers, name: l.name, kind, ..Default::default() }) {
                     result = Err(e);
                 }
             }
@@ -137,6 +166,42 @@ async fn diagnose_network() -> Res<Vec<Finding>> {
 #[tauri::command]
 async fn fix_network(fix: Fix) -> Res<Option<Fix>> {
     tauri::async_runtime::spawn_blocking(move || diagnose::apply(fix)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn tools(m: State<Manager>) -> Tools {
+    m.tools()
+}
+
+/// Reports progress through "tools" events: bytes so far and in total.
+#[tauri::command]
+async fn install_tools(app: AppHandle, m: State<'_, Manager>) -> Res<Tools> {
+    let (tx, mut rx) = tokio::sync::watch::channel(wormhole_engine::Progress::default());
+    let watch = tauri::async_runtime::spawn(async move {
+        while rx.changed().await.is_ok() {
+            let now = { let p = rx.borrow_and_update(); (p.done, p.total) };
+            let _ = app.emit("tools", now);
+        }
+    });
+    let result = m.install_tools(tx).await;
+    watch.abort();
+    result.map(|_| m.tools())
+}
+
+/// The file comes from the system's own file dialog, which only the user can operate.
+#[tauri::command]
+async fn add_torrent(app: AppHandle, m: State<'_, Manager>, dir: Option<std::path::PathBuf>) -> Res<bool> {
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    app.dialog().file().add_filter("Torrents", &["torrent"]).pick_file(move |f| {
+        let _ = tx.send(f);
+    });
+    let Some(file) = rx.await.ok().flatten() else { return Ok(false) };
+    let path = file.into_path().map_err(|e| e.to_string())?;
+    if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 32 << 20 {
+        return Err("This is not a valid torrent file.".into());
+    }
+    let torrent = std::fs::read(path).map_err(|e| e.to_string())?;
+    m.add_torrent_file(&torrent, NewDownload { dir, ..Default::default() }).map(|_| true)
 }
 
 #[tauri::command]
@@ -159,7 +224,7 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             list, live, add, pause, resume, remove, settings, save_settings, open, extension_folder,
-            diagnose_network, fix_network
+            diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links
         ])
         .setup(|app| {
             // Overridable so that tests never touch the real list.

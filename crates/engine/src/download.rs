@@ -6,7 +6,7 @@ use crate::hasher::{Follower, hash_file};
 use crate::journal::{Journal, META, PART, with_suffix};
 use crate::limiter::Limiter;
 use crate::platform::{self, KeepAwake};
-use crate::probe::{Probe, Tag, content_range, probe, text};
+use crate::probe::{Probe, Tag, content_range, probe, probe_part, text};
 use crate::rangeset::RangeSet;
 use crate::route::{Lease, Protocol, Route, RouteId, Routes, Via};
 use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
@@ -44,6 +44,8 @@ pub struct Progress {
     pub target: usize,
     /// What each connection is working on.
     pub pieces: Vec<Piece>,
+    /// The parts of the file already on disk, as start and end.
+    pub have: Vec<(u64, u64)>,
     /// Where the data comes from.
     pub routes: Vec<RouteUse>,
 }
@@ -118,9 +120,9 @@ pub async fn download(
     let target = match &req.name {
         Some(n) => {
             let path = req.dir.join(filename::sanitise(n));
-            Journal::load(&path).is_some_and(|j| j.url == req.url).then_some(path)
+            Journal::load(&path).is_some_and(|j| j.url == req.key()).then_some(path)
         }
-        None => Journal::find(&req.dir, &req.url),
+        None => Journal::find(&req.dir, req.key()),
     };
     let headers = header_map(&req.headers);
     let mut job = Job {
@@ -183,9 +185,13 @@ pub async fn download(
 }
 
 impl Job {
+    fn first_part(&self) -> Option<u64> {
+        self.opts.bounded_start.then_some(self.opts.max_chunk)
+    }
+
     async fn probe(&self, offset: u64) -> Result<Probe> {
         tokio::select! {
-            p = probe(&self.url, &self.headers, offset, &self.opts.proxies) => p,
+            p = probe_part(&self.url, &self.headers, offset, self.first_part(), &self.opts.proxies, self.opts.warm) => p,
             _ = self.cancel.cancelled() => Err(Error::Cancelled),
         }
     }
@@ -330,7 +336,7 @@ impl Job {
 
         let mut journal = Journal {
             version: 1,
-            url: self.req.url.clone(),
+            url: self.req.key().to_string(),
             name: target.file_name().unwrap_or_default().to_string_lossy().into_owned(),
             len,
             etag: p.tag.etag.clone(),
@@ -387,7 +393,7 @@ impl Job {
             _ => None,
         };
         // Whole-file replies must be read in order; otherwise leave room for the others.
-        let share = if resumable { (len / 4).max(MIN_CHUNK) } else { len };
+        let share = if resumable { (len / 4).max(MIN_CHUNK).min(self.first_part().unwrap_or(u64::MAX)) } else { len };
         if let Some(seg) = sched.first(share) {
             ctx.live.fetch_add(1, Relaxed);
             workers.spawn(worker(ctx.clone(), Some((p.conn, p.body, seg))));
@@ -468,6 +474,7 @@ impl Job {
                     .iter()
                     .map(|s| Piece { start: s.start, pos: s.pos(), end: s.end(), speed: s.speed() })
                     .collect(),
+                have: sched.done().to_vec(),
                 routes: ctx.routes.report(),
             });
             if resumable && last_save.elapsed() >= SAVE_EVERY && saving.as_ref().is_none_or(|s| s.is_finished()) {
@@ -525,6 +532,7 @@ impl Job {
             p.connections = 0;
             p.routes = self.routes.clone();
             p.pieces.clear();
+            p.have = done.to_vec();
         });
         let bytes = done.total();
         if len != UNKNOWN && bytes != len {

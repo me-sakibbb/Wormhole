@@ -1,4 +1,4 @@
-import { loadRules, shouldCapture } from "./rules.js";
+import { loadRules, shouldCapture, videoKind } from "./rules.js";
 
 const HOST = "app.wormhole.host";
 const VERSION = 1;
@@ -68,7 +68,7 @@ chrome.webRequest.onSendHeaders.addListener((d) => {
     if (requests.size <= 300 && Date.now() - r.at < 120_000) break;
     requests.delete(url);
   }
-}, { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame", "xmlhttprequest", "other"] }, ["requestHeaders", "extraHeaders"]);
+}, { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "sub_frame", "xmlhttprequest", "media", "other"] }, ["requestHeaders", "extraHeaders"]);
 
 async function headersFor(url, referrer) {
   const seen = requests.get(url);
@@ -110,6 +110,43 @@ async function takeOver(item, url) {
   return reply.ok;
 }
 
+// --- Videos playing on a page ----------------------------------------------------------
+
+/** Kept in session storage, which stays in memory and outlives this worker. */
+const videosKey = (tabId) => `videos-${tabId}`;
+let saving = Promise.resolve(); // One change at a time, so none is lost.
+
+function changeVideos(tabId, change) {
+  saving = saving.then(async () => {
+    const key = videosKey(tabId);
+    const before = (await chrome.storage.session.get(key))[key] ?? [];
+    const after = change(before);
+    if (after === before) return;
+    await chrome.storage.session.set({ [key]: after });
+    await chrome.action.setBadgeText({ tabId, text: after.length ? String(after.length) : "" });
+  }).catch(() => {}); // The tab may be gone already.
+}
+
+chrome.webRequest.onResponseStarted.addListener((d) => {
+  if (d.tabId < 0 || d.statusCode >= 300 || d.initiator?.startsWith("chrome-extension:")) return;
+  if (d.type === "main_frame") return changeVideos(d.tabId, () => []);
+  const mime = d.responseHeaders?.find((h) => h.name.toLowerCase() === "content-type")?.value ?? "";
+  const kind = videoKind({ url: d.url, type: d.type, mime });
+  if (!kind) return;
+  const headers = requests.get(d.url)?.headers ?? [["User-Agent", navigator.userAgent]];
+  changeVideos(d.tabId, (list) => (list.length >= 20 || list.some((v) => v.url === d.url) ? list : [...list, { url: d.url, kind, headers }]));
+}, { urls: ["http://*/*", "https://*/*"], types: ["main_frame", "xmlhttprequest", "media", "other"] }, ["responseHeaders"]);
+
+chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(videosKey(tabId)));
+
+async function addVideo({ tabId, url, title }) {
+  const list = (await chrome.storage.session.get(videosKey(tabId)))[videosKey(tabId)] ?? [];
+  const found = list.find((v) => v.url === url);
+  if (!found) return { ok: false, error: "the video is no longer on the page" };
+  // A plain file keeps its own name, because the title lacks the file type.
+  return send({ type: "add", links: [{ ...found, name: found.kind === "stream" ? title || null : null }] });
+}
+
 // --- Menus and messages ----------------------------------------------------------------
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -134,7 +171,7 @@ async function addLinks(urls, page) {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "link") {
     const url = info.mediaType ? info.srcUrl : info.linkUrl;
-    if (/^https?:/.test(url ?? "")) addLinks([url], info.pageUrl); else flash("!");
+    if (/^(https?|magnet):/.test(url ?? "")) addLinks([url], info.pageUrl); else flash("!");
   } else if (info.menuItemId === "all") {
     chrome.tabs.create({ url: `links.html?tab=${tab.id}`, index: tab.index + 1 });
   }
@@ -146,5 +183,7 @@ chrome.runtime.onMessage.addListener((m, sender, respond) => {
   // The rest is only for our own pages, not for scripts running inside websites.
   if (!sender.url?.startsWith(chrome.runtime.getURL(""))) return;
   if (m.type === "ping" || m.type === "show") { send({ type: m.type }).then(respond); return true; }
+  if (m.type === "video") { addVideo(m).then(respond); return true; }
+  if (m.type === "page") { send({ type: "add", links: [{ url: m.url, kind: "video" }] }).then(respond); return true; }
   if (m.type === "add") { addLinks(m.urls, m.page).then(respond); return true; }
 });

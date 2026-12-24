@@ -37,9 +37,14 @@ const site = createServer((q, r) => {
     r.writeHead(206, { ...h, "Content-Length": b - a + 1, "Content-Range": `bytes ${a}-${b}/${file.length}` }).end(file.subarray(a, b + 1));
   };
   const port = site.address().port;
+  if (path.startsWith("/hls/")) {
+    try { return r.writeHead(200, { "Content-Type": path.endsWith("m3u8") ? "application/vnd.apple.mpegurl" : "video/mp2t" }).end(readFileSync(join(root, path))); }
+    catch { return r.writeHead(404).end(); }
+  }
   switch (path) {
     case "/": return page(`<a id=plain href=/plain.zip>a</a> <a id=private href=/private.zip>b</a> <a id=redirect href=/redirect>c</a>
       <a id=once href=/once.zip>d</a> <a id=alt href=/alt.zip>e</a> <a id=small href=/small>f</a><form id=form method=post action=/form.zip><button>g</button></form>`);
+    case "/film": return page(`<title>My film</title><script>fetch("/hls/out.m3u8")</script>`);
     case "/login": return r.writeHead(200, { "Set-Cookie": "session=ok; HttpOnly", "Content-Type": "text/html" }).end("ok");
     case "/private.zip": return /session=ok/.test(q.headers.cookie ?? "") ? send("private.zip") : page("please log in");
     case "/redirect": return r.writeHead(302, { Location: `http://localhost:${port}/redirected.zip` }).end();
@@ -107,7 +112,8 @@ try {
   await sleep(800);
   const { targetInfos } = await cdp("Target.getTargets");
   const attach = async (t) => (await cdp("Target.attachToTarget", { targetId: t.targetId, flatten: true })).sessionId;
-  const tab = await attach(targetInfos.find((t) => t.type === "page"));
+  // Edge also opens a sign-in dialog, which is a page but not a tab.
+  const tab = await attach(targetInfos.find((t) => t.type === "page" && t.url === "about:blank"));
   const worker = targetInfos.find((t) => t.type === "service_worker" && t.url.includes(ext.id));
   const inWorker = worker && await attach(worker);
   if (worker) await cdp("Runtime.enable", {}, inWorker);
@@ -155,12 +161,36 @@ try {
   check("form download stays in the browser", await arrives(theirs, "form.zip"), report());
   check("form was sent only once", seen.filter((s) => s.includes("/form.zip")).length === 1);
 
+  mkdirSync(join(root, "hls"));
+  let ffmpeg = true;
+  try {
+    execFileSync("ffmpeg", "-v error -f lavfi -i testsrc2=size=320x180:duration=8 -c:v libx264 -preset ultrafast -g 25 -f hls -hls_time 1 -hls_playlist_type vod out.m3u8".split(" "), { cwd: join(root, "hls") });
+  } catch { ffmpeg = false; console.log(`${which}: skipped the stream check, because ffmpeg is not installed`); }
+  if (ffmpeg) {
+    await go(`${base}/film`);
+    const { targetId } = await cdp("Target.createTarget", { url: `chrome-extension://${ext.id}/links.html?tab=0`, background: true });
+    const own = await attach({ targetId });
+    await sleep(500);
+    const expression = `(async () => {
+      const all = await chrome.storage.session.get();
+      const key = Object.keys(all).find((k) => all[k].some((v) => v.url.endsWith("/hls/out.m3u8")));
+      if (!key) return "not detected: " + JSON.stringify(all);
+      const reply = await chrome.runtime.sendMessage({ type: "video", tabId: Number(key.split("-")[1]), url: "${base}/hls/out.m3u8", title: "My film" });
+      return reply.ok ? "ok" : reply.error;
+    })()`;
+    const r = await cdp("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, own);
+    check("a playing stream is detected and sent", r.result.value === "ok", JSON.stringify(r));
+    for (let i = 0; i < 60 && !names(ours).includes("My film.mp4"); i++) await sleep(200);
+    check("the stream arrives as one video", names(ours).includes("My film.mp4"), `${report()} ${JSON.stringify(history())}`);
+    await cdp("Target.closeTarget", { targetId });
+  }
+
   app.kill();
   await sleep(800);
   await go(`${base}/`);
   await click("#plain");
   check("a closed app is started when needed", await arrives(ours, "plain (1).zip"), `${report()}\n  requests: ${seen.slice(-4)}\n  browser: ${await downloads()}\n  app: ${JSON.stringify(history())}`);
-  check("nothing was downloaded twice", names(ours).length === 4 && names(theirs).length === 4, report());
+  check("nothing was downloaded twice", names(ours).filter((n) => n.endsWith(".zip")).length === 4 && names(theirs).length === 4, report());
 } catch (e) {
   check("test ran to the end", false, e.stack + logs);
 } finally {

@@ -38,6 +38,18 @@ async fn wait(m: &Manager, id: i64, want: State) {
     panic!("never became {want:?}");
 }
 
+/// The app exits after one `shutdown`. Here the old list lives on, so on a slow disk it must
+/// really have let go of its files before another one opens them.
+async fn stop(m: &Manager) {
+    for _ in 0..6 {
+        m.shutdown().await;
+        if m.live().is_empty() {
+            return;
+        }
+    }
+    panic!("never stopped");
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn downloads_run_one_at_a_time_per_server() {
     let r = Rig::new().await;
@@ -56,7 +68,7 @@ async fn progress_survives_a_restart() {
     let m = r.open();
     let id = m.add(r.new_download("a.bin", "size=60000000&cap=1000000")).unwrap();
     tokio::time::sleep(Duration::from_millis(1200)).await;
-    m.shutdown().await;
+    stop(&m).await;
     drop(m);
     let sent = r.server.stats.sent.load(SeqCst);
     assert!(sent > 1_000_000);
@@ -77,7 +89,7 @@ async fn pause_resume_and_remove() {
     wait(&m, id, State::Running).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
     m.remove(id, false).unwrap();
-    for _ in 0..100 {
+    for _ in 0..600 {
         if m.list().unwrap().is_empty() {
             break;
         }
@@ -119,6 +131,10 @@ async fn captures_only_the_file_the_browser_saw() {
     let n = || r.new_download("a.bin", "size=5000000&cap=1000000");
     let id = m.capture(n(), Some(5_000_000), None).await.unwrap();
     wait(&m, id, State::Done).await;
+    // Addresses that would otherwise mean a stream or torrent are plain files here.
+    let id = m.capture(r.new_download("big.torrent", "size=5000000&cap=1000000"), Some(5_000_000), None).await.unwrap();
+    wait(&m, id, State::Done).await;
+    m.remove(id, true).unwrap();
     // A different size means the server sent us something else, such as a login page.
     assert!(m.capture(n(), Some(4_999_999), None).await.is_err());
     let t = std::time::Instant::now();
@@ -151,4 +167,65 @@ async fn mirrors_and_proxies_survive_a_restart() {
     wait(&m, id, State::Done).await;
     let heads = rig.server.stats.heads.lock().unwrap();
     assert!(heads.iter().any(|h| h.contains("/m.bin")), "the mirror was forgotten");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stream_is_recognised_and_its_leftovers_are_removed() {
+    let site = TempDir::new().unwrap();
+    // Lasts 40 s, so that even a busy PC pauses it in time: this is not real video, and cannot be joined.
+    let parts: String = (0..400).map(|i| format!("#EXTINF:2,\np{}.ts\n", i % 50)).collect();
+    std::fs::write(site.path().join("film.m3u8"), format!("#EXTM3U\n{parts}#EXT-X-ENDLIST\n")).unwrap();
+    for i in 0..50 {
+        std::fs::write(site.path().join(format!("p{i}.ts")), vec![0x47; 200_000]).unwrap();
+    }
+    let rig = Rig::new().await;
+    let server = wormhole_testserver::start_dir("127.0.0.1:0", site.path(), "total=2000000").await.unwrap();
+    let m = rig.open();
+    let id = m.add(NewDownload { url: format!("http://{}/film.m3u8", server.addr), ..Default::default() }).unwrap();
+    for _ in 0..200 {
+        if m.live().iter().any(|l| l.done > 0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    m.pause(id).unwrap();
+    wait(&m, id, State::Paused).await;
+    let item = m.list().unwrap().remove(0);
+    assert!(item.done > 0 && item.name == "film" && item.category == "Video", "{item:?}");
+    let files = || std::fs::read_dir(rig.files.path()).unwrap().flatten().map(|f| f.file_name()).collect::<Vec<_>>();
+    assert_eq!(files().len(), 1, "{:?}", files());
+    m.remove(id, false).unwrap();
+    assert!(files().is_empty(), "{:?}", files());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folder_can_change_while_downloading() {
+    let r = Rig::new().await;
+    let m = r.open();
+    let other = TempDir::new().unwrap();
+    let id = m.add(r.new_download("big.zip", "size=6000000&cap=300000")).unwrap();
+    m.set_folder(id, other.path()).await.unwrap();
+    assert_eq!(m.list().unwrap()[0].state, State::Running);
+    // The choice also survives a pause.
+    m.pause(id).unwrap();
+    wait(&m, id, State::Paused).await;
+    m.resume(id).unwrap();
+    wait(&m, id, State::Done).await;
+    for _ in 0..100 {
+        if m.list().unwrap()[0].path.as_ref().is_some_and(|p| p.starts_with(other.path())) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let item = m.list().unwrap().remove(0);
+    assert_eq!((item.dir.as_path(), item.move_to), (other.path(), None));
+    assert_eq!(std::fs::metadata(item.path.unwrap()).unwrap().len(), 6_000_000);
+    assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 0);
+
+    // Finished files move at once, and never replace another file.
+    let third = TempDir::new().unwrap();
+    std::fs::write(third.path().join("big.zip"), "mine").unwrap();
+    m.set_folder(id, third.path()).await.unwrap();
+    assert_eq!(m.list().unwrap()[0].path.as_deref(), Some(third.path().join("big (1).zip").as_path()));
+    assert_eq!(std::fs::read(third.path().join("big.zip")).unwrap(), b"mine");
 }

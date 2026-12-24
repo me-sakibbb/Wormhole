@@ -5,6 +5,8 @@ edition.workspace = true
 
 [dependencies]
 wormhole-engine = { path = "../engine" }
+wormhole-media = { path = "../media" }
+wormhole-torrent = { path = "../torrent" }
 tokio.workspace = true
 tokio-util.workspace = true
 serde.workspace = true

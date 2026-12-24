@@ -23,3 +23,12 @@ export function shouldCapture(rules, { url, page, name, size }) {
   if (rules.skipTypes.includes(type)) return false;
   return ![url, page].some((u) => rules.skipSites.some((s) => host(u) === s || host(u).endsWith(`.${s}`)));
 }
+
+/** "stream" for a playlist, "file" for a whole video or sound file, otherwise null. */
+export function videoKind({ url, type, mime }) {
+  let path = "";
+  try { path = new URL(url).pathname.toLowerCase(); } catch { return null; }
+  mime = mime.split(";")[0].trim().toLowerCase();
+  if (/\.(m3u8|mpd)$/.test(path) || /^(application|audio)\/(x-|vnd\.apple\.)?mpegurl$/.test(mime) || mime === "application/dash+xml") return "stream";
+  return type === "media" && /^(video|audio)\//.test(mime) ? "file" : null;
+}

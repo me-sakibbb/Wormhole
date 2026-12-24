@@ -50,6 +50,9 @@ pub struct Link {
     pub url: String,
     #[serde(default)]
     pub headers: Vec<(String, String)>,
+    /// "file", "stream", "video" or "torrent"; worked out from the address if missing.
+    pub kind: Option<String>,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

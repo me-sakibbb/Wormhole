@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/engine", "crates/core", "crates/ipc", "crates/host", "crates/cli", "crates/testserver", "app/src-tauri"]
+members = ["crates/engine", "crates/media", "crates/torrent", "crates/core", "crates/ipc", "crates/host", "crates/cli", "crates/testserver", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +12,7 @@ tokio-util = "0.7"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
+url = "2.5"
 
 [profile.release]
 lto = "thin"

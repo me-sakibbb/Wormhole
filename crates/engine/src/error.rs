@@ -22,6 +22,9 @@ pub enum Error {
     Disk(#[from] io::Error),
     #[error("checksum mismatch: expected {expected}, got {actual}")]
     Checksum { expected: String, actual: String },
+    /// Already a full sentence for the user.
+    #[error("{0}")]
+    Other(String),
     #[error("cancelled")]
     Cancelled,
 }

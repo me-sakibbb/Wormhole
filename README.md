@@ -8,6 +8,18 @@ A download manager for Windows that opens many connections per file and tunes it
 
 Hold Alt while clicking a link to leave that download to the browser.
 
+## Videos and torrents
+| Type | How to start it | Notes |
+|---|---|---|
+| HLS and DASH streams | Play the video, then open the extension's popup. Or paste the `.m3u8` or `.mpd` address | Live broadcasts, copy-protected streams and streams that change format part-way are refused |
+| Video pages such as YouTube | Paste the address, or use "Find the video on this page" in the popup | Needs yt-dlp and Deno: Settings, "Videos and torrents", "Install" next to "Video tools". Site terms may restrict downloading |
+| Torrents | Paste a magnet link or `.torrent` address, or open a torrent file | Web seeds are used together with peers. Parts are shared while downloading, never afterwards |
+
+Joining separate picture and sound needs ffmpeg. An installed copy on PATH is used; otherwise "Install" next to "Video tools" fetches one.
+
+## Changing the folder
+Right-click a download, then choose "Change folder". It carries on undisturbed, and the file moves when it is complete. Finished files move at once.
+
 ## Extra routes
 Wormhole can fetch one file over several routes at once and gives most of the work to the fastest.
 
@@ -20,7 +32,7 @@ Wormhole can fetch one file over several routes at once and gives most of the wo
 | HTTP/2 and HTTP/3 | Off | No measurable gain in tests |
 | Your own proxies | Off | HTTP and SOCKS5 |
 
-"Check my network" looks for Windows settings that limit speed. It changes nothing without a click and administrator approval.
+"Network check" looks for Windows settings that limit speed. It changes nothing without a click and administrator approval.
 
 ## Build
 Needs Rust, the Microsoft C++ Build Tools, Node and pnpm.
@@ -31,6 +43,8 @@ Needs Rust, the Microsoft C++ Build Tools, Node and pnpm.
 | Folder | Purpose |
 |---|---|
 | `crates/engine` | HTTP engine: connection tuning, scheduling, disk writes, resume |
+| `crates/media` | HLS, DASH and video pages; runs yt-dlp and ffmpeg |
+| `crates/torrent` | Torrents (librqbit) with web seeds |
 | `crates/core` | Queue, history (SQLite) and settings |
 | `crates/ipc`, `crates/host` | Link between the browser extension and the app |
 | `crates/cli` | `wormhole get <url>`, with a switch for each speed technique |

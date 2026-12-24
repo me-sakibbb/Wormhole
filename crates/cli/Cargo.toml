@@ -10,6 +10,8 @@ path = "src/main.rs"
 [dependencies]
 url = "2.5"
 wormhole-engine = { path = "../engine" }
+wormhole-media = { path = "../media" }
+wormhole-torrent = { path = "../torrent" }
 tokio.workspace = true
 tokio-util.workspace = true
 clap = { version = "4", features = ["derive"] }

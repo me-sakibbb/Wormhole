@@ -4,6 +4,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use wormhole_engine::{Options, Progress, Request, download};
+use wormhole_media::{Job, Kind, tools};
 
 #[derive(Parser)]
 #[command(name = "wormhole", version, about = "Downloads files as fast as the network allows")]
@@ -18,6 +19,8 @@ enum Command {
     Get(Box<Get>),
     /// List the networks that --bond can use
     Networks,
+    /// Fetch or update the helper programs for video pages
+    Tools,
 }
 
 #[derive(Args)]
@@ -56,6 +59,15 @@ struct Get {
     /// Try HTTP/2 and HTTP/3 as well
     #[arg(long)]
     race: bool,
+    /// Treat the address as a web page with a video
+    #[arg(long)]
+    page: bool,
+    /// Treat the address as an HLS or DASH stream
+    #[arg(long, conflicts_with = "page")]
+    stream: bool,
+    /// Tallest video picture to choose, such as 1080
+    #[arg(long, default_value_t = 0)]
+    height: u32,
     /// Show how much each route contributed
     #[arg(short, long)]
     verbose: bool,
@@ -75,6 +87,9 @@ struct Get {
     no_recycle: bool,
     #[arg(long, help_heading = "Benchmarking")]
     no_mirrors: bool,
+    /// Take torrents from peers only
+    #[arg(long, help_heading = "Benchmarking")]
+    no_web_seeds: bool,
     /// Use only the first server address
     #[arg(long, help_heading = "Benchmarking")]
     one_address: bool,
@@ -87,6 +102,12 @@ struct Get {
     /// Largest range request, in MiB
     #[arg(long, default_value_t = 256, help_heading = "Benchmarking")]
     max_chunk: u64,
+    /// Limit the first request to --max-chunk as well
+    #[arg(long, help_heading = "Benchmarking")]
+    bounded_start: bool,
+    /// Connect before the clock starts, as the app does while its dialog is open
+    #[arg(long, help_heading = "Benchmarking")]
+    warm: bool,
     #[arg(long, default_value_t = 4, help_heading = "Benchmarking")]
     writers: usize,
 }
@@ -105,6 +126,23 @@ async fn main() {
             }
             return;
         }
+        Command::Tools => {
+            let (tx, rx) = watch::channel(Progress::default());
+            tokio::spawn(show(rx));
+            let dir = tools::default_dir();
+            if let Err(e) = tools::install(&dir, true, CancellationToken::new(), tx).await {
+                eprintln!("\r{e}\x1b[K");
+                std::process::exit(1);
+            }
+            println!("\r{:#?}\x1b[K", tools::find(&dir));
+            return;
+        }
+    };
+    let kind = match url::Url::parse(&a.url) {
+        _ if a.page => Kind::Video,
+        _ if a.stream => Kind::Stream,
+        Ok(u) => Kind::of(&u),
+        Err(_) => Kind::File,
     };
     let headers = a.headers.iter().filter_map(|h| h.split_once(':')).map(|(k, v)| (k.trim().into(), v.trim().into()));
     let req = Request {
@@ -115,6 +153,7 @@ async fn main() {
         sha256: a.sha256.clone(),
         existing: None,
         mirrors: a.mirrors.clone(),
+        key: None,
     };
     let opts = Options {
         start_connections: a.start.into(),
@@ -130,6 +169,8 @@ async fn main() {
         hedge: !a.no_hedge,
         recycle: !a.no_recycle,
         max_chunk: a.max_chunk.max(1) << 20,
+        bounded_start: a.bounded_start,
+        warm: a.warm,
         writer_threads: a.writers,
         unbuffered: !a.buffered,
         remember_hosts: !a.no_memory,
@@ -146,7 +187,37 @@ async fn main() {
     if !a.quiet {
         tokio::spawn(show(rx));
     }
-    match download(req, opts, cancel, tx).await {
+    if a.warm && let Ok(url) = url::Url::parse(&req.url) {
+        wormhole_engine::warm::warm(&url).await;
+    }
+    let job = Job {
+        url: req.url.clone(),
+        headers: req.headers.clone(),
+        dir: req.dir.clone(),
+        name: req.name.clone(),
+        max_height: a.height,
+        tools: tools::find(&tools::default_dir()),
+    };
+    let result = match kind {
+        Kind::File => download(req, opts, cancel, tx).await,
+        Kind::Stream => wormhole_media::stream(job, opts, cancel, tx).await,
+        Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
+        Kind::Torrent => {
+            let job = wormhole_torrent::Job {
+                url: job.url,
+                torrent: None,
+                headers: job.headers,
+                dir: job.dir,
+                name: job.name,
+                web_seeds: !a.no_web_seeds,
+            };
+            match wormhole_torrent::Engine::start().await {
+                Ok(e) => e.download(job, opts, cancel, tx).await,
+                Err(e) => Err(e),
+            }
+        }
+    };
+    match result {
         Ok(o) => {
             let secs = o.elapsed.as_secs_f64();
             if !a.quiet {

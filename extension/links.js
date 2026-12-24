@@ -12,7 +12,9 @@ function draw() {
     box.onchange = () => { box.checked ? chosen.add(url) : chosen.delete(url); count(); };
     const label = document.createElement("label");
     label.className = "check";
-    label.append(box, url); // Added as text, so page content cannot inject markup.
+    const text = document.createElement("span");
+    text.textContent = url;
+    label.append(box, text); // Added as text, so page content cannot inject markup.
     const li = document.createElement("li");
     li.append(label);
     return li;
@@ -46,7 +48,7 @@ try {
     func: () => ({ page: location.href, links: [...document.links].map((a) => a.href) }),
   });
   page = frames[0].result.page;
-  links = [...new Set(frames.flatMap((f) => f.result?.links ?? []))].filter((u) => /^https?:/.test(u));
+  links = [...new Set(frames.flatMap((f) => f.result?.links ?? []))].filter((u) => /^(https?|magnet):/.test(u));
   $("status").textContent = links.length ? "" : "No links found.";
 } catch {
   $("status").textContent = "The browser does not allow reading this page.";

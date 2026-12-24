@@ -1,5 +1,6 @@
 //! The download list: queue, history and settings.
 pub mod diagnose;
+mod relocate;
 mod secret;
 mod store;
 
@@ -12,6 +13,9 @@ use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
 use wormhole_engine::limiter::Limiter;
 use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename};
+
+use wormhole_media::tools;
+pub use wormhole_media::{Kind, tools::Found as Tools};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -29,8 +33,11 @@ pub enum State {
 pub struct Item {
     pub id: i64,
     pub url: String,
+    pub kind: Kind,
     pub name: String,
     pub dir: PathBuf,
+    /// Where the file goes once it is finished, if the user changed the folder.
+    pub move_to: Option<PathBuf>,
     pub state: State,
     pub total: Option<u64>,
     pub done: u64,
@@ -53,6 +60,8 @@ pub struct NewDownload {
     pub sha256: Option<String>,
     /// Other addresses of the same file.
     pub mirrors: Vec<String>,
+    /// Worked out from the address if not given.
+    pub kind: Option<Kind>,
     /// Add to the list without starting.
     pub paused: bool,
 }
@@ -78,6 +87,8 @@ pub struct Settings {
     pub edges: bool,
     pub race_protocols: bool,
     pub proxies: Vec<String>,
+    /// Tallest video picture to choose; 0 for the best there is.
+    pub max_height: u32,
 }
 
 impl Default for Settings {
@@ -97,6 +108,7 @@ impl Default for Settings {
             edges: false,
             race_protocols: false,
             proxies: vec![],
+            max_height: 0,
         }
     }
 }
@@ -111,6 +123,8 @@ pub struct Live {
     pub connections: usize,
     /// start, position, end, bytes per second
     pub pieces: Vec<(u64, u64, u64, u64)>,
+    /// Parts already on disk: start, end
+    pub have: Vec<(u64, u64)>,
     /// Where the data comes from: description, bytes, bytes per second of one connection.
     pub routes: Vec<(String, u64, u64)>,
 }
@@ -139,6 +153,10 @@ struct Inner {
     limiter: Arc<Limiter>,
     events: broadcast::Sender<Event>,
     options: Options,
+    tools: PathBuf,
+    /// Torrent files the user added, by info hash.
+    torrents: PathBuf,
+    torrent_engine: tokio::sync::OnceCell<wormhole_torrent::Engine>,
 }
 
 /// Cheap to clone; all clones share one list.
@@ -155,6 +173,20 @@ pub fn category(name: &str) -> &'static str {
         "zip" | "rar" | "7z" | "gz" | "xz" | "tar" | "bz2" | "zst" | "tgz" => "Compressed",
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "avif" => "Images",
         _ => "Other",
+    }
+}
+
+/// The hash in a magnet link, which also names the stored .torrent file.
+fn info_hash(url: &str) -> Option<String> {
+    let hash = url.strip_prefix("magnet:?xt=urn:btih:")?.split('&').next()?;
+    (hash.len() == 40 && hash.bytes().all(|b| b.is_ascii_hexdigit())).then(|| hash.to_ascii_lowercase())
+}
+
+/// Stream names have no extension until they are finished.
+fn category_of(kind: Kind, name: &str) -> &'static str {
+    match category(name) {
+        "Other" if matches!(kind, Kind::Stream | Kind::Video) => "Video",
+        c => c,
     }
 }
 
@@ -188,7 +220,20 @@ impl Manager {
             limiter,
             events: broadcast::channel(256).0,
             options,
+            tools: tools::default_dir(),
+            torrents: data.join("torrents"),
+            torrent_engine: Default::default(),
         })))
+    }
+
+    /// Which helper programs for video pages are available.
+    pub fn tools(&self) -> Tools {
+        tools::find(&self.0.tools)
+    }
+
+    /// Fetches missing helper programs. Call only when the user has agreed.
+    pub async fn install_tools(&self, progress: watch::Sender<Progress>) -> Result<()> {
+        tools::install(&self.0.tools, false, CancellationToken::new(), progress).await.map_err(|e| e.to_string())
     }
 
     pub fn events(&self) -> broadcast::Receiver<Event> {
@@ -233,15 +278,29 @@ impl Manager {
         Ok(id)
     }
 
+    /// Adds the contents of a .torrent file.
+    pub fn add_torrent_file(&self, torrent: &[u8], new: NewDownload) -> Result<i64> {
+        let (name, url) = wormhole_torrent::describe(torrent).map_err(|e| e.to_string())?;
+        std::fs::create_dir_all(&self.0.torrents).map_err(|e| e.to_string())?;
+        std::fs::write(self.0.torrents.join(info_hash(&url).ok_or("invalid torrent")?), torrent).map_err(|e| e.to_string())?;
+        self.add(NewDownload { name: new.name.or(Some(name)), url, kind: Some(Kind::Torrent), ..new })
+    }
+
     fn insert(&self, mut new: NewDownload) -> Result<i64> {
         new.url = new.url.trim().to_string();
         let url = url::Url::parse(&new.url).map_err(|_| "That is not a valid address.".to_string())?;
-        if !matches!(url.scheme(), "http" | "https") {
+        if !matches!(url.scheme(), "http" | "https" | "magnet") {
             return Err(format!("Addresses starting with \"{}:\" are not supported.", url.scheme()));
         }
-        let guess = match &new.name {
-            Some(n) => filename::sanitise(n),
-            None => filename::from_response(None, &url, None),
+        let kind = *new.kind.get_or_insert_with(|| Kind::of(&url));
+        let guess = match (&new.name, kind) {
+            (Some(n), _) => filename::sanitise(&n.replace(['/', '\\'], "_")),
+            (None, Kind::Stream) => wormhole_media::title(&url),
+            (None, Kind::Torrent) if url.scheme() == "magnet" => {
+                let name = url.query_pairs().find(|(k, _)| k == "dn").map(|(_, v)| v.replace(['/', '\\'], "_"));
+                filename::sanitise(&name.unwrap_or_else(|| "torrent".into()))
+            }
+            (None, _) => filename::from_response(None, &url, None),
         };
         new.mirrors.retain(|m| !m.trim().is_empty());
         for m in &mut new.mirrors {
@@ -251,7 +310,7 @@ impl Manager {
             }
         }
         let settings = self.settings();
-        let category = category(&guess);
+        let category = category_of(kind, &guess);
         let dir = new.dir.clone().unwrap_or_else(|| {
             if settings.sort_into_folders { settings.folder.join(category) } else { settings.folder }
         });
@@ -284,6 +343,36 @@ impl Manager {
         Ok(())
     }
 
+    /// Changes the folder. A running download is not disturbed: its file moves when it is finished.
+    pub async fn set_folder(&self, id: i64, dir: &Path) -> Result<()> {
+        if !dir.is_absolute() {
+            return Err("That is not a folder.".into());
+        }
+        self.0.store.set_move(id, dir).map_err(|e| e.to_string())?;
+        // It may have finished while the user was choosing.
+        self.move_finished(id).await;
+        self.emit(Event::Changed);
+        Ok(())
+    }
+
+    async fn move_finished(&self, id: i64) {
+        let Some((from, dir)) = self.0.store.take_move(id) else { return };
+        if from.parent() == Some(&dir) {
+            return;
+        }
+        let to = dir.clone();
+        let moved = tokio::task::spawn_blocking(move || relocate::relocate(&from, &to)).await;
+        match moved.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
+            Ok(path) => {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                if let Err(e) = self.0.store.moved(id, &dir, &path, &name) {
+                    eprintln!("could not save the new folder: {e}");
+                }
+            }
+            Err(e) => self.set_state(id, State::Done, Some(&format!("Still in the first folder, because moving failed: {e}"))),
+        }
+    }
+
     /// Removes from the list. Unfinished data is always deleted; `delete_file` also
     /// deletes a completed file.
     pub fn remove(&self, id: i64, delete_file: bool) -> Result<()> {
@@ -300,10 +389,16 @@ impl Manager {
         if let Some(item) = self.0.store.get(id).map_err(|e| e.to_string())? {
             if item.state == State::Done {
                 if let Some(p) = item.path.filter(|_| delete_file) {
-                    match std::fs::remove_file(&p) {
+                    // Only torrents can be folders.
+                    let folder = item.kind == Kind::Torrent && p.is_dir();
+                    match if folder { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) } {
                         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
                         _ => {}
                     }
+                }
+            } else if item.kind != Kind::File {
+                if let Some(w) = wormhole_engine::work::Work::find(&item.dir, &item.url) {
+                    w.remove();
                 }
             } else if let Some(t) = Journal::find(&item.dir, &item.url) {
                 let _ = std::fs::remove_file(with_suffix(&t, PART));
@@ -343,6 +438,7 @@ impl Manager {
                 received: p.received,
                 connections: p.connections,
                 pieces: p.pieces.iter().map(|p| (p.start, p.pos, p.end, p.speed)).collect(),
+                have: p.have.clone(),
                 routes: p.routes.iter().map(|r| (r.label.clone(), r.bytes, r.speed)).collect(),
             }
         });
@@ -371,8 +467,8 @@ impl Manager {
             }
             let host = host(&item.url);
             // The state is read again under the lock, so two calls cannot start one item twice.
-            if running.values().filter(|r| r.host == host).count() >= settings.parallel_per_server
-            {
+            // Magnet links name no server.
+            if !host.is_empty() && running.values().filter(|r| r.host == host).count() >= settings.parallel_per_server {
                 continue;
             }
             drop(running);
@@ -406,7 +502,8 @@ impl Manager {
     /// Takes over a browser download. It starts at once, ahead of the queue, and counts as
     /// taken only when the same file is really arriving; otherwise the browser keeps it.
     pub async fn capture(&self, new: NewDownload, size: Option<u64>, mime: Option<String>) -> Result<i64> {
-        let id = self.insert(new)?;
+        // The browser wants this very file, whatever its address looks like.
+        let id = self.insert(NewDownload { kind: Some(Kind::File), ..new })?;
         let item = self.0.store.get(id).map_err(|e| e.to_string())?.ok_or("removed")?;
         let mut progress = self.start(item, self.settings().max_connections, true);
         let is_html = |m: &Option<String>| m.as_deref().is_some_and(|m| m.starts_with("text/html"));
@@ -455,8 +552,14 @@ impl Manager {
         fail_fast: bool,
     ) {
         let (headers, name, sha256, mirrors) = self.0.store.request(item.id).unwrap_or_default();
+        if item.kind == Kind::Video && tools::stale(&self.0.tools) {
+            // Video sites change often, and old versions stop working. Offline, try anyway.
+            let update = tools::install(&self.0.tools, true, cancel.clone(), watch::Sender::new(Progress::default()));
+            if let Err(e) = update.await {
+                eprintln!("could not update the video tools: {e}");
+            }
+        }
         let existing = self.0.store.earlier(&item.url).map(|(path, len, etag)| Existing { path, len, etag });
-        let req = Request { url: item.url.clone(), headers, dir: item.dir.clone(), name, sha256, existing, mirrors };
         let s = self.settings();
         let opts = Options {
             max_connections: max,
@@ -467,19 +570,37 @@ impl Manager {
             proxies: s.proxies.iter().filter_map(|p| url::Url::parse(p).ok()).map(Arc::new).collect(),
             ..self.0.options.clone()
         };
-        let result = download(req, opts, cancel, tx).await;
+        let (url, dir) = (item.url.clone(), item.dir.clone());
+        let result = if item.kind == Kind::Torrent {
+            let torrent = info_hash(&url).and_then(|h| std::fs::read(self.0.torrents.join(h)).ok());
+            let job = wormhole_torrent::Job { url, torrent, headers, dir, name, web_seeds: true };
+            let engine = self.0.torrent_engine.get_or_try_init(wormhole_torrent::Engine::start);
+            match engine.await {
+                Ok(e) => e.download(job, opts, cancel, tx).await,
+                Err(e) => Err(e),
+            }
+        } else if item.kind == Kind::File {
+            let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: None };
+            download(req, opts, cancel, tx).await
+        } else {
+            let job = wormhole_media::Job { url, headers, dir, name, max_height: s.max_height, tools: self.tools() };
+            match item.kind {
+                Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
+                _ => wormhole_media::stream(job, opts, cancel, tx).await,
+            }
+        };
 
         let last = {
             let running = self.0.running.lock().unwrap();
             running.get(&item.id).map(|r| r.progress.borrow().clone()).unwrap_or_default()
         };
         if !last.name.is_empty() {
-            let _ = self.0.store.set_progress(item.id, &last.name, category(&last.name), last.total, last.done);
+            let _ = self.0.store.set_progress(item.id, &last.name, category_of(item.kind, &last.name), last.total, last.done);
         }
         let r = self.0.running.lock().unwrap().remove(&item.id);
         let (then, remove) = r.map_or((State::Paused, None), |r| (r.then, r.remove));
         match result {
-            Ok(o) => self.completed(item.id, &o),
+            Ok(o) => self.completed(item.id, &o).await,
             Err(EngineError::Cancelled) => {
                 let s = if then == State::Running { State::Paused } else { then };
                 self.set_state(item.id, s, None);
@@ -497,11 +618,12 @@ impl Manager {
         self.pump();
     }
 
-    fn completed(&self, id: i64, o: &Outcome) {
+    async fn completed(&self, id: i64, o: &Outcome) {
         let name = o.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         if let Err(e) = self.0.store.complete(id, &name, category(&name), &o.path, o.bytes, o.etag.as_deref()) {
             eprintln!("could not save history: {e}");
         }
+        self.move_finished(id).await;
         self.emit(Event::Changed);
         self.emit(Event::Finished { id, name });
     }

@@ -63,8 +63,9 @@ pub fn mark_of_the_web(path: &Path, url: &url::Url) {
         let mut stream = path.as_os_str().to_owned();
         stream.push(":Zone.Identifier");
         // Only the site is recorded; full links can contain private tokens.
-        let origin = url.origin().ascii_serialization();
-        let _ = std::fs::write(stream, format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={origin}/\r\n"));
+        let origin = url.origin();
+        let host = if origin.is_tuple() { format!("HostUrl={}/\r\n", origin.ascii_serialization()) } else { String::new() };
+        let _ = std::fs::write(stream, format!("[ZoneTransfer]\r\nZoneId=3\r\n{host}"));
     }
 }
 
