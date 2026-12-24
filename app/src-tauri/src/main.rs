@@ -9,7 +9,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use wormhole_core::diagnose::{self, Finding, Fix};
-use wormhole_core::{Event, Item, Kind, Live, Manager, NewDownload, Settings, Tools, category};
+use wormhole_core::{Event, Item, Kind, Live, Manager, NewDownload, Settings, Tools, VideoMenu, category};
 
 use wormhole_ipc::{Body, Message, Reply};
 
@@ -29,6 +29,12 @@ fn live(m: State<Manager>) -> Vec<Live> {
 #[tauri::command]
 async fn add(m: State<'_, Manager>, download: NewDownload) -> Res<i64> {
     m.add(download)
+}
+
+/// Lists the qualities and subtitles of a video; nothing for other addresses.
+#[tauri::command]
+async fn video_menu(m: State<'_, Manager>, url: String, kind: Option<Kind>) -> Res<Option<VideoMenu>> {
+    m.video_menu(&url, &[], kind).await
 }
 
 #[tauri::command]
@@ -132,8 +138,19 @@ async fn watch_clipboard(app: AppHandle, m: Manager) {
     }
 }
 
+fn kind(name: Option<&str>) -> Option<Kind> {
+    match name {
+        Some("stream") => Some(Kind::Stream),
+        Some("video") => Some(Kind::Video),
+        Some("torrent") => Some(Kind::Torrent),
+        Some("file") => Some(Kind::File),
+        _ => None,
+    }
+}
+
 /// Requests from the browser extension.
 async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
+    let mut menu = None;
     let result = match msg.body {
         Body::Ping => Ok(()),
         Body::Show => {
@@ -147,23 +164,21 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
         Body::Add { links } => {
             let mut result = Ok(());
             for l in links {
-                let kind = match l.kind.as_deref() {
-                    Some("stream") => Some(Kind::Stream),
-                    Some("video") => Some(Kind::Video),
-                    Some("torrent") => Some(Kind::Torrent),
-                    Some("file") => Some(Kind::File),
-                    _ => None,
-                };
+                let kind = kind(l.kind.as_deref());
+                let pick = l.pick.and_then(|p| serde_json::from_value(p).ok());
                 // One bad link must not stop the rest.
-                match m.add(NewDownload { url: l.url, headers: l.headers, name: l.name, kind, ..Default::default() }) {
+                match m.add(NewDownload { url: l.url, headers: l.headers, name: l.name, kind, pick, ..Default::default() }) {
                     Ok(id) => show_started(&app, id),
                     Err(e) => result = Err(e),
                 }
             }
             result
         }
+        Body::Options { link } => m.video_menu(&link.url, &link.headers, kind(link.kind.as_deref())).await.map(|found| {
+            menu = found.and_then(|f| serde_json::to_value(f).ok());
+        }),
     };
-    Reply { id: msg.id, ok: result.is_ok(), error: result.err() }
+    Reply { id: msg.id, ok: result.is_ok(), error: result.err(), menu }
 }
 
 #[tauri::command]
@@ -231,7 +246,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, add, pause, resume, remove, settings, save_settings, open, extension_folder,
+            list, live, add, video_menu, pause, resume, remove, settings, save_settings, open, extension_folder,
             diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links
         ])
         .setup(|app| {

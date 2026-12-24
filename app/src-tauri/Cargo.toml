@@ -18,4 +18,5 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-clipboard-manager = "2"
 tokio.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 url = "2.5"

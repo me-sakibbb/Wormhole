@@ -4,7 +4,7 @@ use std::time::Duration;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use wormhole_engine::{Options, Progress, Request, download};
-use wormhole_media::{Job, Kind, tools};
+use wormhole_media::{Choice, Job, Kind, tools};
 
 #[derive(Parser)]
 #[command(name = "wormhole", version, about = "Downloads files as fast as the network allows")]
@@ -68,6 +68,12 @@ struct Get {
     /// Tallest video picture to choose, such as 1080
     #[arg(long, default_value_t = 0)]
     height: u32,
+    /// Take only the sound of a video
+    #[arg(long)]
+    audio: bool,
+    /// Save subtitles in this language too, such as "en", or "auto:en" for automatic ones
+    #[arg(long)]
+    subtitles: Vec<String>,
     /// Show how much each route contributed
     #[arg(short, long)]
     verbose: bool,
@@ -195,7 +201,7 @@ async fn main() {
         headers: req.headers.clone(),
         dir: req.dir.clone(),
         name: req.name.clone(),
-        max_height: a.height,
+        choice: Choice { max_height: a.height, audio_only: a.audio, subtitles: a.subtitles.clone() },
         tools: tools::find(&tools::default_dir()),
     };
     let result = match kind {
@@ -232,6 +238,12 @@ async fn main() {
                 (o.received as f64 / (o.bytes - o.resumed_from.min(o.bytes)).max(1) as f64 - 1.0).max(0.0) * 100.0,
                 if o.resumed_from > 0 { format!(" | resumed from {:.1} MB", mb(o.resumed_from)) } else { String::new() },
             );
+            for e in &o.extra {
+                println!("{}", e.display());
+            }
+            if let Some(n) = &o.note {
+                println!("{n}");
+            }
             if a.verbose {
                 for r in &o.routes {
                     println!("    {:7.1} MB, {:6.2} MB/s per connection: {}", mb(r.bytes), mb(r.speed), r.label);

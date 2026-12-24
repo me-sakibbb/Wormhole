@@ -15,11 +15,19 @@ export interface Live {
 export interface Settings {
   folder: string; sort_into_folders: boolean; max_connections: number; parallel: number;
   parallel_per_server: number; speed_limit: number; watch_clipboard: boolean; schedule: [number, number] | null;
-  bond: boolean; edges: boolean; race_protocols: boolean; proxies: string[]; max_height: number;
+  bond: boolean; edges: boolean; race_protocols: boolean; proxies: string[]; max_height: number; subtitles: string[];
 }
 export interface Tools { ytdlp: string | null; deno: string | null; ffmpeg: string | null }
 export interface Finding { good: boolean; title: string; detail: string; fix: string | null }
-export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[]; kind?: Kind }
+export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[]; kind?: Kind; pick?: Pick }
+/** Whatever is missing follows the settings. */
+export interface Pick { max_height?: number; audio_only: boolean; subtitles?: string[] }
+export interface VideoMenu {
+  title: string; qualities: { height: number; name: number; size: number | null }[]; sound_size: number | null;
+  subtitles: { id: string; name: string | null; automatic: boolean }[];
+  /** What the settings would choose. */
+  max_height: number; chosen: string[];
+}
 
 /** Live figures with a smoothed speed, and that speed over the last minute. */
 export type Active = Live & { speed: number; history: number[] };
@@ -28,6 +36,7 @@ export const api = {
   list: () => invoke<Item[]>("list"),
   live: () => invoke<Live[]>("live"),
   add: (download: NewDownload) => invoke<number>("add", { download }),
+  videoMenu: (url: string, kind?: Kind) => invoke<VideoMenu | null>("video_menu", { url, kind }),
   pause: (id: number) => invoke("pause", { id }),
   resume: (id: number) => invoke("resume", { id }),
   remove: (id: number, deleteFile: boolean) => invoke("remove", { id, deleteFile }),

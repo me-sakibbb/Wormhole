@@ -78,6 +78,10 @@ pub struct Outcome {
     /// The file was copied from an earlier download.
     pub copied: bool,
     pub routes: Vec<RouteUse>,
+    /// Files that belong to this one, such as subtitles.
+    pub extra: Vec<PathBuf>,
+    /// Something the user should know although the download succeeded.
+    pub note: Option<String>,
 }
 
 /// State kept across retries of one download.
@@ -160,6 +164,8 @@ pub async fn download(
                     etag: job.etag,
                     copied: job.copied,
                     routes: job.routes,
+                    extra: vec![],
+                    note: None,
                 });
             }
             Err(Error::Checksum { .. }) if job.used_mirrors && job.trust_mirrors => {

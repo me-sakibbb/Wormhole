@@ -4,7 +4,7 @@
   if (globalThis.wormholeWorks?.()) return;
   globalThis.wormholeWorks = () => !!chrome.runtime?.id;
 
-  const BIG = [200, 110], LINGER = 4000;
+  const BIG = [200, 110], LINGER = 4000, PATIENT = 60_000;
 
   /**
    * Where to find the address of the video itself on sites that keep changing the page or show
@@ -57,7 +57,9 @@
   const closed = new WeakSet();
   /** Copy-protected videos cannot be saved, so they get no button. */
   const encrypted = new WeakSet();
-  let host, box, main, menu, current, timer, following, allowed, shown = false, busy = false;
+  let turn = 0; // Goes up when the button hides, so that late answers are ignored.
+  let patience = LINGER;
+  let host, box, main, more, menu, current, timer, following, allowed, shown = false, busy = false;
 
   const STYLE = `
     * { box-sizing: border-box; }
@@ -70,11 +72,20 @@
     .main { flex: 1; display: flex; align-items: center; gap: 8px; font-weight: 600; }
     .main:disabled { cursor: default; background: none; }
     svg { flex: none; width: 16px; height: 16px; fill: none; stroke: light-dark(#0b766c, #3ccbb8); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .close { width: 32px; padding: 0; text-align: center; border-left: 1px solid light-dark(#e1e1e5, #333337); }
-    .close svg { width: 10px; height: 10px; stroke: currentColor; vertical-align: middle; }
-    .menu { max-height: 200px; overflow-y: auto; border-top: 1px solid light-dark(#e1e1e5, #333337); }
+    .small { width: 32px; padding: 0; text-align: center; border-left: 1px solid light-dark(#e1e1e5, #333337); }
+    .small svg { width: 10px; height: 10px; stroke: currentColor; vertical-align: middle; }
+    .menu { max-height: min(340px, 60vh); overflow-y: auto; border-top: 1px solid light-dark(#e1e1e5, #333337); }
     .menu:empty { display: none; }
-    .menu button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }`;
+    .menu button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    form { margin: 0; width: 280px; padding: 10px 12px 12px; display: grid; gap: 10px; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+    .list { max-height: 116px; overflow-y: auto; }
+    label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+    label:hover { background: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .08)); }
+    label small { margin-left: auto; font-size: 12px; color: light-dark(#5f5f66, #a3a3ab); }
+    input { margin: 0; flex: none; accent-color: light-dark(#0b766c, #3ccbb8); }
+    .menu .start { position: sticky; bottom: 0; text-align: center; font-weight: 600; border-radius: 6px; background: light-dark(#0b766c, #3ccbb8); color: light-dark(#fff, #06211d); }`;
 
   function make(tag, className, ...children) {
     const e = Object.assign(document.createElement(tag), { className });
@@ -99,14 +110,19 @@
     root.adoptedStyleSheets = [sheet];
     main = make("button", "main", drawing("M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"), make("span", ""));
     main.title = "Download with Wormhole";
-    const close = make("button", "close", drawing("M3 3l10 10M13 3 3 13"));
+    more = make("button", "small", drawing("M3 5.5l5 5 5-5"));
+    more.title = "Quality and subtitles";
+    more.setAttribute("aria-label", more.title);
+    const close = make("button", "small", drawing("M3 3l10 10M13 3 3 13"));
     close.title = "Hide for this video";
     close.setAttribute("aria-label", close.title);
     menu = make("div", "menu");
     menu.setAttribute("role", "status");
-    box = make("div", "box", make("div", "row", main, close), menu);
+    box = make("div", "box", make("div", "row", main, more, close), menu);
     root.append(box);
-    main.onclick = (e) => { if (e.isTrusted) choose(); };
+    main.onclick = (e) => { if (e.isTrusted) choose(grab); };
+    more.onclick = (e) => { if (e.isTrusted) choose(options); };
+    box.onkeydown = (e) => { if (e.key === "Escape") hide(); };
     close.onclick = () => { closed.add(current); hide(); };
     box.onpointerenter = () => clearTimeout(timer);
     box.onpointerleave = () => linger();
@@ -117,8 +133,10 @@
 
   const say = (text) => { main.lastChild.textContent = text; };
   function reset() {
+    turn++;
     busy = false;
-    main.disabled = false;
+    patience = LINGER;
+    main.disabled = more.disabled = false;
     say("Download video");
     menu.replaceChildren();
   }
@@ -159,7 +177,8 @@
     shown = false;
     if (host) { position({ display: "none" }); reset(); }
   }
-  function linger(ms = LINGER) {
+  function linger(ms = patience) {
+    patience = ms;
     clearTimeout(timer);
     timer = setTimeout(hide, ms);
   }
@@ -171,35 +190,101 @@
     try { return await chrome.runtime.sendMessage(message); } catch { stop(); return null; }
   }
 
-  async function choose() {
+  /** Finds out what there is to download, then goes on with `next`. */
+  async function choose(next) {
     if (busy) return;
     busy = true;
-    main.disabled = true;
+    main.disabled = more.disabled = true;
+    patience = PATIENT;
+    const mine = turn;
     clearTimeout(timer);
     say("Looking for the video");
     const page = site?.(current);
     const reply = await ask({ type: "offers", src: current.currentSrc, page: page ?? location.href, sure: !!page });
+    if (mine !== turn) return;
     const list = reply?.offers ?? [];
     // The page as a whole is only a fallback, so one real find is taken without asking.
-    if (list.filter((o) => o.kind !== "video").length <= 1 && list.length) return grab(list[0]);
+    if (list.filter((o) => o.kind !== "video").length <= 1 && list.length) return next(list[0]);
     if (!list.length) return finish(reply?.error ?? "Nothing to download was found", true);
     say("Choose what to download");
     const name = (o) => { const p = new URL(o.url).pathname.split("/").filter(Boolean); try { return decodeURIComponent(p.slice(-2).join("/")); } catch { return p.slice(-2).join("/"); } };
     menu.replaceChildren(...list.map((o) => {
       const b = make("button", "", o.kind === "video" ? "Let Wormhole search the page" : name(o));
       b.title = o.url;
-      b.onclick = (e) => { if (e.isTrusted) grab(o); };
+      b.onclick = (e) => { if (e.isTrusted) next(o); };
       return b;
     }));
     place();
-    linger(15_000);
+    linger(PATIENT);
   }
 
-  async function grab(offer) {
+  const names = new Intl.DisplayNames(undefined, { type: "language", fallback: "code" });
+  function language(l) {
+    let name = l.name;
+    if (!name) try { name = names.of(l.id.replace(/^auto:/, "")); } catch { /* Not a real language code. */ }
+    return `${(name || l.id).replace(" (Original)", "")}${l.automatic ? " (automatic)" : ""}`;
+  }
+  const size = (n) => (!n ? "" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
+
+  /** One line to tick, with something small at its end. */
+  function line(type, group, value, checked, text, end = "") {
+    const input = Object.assign(document.createElement("input"), { type, name: group, value, checked });
+    return make("label", "", input, make("span", "", text), make("small", "", end));
+  }
+  function group(title, lines) {
+    return make("fieldset", "", make("legend", "", title), make("div", "list", ...lines));
+  }
+
+  /** Shows the qualities and subtitles of one video. */
+  async function options(offer) {
+    clearTimeout(timer);
+    menu.replaceChildren();
+    if (offer.kind === "file") return finish("This video has only one quality", false);
+    say("Reading the video");
+    place();
+    const mine = turn;
+    const reply = await ask({ type: "options", offer });
+    if (mine !== turn) return;
+    const m = reply?.menu;
+    if (!m) return finish(reply?.error ?? "Wormhole gave no answer", true);
+    // The app marks what the settings would choose.
+    const usual = m.max_height ? m.qualities.find((q) => q.height <= m.max_height) ?? m.qualities.at(-1) : m.qualities[0];
+    const sizes = m.qualities.map((q) => line("radio", "quality", q.height, q === usual, `${q.name}p`, size(q.size)));
+    if (!sizes.length) sizes.push(line("radio", "quality", "", true, "Best available"));
+    sizes.push(line("radio", "quality", "sound", false, "Sound only", size(m.sound_size)));
+    // Remembered languages first, then those of the browser, then the spoken one, then the rest.
+    const rank = (l) => {
+      const mine = navigator.languages.findIndex((n) => n.split("-")[0] === l.id.split("-")[0]);
+      return m.chosen.includes(l.id) ? 0 : mine >= 0 ? 1 + mine : l.automatic ? 50 : 99;
+    };
+    const texts = [...m.subtitles].sort((a, b) => rank(a) - rank(b) || language(a).localeCompare(language(b)))
+      .map((l) => line("checkbox", "subtitles", l.id, m.chosen.includes(l.id), language(l)));
+    const form = make("form", "", group("Quality", sizes), ...(texts.length ? [group("Subtitles", texts)] : []), make("button", "start", "Download"));
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!e.isTrusted) return;
+      const data = new FormData(form), quality = data.get("quality"), subtitles = data.getAll("subtitles");
+      const same = subtitles.length === m.chosen.length && subtitles.every((l) => m.chosen.includes(l));
+      grab(offer, {
+        audio_only: quality === "sound",
+        max_height: Number(quality) || null,
+        subtitles: same ? null : subtitles, // Only a changed choice is remembered for later videos.
+      });
+    };
+    menu.replaceChildren(form);
+    say("Choose what to download");
+    place();
+    linger(PATIENT);
+  }
+
+  async function grab(offer, pick = null) {
     clearTimeout(timer);
     menu.replaceChildren();
     say("Sending to Wormhole");
-    const reply = await ask({ type: "grab", offer });
+    place();
+    const mine = turn;
+    const reply = await ask({ type: "grab", offer, pick });
+    if (mine !== turn) return;
     finish(reply?.ok ? "Sent to Wormhole" : `Could not send: ${reply?.error ?? "no reply"}`, !reply?.ok);
   }
 

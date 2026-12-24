@@ -173,7 +173,7 @@ try {
   mkdirSync(join(root, "hls"));
   let ffmpeg = true;
   try {
-    execFileSync("ffmpeg", "-v error -f lavfi -i testsrc2=size=320x180:duration=8 -c:v libx264 -preset ultrafast -g 25 -f hls -hls_time 1 -hls_playlist_type vod out.m3u8".split(" "), { cwd: join(root, "hls") });
+    execFileSync("ffmpeg", "-v error -f lavfi -i testsrc2=size=320x180:duration=8 -f lavfi -i sine=duration=8 -c:a aac -c:v libx264 -preset ultrafast -g 25 -f hls -hls_time 1 -hls_playlist_type vod out.m3u8".split(" "), { cwd: join(root, "hls") });
   } catch { ffmpeg = false; console.log(`${which}: skipped the stream check, because ffmpeg is not installed`); }
   if (ffmpeg) {
     await go(`${base}/film`);
@@ -194,7 +194,9 @@ try {
     await cdp("Target.closeTarget", { targetId });
 
     execFileSync("ffmpeg", "-v error -f lavfi -i testsrc2=size=640x360:duration=20 -c:v libx264 -preset ultrafast -pix_fmt yuv420p -movflags +faststart clip.mp4".split(" "), { cwd: root });
-    writeFileSync(join(root, "hls", "main.m3u8"), "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180\nout.m3u8\n");
+    writeFileSync(join(root, "hls", "main.m3u8"), "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English\",LANGUAGE=\"en\",URI=\"en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180,SUBTITLES=\"s\"\nout.m3u8\n");
+    writeFileSync(join(root, "hls", "en.m3u8"), "#EXTM3U\n#EXTINF:8,\nen.vtt\n#EXT-X-ENDLIST\n");
+    writeFileSync(join(root, "hls", "en.vtt"), "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n");
     /** Clicks the button; its insides are hidden from the page, so by position. */
     const press = async (path) => {
       await go(base + path);
@@ -217,6 +219,30 @@ try {
     check("the button downloads the video", await saved("clip.mp4"), `${report()} ${JSON.stringify(history())}`);
     check("a player gets a download button", await press("/player"), report());
     check("the button downloads the player's stream", await saved("Blob film.mp4"), `${report()} ${JSON.stringify(history())}`);
+
+    /** Clicks something inside the button's closed shadow tree, which only the debugger can see. */
+    const pressInside = async (want) => {
+      for (let i = 0; i < 40; i++) {
+        const { root: doc } = await cdp("DOM.getDocument", { depth: -1, pierce: true }, tab);
+        const all = (n) => [n, ...(n.shadowRoots ?? []).filter((s) => s.shadowRootType !== "user-agent").flatMap(all), ...(n.children ?? []).flatMap(all)];
+        const title = (n) => { const a = n.attributes ?? []; const at = a.indexOf("title"); return at % 2 === 0 ? a[at + 1] : null; };
+        const node = all(doc).find((n) => (n.nodeName === "#text" ? n.nodeValue : title(n)) === want);
+        const box = node && await cdp("DOM.getContentQuads", { nodeId: node.nodeId, backendNodeId: node.nodeId ? undefined : node.backendNodeId }, tab).catch(() => null);
+        if (box?.quads.length) {
+          const q = box.quads[0];
+          if (process.env.SHOT) writeFileSync(`${process.env.SHOT}menu.png`, Buffer.from((await cdp("Page.captureScreenshot", {}, tab)).data, "base64"));
+          for (const type of ["mousePressed", "mouseReleased"]) await cdp("Input.dispatchMouseEvent", { type, x: (q[0] + q[4]) / 2, y: (q[1] + q[5]) / 2, button: "left", clickCount: 1 }, tab);
+          return true;
+        }
+        await sleep(200);
+      }
+      return false;
+    };
+    await go(`${base}/player`);
+    let steps = true;
+    for (const s of ["Quality and subtitles", "Sound only", "English", "Download"]) steps = steps && await pressInside(s);
+    check("the menu offers quality and subtitles", steps, report());
+    check("the chosen sound and subtitles arrive", await saved("Blob film.m4a") && await saved("Blob film.en.srt"), `${report()} ${JSON.stringify(history())}`);
   }
 
   app.kill();

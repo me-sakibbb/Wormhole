@@ -15,7 +15,7 @@ use wormhole_engine::limiter::Limiter;
 use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename};
 
 use wormhole_media::tools;
-pub use wormhole_media::{Kind, tools::Found as Tools};
+pub use wormhole_media::{Choice, Kind, tools::Found as Tools};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -57,6 +57,28 @@ pub struct Item {
     pub finished: Option<i64>,
     /// Final location, once complete.
     pub path: Option<PathBuf>,
+    /// What to take from a video, settled when it was added.
+    #[serde(skip)]
+    pub choice: Option<Choice>,
+}
+
+/// What the user picked for one video. Whatever is missing follows the settings.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Pick {
+    pub max_height: Option<u32>,
+    pub audio_only: bool,
+    /// Also remembered for the next videos.
+    pub subtitles: Option<Vec<String>>,
+}
+
+/// What a video offers, and what it gets if the user picks nothing.
+#[derive(Debug, Clone, Serialize)]
+pub struct VideoMenu {
+    #[serde(flatten)]
+    pub menu: wormhole_media::Menu,
+    pub max_height: u32,
+    pub chosen: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -71,6 +93,7 @@ pub struct NewDownload {
     pub mirrors: Vec<String>,
     /// Worked out from the address if not given.
     pub kind: Option<Kind>,
+    pub pick: Option<Pick>,
     /// Add to the list without starting.
     pub paused: bool,
 }
@@ -98,6 +121,8 @@ pub struct Settings {
     pub proxies: Vec<String>,
     /// Tallest video picture to choose; 0 for the best there is.
     pub max_height: u32,
+    /// Languages of subtitles to save with every video that has them.
+    pub subtitles: Vec<String>,
 }
 
 impl Default for Settings {
@@ -118,6 +143,7 @@ impl Default for Settings {
             race_protocols: false,
             proxies: vec![],
             max_height: 0,
+            subtitles: vec![],
         }
     }
 }
@@ -176,7 +202,7 @@ pub fn category(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
     match ext.as_str() {
         "mp4" | "mkv" | "webm" | "avi" | "mov" | "wmv" | "flv" | "m4v" | "ts" => "Video",
-        "mp3" | "flac" | "wav" | "m4a" | "ogg" | "opus" | "aac" => "Music",
+        "mka" | "mp3" | "flac" | "wav" | "m4a" | "ogg" | "opus" | "aac" => "Music",
         "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "epub" | "csv" => "Documents",
         "exe" | "msi" | "msix" | "apk" | "iso" | "img" => "Programs",
         "zip" | "rar" | "7z" | "gz" | "xz" | "tar" | "bz2" | "zst" | "tgz" => "Compressed",
@@ -192,8 +218,9 @@ fn info_hash(url: &str) -> Option<String> {
 }
 
 /// Stream names have no extension until they are finished.
-fn category_of(kind: Kind, name: &str) -> &'static str {
+fn category_of(kind: Kind, name: &str, choice: Option<&Choice>) -> &'static str {
     match category(name) {
+        "Other" if choice.is_some_and(|c| c.audio_only) => "Music",
         "Other" if matches!(kind, Kind::Stream | Kind::Video) => "Video",
         c => c,
     }
@@ -274,6 +301,7 @@ impl Manager {
         s.max_connections = s.max_connections.clamp(1, 256);
         s.parallel = s.parallel.clamp(1, 32);
         s.parallel_per_server = s.parallel_per_server.clamp(1, 32);
+        s.subtitles = s.subtitles.iter().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).take(20).collect();
         s.proxies.retain(|p| !p.trim().is_empty());
         for p in &mut s.proxies {
             *p = p.trim().to_string();
@@ -291,9 +319,26 @@ impl Manager {
 
     /// Adds a download and starts it when there is room.
     pub fn add(&self, new: NewDownload) -> Result<i64> {
+        if let Some(subtitles) = new.pick.as_ref().and_then(|p| p.subtitles.clone())
+            && subtitles != self.settings().subtitles
+        {
+            self.set_settings(Settings { subtitles, ..self.settings() })?;
+        }
         let id = self.insert(new)?;
         self.pump();
         Ok(id)
+    }
+
+    /// Lists the qualities and subtitles of a video. None if the address is not a video.
+    pub async fn video_menu(&self, url: &str, headers: &[(String, String)], kind: Option<Kind>) -> Result<Option<VideoMenu>> {
+        let parsed = url::Url::parse(url.trim()).map_err(|_| "That is not a valid address.".to_string())?;
+        let kind = kind.unwrap_or_else(|| Kind::of(&parsed));
+        if !matches!(kind, Kind::Stream | Kind::Video) || !matches!(parsed.scheme(), "http" | "https") {
+            return Ok(None);
+        }
+        let menu = wormhole_media::menu(url.trim(), headers, kind, &self.tools()).await.map_err(|e| e.to_string())?;
+        let s = self.settings();
+        Ok(Some(VideoMenu { chosen: menu.matching(&s.subtitles), menu, max_height: s.max_height }))
     }
 
     /// Adds the contents of a .torrent file.
@@ -328,11 +373,19 @@ impl Manager {
             }
         }
         let settings = self.settings();
-        let category = category_of(kind, &guess);
+        let choice = matches!(kind, Kind::Stream | Kind::Video).then(|| {
+            let p = new.pick.clone().unwrap_or_default();
+            Choice {
+                max_height: p.max_height.unwrap_or(settings.max_height),
+                audio_only: p.audio_only,
+                subtitles: p.subtitles.unwrap_or_else(|| settings.subtitles.clone()),
+            }
+        });
+        let category = category_of(kind, &guess, choice.as_ref());
         let dir = new.dir.clone().unwrap_or_else(|| {
             if settings.sort_into_folders { settings.folder.join(category) } else { settings.folder }
         });
-        let id = self.0.store.insert(&new, &guess, &dir, category).map_err(|e| e.to_string())?;
+        let id = self.0.store.insert(&new, &guess, &dir, category, choice.as_ref()).map_err(|e| e.to_string())?;
         self.emit(Event::Changed);
         Ok(id)
     }
@@ -390,8 +443,22 @@ impl Manager {
                 if let Err(e) = self.0.store.moved(id, &dir, &path, &name) {
                     eprintln!("could not save the new folder: {e}");
                 }
+                self.move_extra(id, &path).await;
             }
             Err(e) => self.set_state(id, State::Done, Some(&format!("Still in the first folder, because moving failed: {e}"))),
+        }
+    }
+
+    /// Subtitles follow their video, and take over its name in case that had to change.
+    async fn move_extra(&self, id: i64, video: &Path) {
+        let all = self.0.store.extra(id);
+        if all.is_empty() {
+            return;
+        }
+        let (video, old) = (video.to_path_buf(), all.clone());
+        let moved = tokio::task::spawn_blocking(move || old.into_iter().map(|f| relocate::beside(&f, &video).unwrap_or(f)).collect::<Vec<_>>()).await;
+        if let Err(e) = self.0.store.set_extra(id, &moved.unwrap_or(all)) {
+            eprintln!("could not save where the subtitles are: {e}");
         }
     }
 
@@ -411,6 +478,11 @@ impl Manager {
         use wormhole_engine::journal::{Journal, META, PART, with_suffix};
         if let Some(item) = self.0.store.get(id).map_err(|e| e.to_string())? {
             if item.state == State::Done {
+                if delete_file {
+                    for f in self.0.store.extra(id) {
+                        let _ = std::fs::remove_file(f);
+                    }
+                }
                 if let Some(p) = item.path.filter(|_| delete_file) {
                     // Only torrents can be folders.
                     let folder = item.kind == Kind::Torrent && p.is_dir();
@@ -420,7 +492,8 @@ impl Manager {
                     }
                 }
             } else if item.kind != Kind::File {
-                if let Some(w) = wormhole_engine::work::Work::find(&item.dir, &item.url) {
+                let key = item.choice.as_ref().map_or(item.url.clone(), |c| c.work_key(&item.url));
+                if let Some(w) = wormhole_engine::work::Work::find(&item.dir, &key) {
                     w.remove();
                 }
             } else if let Some(t) = Journal::find(&item.dir, &item.url) {
@@ -606,7 +679,7 @@ impl Manager {
             let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: None };
             download(req, opts, cancel, tx).await
         } else {
-            let job = wormhole_media::Job { url, headers, dir, name, max_height: s.max_height, tools: self.tools() };
+            let job = wormhole_media::Job { url, headers, dir, name, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
             match item.kind {
                 Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
                 _ => wormhole_media::stream(job, opts, cancel, tx).await,
@@ -618,7 +691,7 @@ impl Manager {
             running.get(&item.id).map(|r| r.progress.borrow().clone()).unwrap_or_default()
         };
         if !last.name.is_empty() {
-            let _ = self.0.store.set_progress(item.id, &last.name, category_of(item.kind, &last.name), last.total, last.done);
+            let _ = self.0.store.set_progress(item.id, &last.name, category_of(item.kind, &last.name, item.choice.as_ref()), last.total, last.done);
         }
         let r = self.0.running.lock().unwrap().remove(&item.id);
         let (then, remove) = r.map_or((State::Paused, None), |r| (r.then, r.remove));
@@ -644,10 +717,15 @@ impl Manager {
 
     async fn completed(&self, id: i64, o: &Outcome) {
         let name = o.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        if let Err(e) = self.0.store.complete(id, &name, category(&name), &o.path, o.bytes, o.etag.as_deref()) {
+        if let Err(e) = self.0.store.complete(id, &name, category(&name), o) {
             eprintln!("could not save history: {e}");
         }
         self.move_finished(id).await;
+        if let Some(note) = &o.note
+            && self.0.store.get(id).ok().flatten().is_some_and(|i| i.error.is_none())
+        {
+            self.set_state(id, State::Done, Some(note));
+        }
         self.emit(Event::Changed);
         self.emit(Event::Finished { id, name });
     }

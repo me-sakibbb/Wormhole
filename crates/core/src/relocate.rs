@@ -8,6 +8,19 @@ pub fn relocate(from: &Path, dir: &Path) -> io::Result<PathBuf> {
     fs::create_dir_all(dir)?;
     let name = from.file_name().unwrap_or_default().to_string_lossy();
     let to = filename::unique(dir, &name);
+    move_to(from, to)
+}
+
+/// Moves subtitles next to their video as "<video>.<language>.srt", the way players expect.
+pub fn beside(from: &Path, video: &Path) -> io::Result<PathBuf> {
+    let name = from.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let mut ends = name.rsplitn(3, '.');
+    let (kind, language) = (ends.next().unwrap_or("srt"), ends.next().unwrap_or(""));
+    let name = format!("{}.{language}.{kind}", video.file_stem().unwrap_or_default().to_string_lossy());
+    move_to(from, filename::unique(video.parent().unwrap_or(Path::new("")), &name))
+}
+
+fn move_to(from: &Path, to: PathBuf) -> io::Result<PathBuf> {
     match platform::rename(from, &to) {
         Err(e) if e.kind() == io::ErrorKind::CrossesDevices => {}
         r => return r.map(|()| to),

@@ -3,6 +3,8 @@ import { innerPlaylists, loadRules, offers, shouldCapture, showsButton, videoKin
 const HOST = "app.wormhole.host";
 const VERSION = 1;
 const WAIT = 12_000;
+/** Reading a video page takes the app a while. */
+const LONG_WAIT = 125_000;
 
 // --- Talking to the app -------------------------------------------------------------
 
@@ -35,11 +37,11 @@ function disconnectSoon() {
 }
 
 /** Never rejects: every failure comes back as { ok: false, error }. */
-function send(message) {
+function send(message, wait = WAIT) {
   return new Promise((resolve) => {
     clearTimeout(idle);
     const id = nextId++;
-    const timer = setTimeout(() => { waiting.delete(id); resolve({ ok: false, error: "no reply" }); }, WAIT);
+    const timer = setTimeout(() => { waiting.delete(id); resolve({ ok: false, error: "no reply" }); }, wait);
     waiting.set(id, (reply) => { clearTimeout(timer); resolve(reply); });
     try {
       if (!port) connect();
@@ -141,11 +143,15 @@ chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove(video
 
 const videosOf = async (tabId) => (await chrome.storage.session.get(videosKey(tabId)))[videosKey(tabId)] ?? [];
 
-async function addVideo({ tabId, url, title }) {
+async function videoLink({ tabId, url, title }) {
   const found = (await videosOf(tabId)).find((v) => v.url === url);
-  if (!found) return { ok: false, error: "the video is no longer on the page" };
+  if (!found) throw new Error("the video is no longer on the page");
   // A plain file keeps its own name, because the title lacks the file type.
-  return send({ type: "add", links: [{ ...found, name: found.kind === "stream" ? title || null : null }] });
+  return { ...found, name: found.kind === "stream" ? title || null : null };
+}
+
+async function addVideo(video) {
+  try { return await send({ type: "add", links: [await videoLink(video)] }); } catch (e) { return { ok: false, error: e.message }; }
 }
 
 // --- The button on videos ---------------------------------------------------------------
@@ -176,11 +182,15 @@ async function fromButton(m, { tab, frameId, url }) {
     return { offers: await withoutInner(offers({ videos: await videosOf(tab.id), frame: frameId, src: String(m.src ?? ""), page, sure: !!m.sure })) };
   }
   const { url: wanted, kind } = m.offer ?? {};
-  if (kind === "stream") return addVideo({ tabId: tab.id, url: wanted, title: tab.title });
-  if (!/^https?:/.test(wanted ?? "")) return { ok: false, error: "that is not a web address" };
-  if (kind === "file") return send({ type: "add", links: [{ url: wanted, kind, headers: await headersFor(wanted, sender) }] });
-  if (kind === "video" && origin(wanted) === origin(sender)) return send({ type: "add", links: [{ url: wanted, kind }] });
-  return { ok: false, error: "unknown request" };
+  const link = async () => {
+    if (kind === "stream") return videoLink({ tabId: tab.id, url: wanted, title: tab.title });
+    if (!/^https?:/.test(wanted ?? "")) throw new Error("that is not a web address");
+    if (kind === "file") return { url: wanted, kind, headers: await headersFor(wanted, sender) };
+    if (kind === "video" && origin(wanted) === origin(sender)) return { url: wanted, kind };
+    throw new Error("unknown request");
+  };
+  if (m.type === "options") return send({ type: "options", link: await link() }, LONG_WAIT);
+  return send({ type: "add", links: [{ ...(await link()), pick: m.pick ?? null }] });
 }
 
 // --- Menus and messages ----------------------------------------------------------------
@@ -219,8 +229,8 @@ chrome.contextMenus.onClicked.addListener((info, tab) => {
 chrome.runtime.onMessage.addListener((m, sender, respond) => {
   if (sender.id !== chrome.runtime.id) return;
   if (m.type === "bypass") { bypassUntil = Date.now() + 4000; return; }
-  if (["button", "offers", "grab"].includes(m.type) && sender.tab) {
-    fromButton(m, sender).then(respond, (e) => respond({ ok: false, error: String(e) }));
+  if (["button", "offers", "options", "grab"].includes(m.type) && sender.tab) {
+    fromButton(m, sender).then(respond, (e) => respond({ ok: false, error: e.message }));
     return true;
   }
   // The rest is only for our own pages, not for scripts running inside websites.

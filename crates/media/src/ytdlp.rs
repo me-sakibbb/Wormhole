@@ -1,12 +1,15 @@
 //! Asks yt-dlp where a page's video is. Our own engine then fetches it.
-use crate::{Job, Ready, Segment, Source, Track, err, mux::quiet};
+use crate::subs::{AUTO, Place, Sub};
+use crate::{Choice, Job, Menu, Quality, Ready, Segment, Source, Track, err, mux::quiet, tools};
+use hyper::header::HeaderMap;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 use tokio::process::Command;
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use wormhole_engine::connection::header_map;
@@ -16,23 +19,23 @@ pub struct Found {
     pub title: String,
     /// Picture and sound, or one format with both.
     formats: Vec<Value>,
+    pub subs: Vec<Sub>,
+    /// What the site expects with requests for the video.
+    pub headers: HeaderMap,
 }
 
-fn command(job: &Job) -> Result<Command> {
-    let program = job.tools.ytdlp.as_ref().ok_or_else(|| err("Video pages need the video tools. Install them in Settings."))?;
+fn command(tools: &tools::Found) -> Result<Command> {
+    let program = tools.ytdlp.as_ref().ok_or_else(|| err("Video pages need the video tools. Install them in Settings."))?;
     let mut c = quiet(program);
     c.args(["--ignore-config", "--no-playlist", "--no-warnings", "--encoding", "utf-8"]);
-    if let Some(d) = &job.tools.deno {
+    if let Some(d) = &tools.deno {
         let mut runtime = std::ffi::OsString::from("deno:");
         runtime.push(d);
         c.arg("--js-runtimes").arg(runtime);
     }
-    if let Some(f) = &job.tools.ffmpeg {
+    if let Some(f) = &tools.ffmpeg {
         c.arg("--ffmpeg-location").arg(f);
     }
-    let h = job.max_height;
-    let format = if h == 0 { "bv*+ba/b".to_string() } else { format!("bv*[height<={h}]+ba/b[height<={h}]/wv*+ba/w") };
-    c.args(["-f", &format]);
     Ok(c)
 }
 
@@ -44,9 +47,9 @@ fn problem(stderr: &str) -> Error {
     err(format!("The video could not be read: {line}"))
 }
 
-async fn describe(job: &Job, url: &str, cancel: &CancellationToken) -> Result<Value> {
-    let mut c = command(job)?;
-    c.args(["-J", "--flat-playlist", "--", url]).stdout(Stdio::piped()).stderr(Stdio::piped());
+async fn describe(tools: &tools::Found, url: &str, cancel: &CancellationToken) -> Result<Value> {
+    let mut c = command(tools)?;
+    c.args(["-f", "bv*+ba/b/ba", "-J", "--flat-playlist", "--", url]).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = tokio::select! {
         o = tokio::time::timeout(Duration::from_secs(120), c.output()) => o,
         _ = cancel.cancelled() => return Err(Error::Cancelled),
@@ -58,30 +61,142 @@ async fn describe(job: &Job, url: &str, cancel: &CancellationToken) -> Result<Va
     serde_json::from_slice(&out.stdout).map_err(|_| err("yt-dlp gave an unreadable answer."))
 }
 
-pub async fn look_up(job: &Job, cancel: &CancellationToken) -> Result<Found> {
-    let mut v = describe(job, &job.url, cancel).await?;
+/// Look-ups take seconds. One made for the menu, even one still under way, serves the download.
+type Lookup = Arc<OnceCell<Arc<Value>>>;
+static LOOKUPS: Mutex<Vec<(String, Instant, Lookup)>> = Mutex::new(Vec::new());
+/// The addresses in a look-up expire after some hours; this stays far from that.
+const FRESH: Duration = Duration::from_secs(600);
+
+/// `keep` leaves it for the next one who asks. A download takes it away, so that a second
+/// try gets fresh addresses.
+fn lookup(url: &str, keep: bool) -> Lookup {
+    let mut all = LOOKUPS.lock().unwrap();
+    all.retain(|(_, at, _)| at.elapsed() < FRESH);
+    let cell = match all.iter().position(|(u, ..)| u == url) {
+        Some(i) if keep => return all[i].2.clone(),
+        Some(i) => return all.remove(i).2,
+        None => Lookup::default(),
+    };
+    if keep {
+        if all.len() >= 8 {
+            all.remove(0);
+        }
+        all.push((url.into(), Instant::now(), cell.clone()));
+    }
+    cell
+}
+
+async fn page(tools: &tools::Found, url: &str, cancel: &CancellationToken) -> Result<Arc<Value>> {
+    let mut v = describe(tools, url, cancel).await?;
     if v["_type"] == "playlist" {
         let entries = v["entries"].as_array().cloned().unwrap_or_default();
         let [only] = &entries[..] else {
             return Err(err(format!("This page lists {} videos. Add them one at a time.", entries.len())));
         };
         let url = only["url"].as_str().filter(|u| u.starts_with("http")).ok_or_else(|| err("No video was found on this page."))?;
-        v = describe(job, url, cancel).await?;
+        v = describe(tools, url, cancel).await?;
     }
     if v["is_live"] == true {
         return Err(err("This is a live broadcast. It can be downloaded once it has ended."));
     }
-    let title = v["title"].as_str().unwrap_or("video").to_string();
-    let formats = match v["requested_formats"].as_array() {
-        Some(f) => f.clone(),
-        None => vec![v],
+    Ok(Arc::new(v))
+}
+
+fn title(v: &Value) -> String {
+    v["title"].as_str().unwrap_or("video").to_string()
+}
+
+pub async fn look_up(job: &Job, cancel: &CancellationToken) -> Result<Found> {
+    let cell = lookup(&job.url, false);
+    let v = tokio::select! {
+        v = cell.get_or_try_init(|| page(&job.tools, &job.url, cancel)) => v?,
+        _ = cancel.cancelled() => return Err(Error::Cancelled),
     };
-    Ok(Found { title, formats })
+    let formats: Vec<Value> = pick(v, &job.choice).into_iter().cloned().collect();
+    let headers = formats.first().map(headers).unwrap_or_default();
+    Ok(Found { title: title(v), formats, subs: subtitles(v), headers })
+}
+
+pub async fn menu(url: &str, tools: &tools::Found) -> Result<Menu> {
+    let cell = lookup(url, true);
+    let never = CancellationToken::new();
+    let v = cell.get_or_try_init(|| page(tools, url, &never)).await?;
+    let sum = |f: &[&Value]| f.iter().map(|f| f["filesize"].as_u64().or(f["filesize_approx"].as_f64().map(|n| n as u64))).sum::<Option<u64>>();
+    let all = v["formats"].as_array().map_or(&[][..], |f| f);
+    let qualities = all.iter().filter(|f| has(f, "vcodec")).filter_map(|f| {
+        let height = f["height"].as_u64().filter(|h| *h > 0)? as u32;
+        let size = sum(&pick(v, &Choice { max_height: height, ..Default::default() }));
+        Some(Quality::new(f["width"].as_u64().unwrap_or(0) as u32, height, size))
+    });
+    let sound = pick(v, &Choice { audio_only: true, ..Default::default() });
+    let sound_size = sum(&sound).filter(|_| sound.iter().all(|f| !has(f, "vcodec")));
+    Ok(Menu::new(title(v), qualities.collect(), sound_size, &subtitles(v)))
+}
+
+/// yt-dlp writes "none" for what is missing for certain, and nothing if it does not know.
+fn has(f: &Value, codec: &str) -> bool {
+    f[codec] != "none"
+}
+
+fn headers(f: &Value) -> HeaderMap {
+    let all = f["http_headers"].as_object().into_iter().flatten();
+    header_map(&all.filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect::<Vec<_>>())
+}
+
+/// Picture and sound, or one format with both. yt-dlp lists the formats from worst to best.
+fn pick<'a>(v: &'a Value, choice: &Choice) -> Vec<&'a Value> {
+    let all: Vec<_> = v["formats"].as_array().into_iter().flatten().filter(|f| f["has_drm"] != true && (has(f, "vcodec") || has(f, "acodec"))).collect();
+    let height = |f: &Value| f["height"].as_u64();
+    let video = |max: u32, both: bool| {
+        let of: Vec<_> = all.iter().copied().filter(|f| has(f, "vcodec") && (!both || has(f, "acodec"))).collect();
+        let most = if max == 0 { u64::MAX } else { max.into() };
+        let fits = of.iter().rev().find(|f| max == 0 || height(f).is_some_and(|h| h <= most));
+        let smallest = of.iter().rev().filter(|f| height(f).is_some()).min_by_key(|f| height(f));
+        fits.or(smallest).or(of.last()).copied()
+    };
+    let sounds = || all.iter().copied().rev().filter(|f| !has(f, "vcodec"));
+    if choice.audio_only {
+        // AAC plays on more devices than the slightly better Opus.
+        let best = sounds().find(|f| f["ext"] == "m4a").or(sounds().next()).or(video(480, true));
+        return best.into_iter().collect();
+    }
+    let sound = sounds().next();
+    match video(choice.max_height, false) {
+        Some(p) if has(p, "acodec") => vec![p],
+        Some(p) => match (sound, video(choice.max_height, true)) {
+            (Some(s), _) => vec![p, s],
+            (None, both) => vec![both.unwrap_or(p)],
+        },
+        // Nothing but sound, or a site that describes its one file directly.
+        None => vec![sound.unwrap_or(v)],
+    }
+}
+
+fn subtitles(v: &Value) -> Vec<Sub> {
+    let read = |id: String, forms: &Value| {
+        let forms = forms.as_array()?;
+        let of = |ext: &str, list: bool| forms.iter().find(|f| f["ext"] == ext && f["protocol"].as_str().is_some_and(|p| p.starts_with("m3u8")) == list);
+        // YouTube's automatic WebVTT repeats every line, its SRT does not.
+        let (form, list) = of("srt", false).or(of("vtt", false)).map(|f| (f, false)).or(of("vtt", true).map(|f| (f, true)))?;
+        let url = Url::parse(form["url"].as_str()?).ok()?;
+        Some(Sub { id, name: form["name"].as_str().map(Into::into), place: if list { Place::Playlist(url) } else { Place::File(url) } })
+    };
+    let real = v["subtitles"].as_object().into_iter().flatten();
+    // "live_chat" and the like are not subtitles, and have none of the known forms.
+    let mut out: Vec<_> = real.filter_map(|(l, forms)| read(l.clone(), forms)).collect();
+    // The other automatic ones are machine translations, over a hundred of them.
+    let auto = &v["automatic_captions"];
+    let spoken = auto.as_object().into_iter().flatten().find_map(|(l, _)| l.strip_suffix("-orig").map(str::to_owned)).or(v["language"].as_str().map(Into::into));
+    if let Some(l) = spoken {
+        let original = &auto[format!("{l}-orig")];
+        out.extend(read(format!("{AUTO}{l}"), if original.is_null() { &auto[&l] } else { original }));
+    }
+    out
 }
 
 impl Found {
     /// None if only yt-dlp itself can fetch these formats.
-    pub async fn tracks(&self, opts: &Options, max_height: u32, cancel: &CancellationToken) -> Result<Option<Vec<Ready>>> {
+    pub async fn tracks(&self, opts: &Options, choice: &Choice, cancel: &CancellationToken) -> Result<Option<Vec<Ready>>> {
         // Links may only start working a few seconds after they were handed out.
         let start = self.formats.iter().filter_map(|f| f["available_at"].as_f64()).fold(0.0, f64::max);
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs_f64();
@@ -91,9 +206,7 @@ impl Found {
         }
         let mut out = Vec::new();
         for f in &self.formats {
-            let headers = f["http_headers"].as_object().into_iter().flatten();
-            let list: Vec<_> = headers.filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
-            let headers = header_map(&list);
+            let headers = headers(f);
             let Some(url) = f["url"].as_str().and_then(|u| Url::parse(u).ok()) else { return Ok(None) };
             let mut opts = opts.clone();
             if let Some(n) = f["downloader_options"]["http_chunk_size"].as_u64() {
@@ -107,7 +220,7 @@ impl Found {
                 "http" | "https" => Source::File(url.clone()),
                 "m3u8" | "m3u8_native" => {
                     let tracks = tokio::select! {
-                        t = crate::read(&url, &headers, max_height) => t,
+                        t = crate::read(&url, &headers, choice) => t.map(|(t, _)| t),
                         _ = cancel.cancelled() => return Err(Error::Cancelled),
                     };
                     match tracks.map(|mut t| (t.len() == 1).then(|| t.remove(0).source)) {
@@ -142,7 +255,16 @@ fn fragments(f: &Value) -> Option<Vec<Segment>> {
 
 /// Lets yt-dlp do the whole download.
 pub async fn download(job: &Job, folder: &Path, name: &str, cancel: &CancellationToken, progress: &watch::Sender<Progress>) -> Result<PathBuf> {
-    let mut c = command(job)?;
+    let mut c = command(&job.tools)?;
+    let format = match (job.choice.audio_only, job.choice.max_height) {
+        (true, _) => "ba[ext=m4a]/ba/b".to_string(),
+        (_, 0) => "bv*+ba/b/ba".to_string(),
+        (_, h) => format!("bv*[height<={h}]+ba/b[height<={h}]/wv*+ba/w"),
+    };
+    c.args(["-f", &format]);
+    if job.choice.audio_only && job.tools.ffmpeg.is_some() {
+        c.arg("-x"); // Takes the picture out if there was no other way.
+    }
     c.args(["-N", "16", "--newline", "--progress", "--quiet", "--progress-template"])
         .arg("download:%(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s")
         .arg("-o")
@@ -179,4 +301,51 @@ pub async fn download(job: &Job, folder: &Path, name: &str, cancel: &Cancellatio
     let done = |p: &PathBuf| p.file_stem().is_some_and(|s| s == "direct") && !p.extension().is_some_and(|e| e == "part" || e == "ytdl");
     let found = std::fs::read_dir(folder)?.flatten().map(|e| e.path()).find(done);
     found.ok_or_else(|| err("yt-dlp finished without producing a file."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn page() -> Value {
+        let f = |id: &str, ext: &str, h: Option<u32>, v: &str, a: &str, size: u64| json!({ "format_id": id, "ext": ext, "height": h, "width": h.map(|h| h * 16 / 9), "vcodec": v, "acodec": a, "filesize": size });
+        json!({
+            "title": "Talk", "language": "en",
+            "formats": [
+                f("sb", "mhtml", Some(90), "none", "none", 1), f("140", "m4a", None, "none", "aac", 10), f("251", "webm", None, "none", "opus", 12),
+                f("18", "mp4", Some(360), "avc", "aac", 30), f("243", "webm", Some(360), "vp9", "none", 20), f("399", "mp4", Some(1080), "av1", "none", 80),
+            ],
+            "subtitles": { "de": [{ "ext": "vtt", "url": "https://a.test/de", "name": "German" }], "live_chat": [{ "ext": "json", "url": "https://a.test/c" }] },
+            "automatic_captions": { "bn": [{ "ext": "srt", "url": "https://a.test/bn" }], "en-orig": [{ "ext": "vtt", "url": "https://a.test/v" }, { "ext": "srt", "url": "https://a.test/s" }] },
+        })
+    }
+
+    #[test]
+    fn picks_what_was_chosen() {
+        let v = page();
+        let ids = |max_height, audio_only| pick(&v, &Choice { max_height, audio_only, ..Default::default() }).iter().map(|f| f["format_id"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(ids(0, false), ["399", "251"]);
+        assert_eq!(ids(720, false), ["243", "251"]);
+        assert_eq!(ids(144, false), ["243", "251"], "nothing that small, so the smallest");
+        assert_eq!(ids(0, true), ["140"]);
+        let only = json!({ "formats": [{ "format_id": "x", "url": "https://a.test/x" }] });
+        assert_eq!(pick(&only, &Choice { max_height: 720, ..Default::default() })[0]["format_id"], "x");
+        assert_eq!(pick(&json!({ "url": "https://a.test/x" }), &Choice::default())[0]["url"], "https://a.test/x");
+    }
+
+    #[tokio::test]
+    async fn the_menu_is_made_from_the_look_up_and_leaves_it_for_the_download() {
+        let url = "https://a.test/menu";
+        lookup(url, true).set(Arc::new(page())).unwrap();
+        let m = menu(url, &Default::default()).await.unwrap();
+        assert_eq!(m.qualities.iter().map(|q| (q.name, q.size)).collect::<Vec<_>>(), [(1080, Some(92)), (360, Some(32))]);
+        assert_eq!(m.sound_size, Some(10));
+        assert_eq!(m.subtitles.iter().map(|s| (s.id.as_str(), s.automatic)).collect::<Vec<_>>(), [("de", false), ("auto:en", true)]);
+        assert_eq!(m.matching(&["de-AT".into(), "en".into()]), ["de"]);
+        assert!(lookup(url, false).initialized(), "the download must not wait again");
+        assert!(!lookup(url, false).initialized(), "a second try needs fresh addresses");
+        let Place::File(u) = &subtitles(&page())[1].place else { panic!() };
+        assert_eq!(u.path(), "/s");
+    }
 }

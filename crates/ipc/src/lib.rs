@@ -43,6 +43,8 @@ pub enum Body {
     /// Add links the user picked.
     Add { links: Vec<Link> },
     Show,
+    /// List the qualities and subtitles of a video.
+    Options { link: Link },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,14 +55,19 @@ pub struct Link {
     /// "file", "stream", "video" or "torrent"; worked out from the address if missing.
     pub kind: Option<String>,
     pub name: Option<String>,
+    /// Quality and subtitles, as the app understands them.
+    #[serde(default)]
+    pub pick: Option<serde_json::Value>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct Reply {
     pub id: u64,
     pub ok: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub menu: Option<serde_json::Value>,
 }
 
 fn too_big() -> io::Error {
@@ -135,7 +142,7 @@ where
                     Err(e) => {
                         // Keep the id so the extension can match the failure to its request.
                         let v: serde_json::Value = serde_json::from_slice(&data).unwrap_or_default();
-                        Reply { id: v["id"].as_u64().unwrap_or(0), ok: false, error: Some(e.to_string()) }
+                        Reply { id: v["id"].as_u64().unwrap_or(0), ok: false, error: Some(e.to_string()), menu: None }
                     }
                 };
                 let out = serde_json::to_vec(&reply)?;

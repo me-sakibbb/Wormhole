@@ -1,5 +1,6 @@
 //! DASH manifests (ISO/IEC 23009-1), for finished recordings.
-use crate::{Segment, Source, Track, choose, err};
+use crate::subs::{Place, Sub};
+use crate::{Choice, Quality, Segment, Source, Track, choose, err};
 use roxmltree::{Document, Node};
 use url::Url;
 use wormhole_engine::Result;
@@ -7,8 +8,16 @@ use wormhole_engine::Result;
 /// A hostile manifest could otherwise describe billions of parts.
 const MOST: usize = 200_000;
 
+#[derive(PartialEq, Clone, Copy)]
+enum Media {
+    Video,
+    Audio,
+    Text,
+}
+
 struct Representation {
-    video: bool,
+    media: Media,
+    width: u32,
     height: u32,
     bandwidth: u64,
     language: String,
@@ -158,7 +167,7 @@ fn source(nodes: &[Node], base: &Url, id: &str, bandwidth: u64, length: f64) -> 
     nodes.last().filter(|r| child(**r, "BaseURL").is_some()).map(|_| Source::File(base.clone()))
 }
 
-pub fn parse(text: &str, url: &Url, max_height: u32) -> Result<Vec<Track>> {
+fn representations(text: &str, url: &Url) -> Result<Vec<Representation>> {
     let doc = Document::parse(text).map_err(|e| err(format!("The stream description is damaged: {e}")))?;
     let mpd = doc.root_element();
     if mpd.attribute("type") == Some("dynamic") {
@@ -181,29 +190,64 @@ pub fn parse(text: &str, url: &Url, max_height: u32) -> Result<Vec<Track>> {
             let either = |k| r.attribute(k).or(set.attribute(k));
             let codecs = either("codecs").unwrap_or("");
             let kind = either("contentType").or(either("mimeType")).unwrap_or("");
-            let video = kind.starts_with("video");
-            if !video && !kind.starts_with("audio") {
-                continue;
-            }
+            let media = match kind {
+                k if k.starts_with("video") => Media::Video,
+                k if k.starts_with("audio") => Media::Audio,
+                // Subtitles inside MP4 files are left out.
+                k if k.starts_with("text") && either("mimeType").is_none_or(|m| m == "text/vtt") => Media::Text,
+                _ => continue,
+            };
             let id = r.attribute("id").unwrap_or("0");
             let bandwidth = r.attribute("bandwidth").and_then(|b| b.parse().ok()).unwrap_or(0);
             let Some(source) = source(&[period, set, r], &base_url(&set_base, r), id, bandwidth, length) else { continue };
             // Formats that only some players can decode come last among the audio.
-            let bandwidth = if !video && (codecs.starts_with("ec-") || codecs.starts_with("ac-")) { 0 } else { bandwidth };
+            let bandwidth = if media == Media::Audio && (codecs.starts_with("ec-") || codecs.starts_with("ac-")) { 0 } else { bandwidth };
             found.push(Representation {
-                video,
+                media,
+                width: either("width").and_then(|w| w.parse().ok()).unwrap_or(0),
                 height: either("height").and_then(|h| h.parse().ok()).unwrap_or(0),
                 bandwidth,
                 language: set.attribute("lang").unwrap_or("").into(),
                 protected: [set, r].iter().any(|n| child(*n, "ContentProtection").is_some()),
-                track: Track::new(&format!("{}-{id}", if video { "video" } else { "audio" }), source),
+                track: Track::new(&format!("{}-{id}", if media == Media::Video { "video" } else { "audio" }), source),
             });
         }
     }
-    let (video, mut audio): (Vec<_>, Vec<_>) = found.into_iter().partition(|r| r.video);
+    Ok(found)
+}
+
+/// The picture sizes and subtitles that a manifest offers.
+pub fn menu(text: &str, url: &Url) -> Result<(Vec<Quality>, Vec<Sub>)> {
+    let (mut qualities, mut subs) = (Vec::new(), Vec::<Sub>::new());
+    for r in representations(text, url)? {
+        if r.media == Media::Video && r.height > 0 {
+            qualities.push(Quality::new(r.width, r.height, None));
+        } else if r.media == Media::Text && !r.language.is_empty() && !subs.iter().any(|s| s.id == r.language) {
+            let place = match r.track.source {
+                Source::File(u) => Place::File(u),
+                Source::Segments(s) => Place::Segments(s),
+            };
+            subs.push(Sub { id: r.language, name: None, place });
+        }
+    }
+    Ok((qualities, subs))
+}
+
+pub fn parse(text: &str, url: &Url, choice: &Choice) -> Result<Vec<Track>> {
+    let (mut video, mut audio) = (Vec::new(), Vec::new());
+    for r in representations(text, url)? {
+        match r.media {
+            Media::Video => video.push(r),
+            Media::Audio => audio.push(r),
+            Media::Text => {}
+        }
+    }
     let language = audio.first().map(|a| a.language.clone());
     audio.retain(|a| Some(&a.language) == language.as_ref());
-    let picks = [choose(&video, max_height, |r| (r.height, r.bandwidth)), choose(&audio, 0, |r| (0, r.bandwidth))];
+    if choice.audio_only && !audio.is_empty() {
+        video.clear();
+    }
+    let picks = [choose(&video, choice.max_height, |r| (r.height, r.bandwidth)), choose(&audio, 0, |r| (0, r.bandwidth))];
     let picks: Vec<_> = picks.into_iter().flatten().collect();
     if picks.iter().any(|r| r.protected) {
         return Err(crate::protected());
@@ -220,7 +264,7 @@ mod tests {
 
     fn tracks(period: &str) -> Result<Vec<Track>> {
         let xml = format!(r#"<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" mediaPresentationDuration="PT10S">{period}</MPD>"#);
-        parse(&xml, &Url::parse("https://a.test/v/m.mpd").unwrap(), 0)
+        parse(&xml, &Url::parse("https://a.test/v/m.mpd").unwrap(), &Choice::default())
     }
 
     fn paths(t: &Track) -> Vec<String> {
@@ -245,6 +289,22 @@ mod tests {
         assert_eq!(paths(&t[1]), ["/v/a5.m4s", "/v/a9.m4s"]);
         let t = tracks(r#"<Period><AdaptationSet mimeType="video/webm"><Representation><BaseURL>x.webm</BaseURL></Representation></AdaptationSet></Period>"#);
         assert_eq!(paths(&t.unwrap()[0]), ["file /v/x.webm"]);
+    }
+
+    #[test]
+    fn lists_qualities_and_subtitles_and_can_leave_the_picture_out() {
+        let xml = r#"<MPD mediaPresentationDuration="PT10S"><Period>
+            <AdaptationSet mimeType="video/mp4"><Representation id="1" width="640" height="360"><BaseURL>v</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet mimeType="audio/mp4"><Representation id="2"><BaseURL>a</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet mimeType="text/vtt" lang="en"><Representation id="3"><BaseURL>en.vtt</BaseURL></Representation></AdaptationSet>
+            <AdaptationSet contentType="text" mimeType="application/mp4" lang="de"><Representation id="4"><BaseURL>de.mp4</BaseURL></Representation></AdaptationSet>
+            </Period></MPD>"#;
+        let url = Url::parse("https://a.test/v/m.mpd").unwrap();
+        let (q, s) = menu(xml, &url).unwrap();
+        assert_eq!((q[0].name, s.len(), s[0].id.as_str()), (360, 1, "en"));
+        assert_eq!(parse(xml, &url, &Choice::default()).unwrap().len(), 2);
+        let sound = parse(xml, &url, &Choice { audio_only: true, ..Default::default() }).unwrap();
+        assert_eq!(sound.iter().flat_map(paths).collect::<Vec<_>>(), ["file /v/a"]);
     }
 
     #[test]

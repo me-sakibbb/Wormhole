@@ -61,10 +61,10 @@ function App() {
   const live = useLive(all.some((i) => i.state === "running"));
 
   const run = useCallback((p: Promise<unknown>) => { p.catch((e) => setToast({ text: String(e), bad: true })); }, []);
-  const refresh = useCallback(() => run(api.list().then(setItems)), [run]);
+  // A download can change the remembered subtitle languages, so the settings are read again too.
+  const refresh = useCallback(() => { run(api.list().then(setItems)); run(api.settings().then(setSettings)); }, [run]);
   useEffect(() => {
     refresh();
-    run(api.settings().then(setSettings));
     const stops = [listen("changed", refresh), listen<string>("offer", (e) => setAdding((now) => now ?? e.payload)),
       listen<number>("started", (e) => { setView("All"); setQuery(""); setSelected(e.payload); })];
     return () => stops.forEach((s) => s.then((stop) => stop()));

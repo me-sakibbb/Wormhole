@@ -33,12 +33,12 @@ fn format(file: &Path) -> Result<&'static str> {
 }
 
 /// Returns the finished file inside `folder`.
-pub async fn join(tracks: &[PathBuf], folder: &Path, ffmpeg: Option<&Path>, cancel: &CancellationToken) -> Result<PathBuf> {
+pub async fn join(tracks: &[PathBuf], folder: &Path, ffmpeg: Option<&Path>, audio_only: bool, cancel: &CancellationToken) -> Result<PathBuf> {
     let formats = tracks.iter().map(|t| format(t)).collect::<Result<Vec<_>>>()?;
     let Some(ffmpeg) = ffmpeg else {
         // A single track plays as it is; only the container is less common.
         let [track] = tracks else { return Err(err("This video needs ffmpeg to join picture and sound. Install the video tools in Settings.")) };
-        let ext = match formats[0] { "mpegts" => "ts", "matroska" => "webm", "mov" => "mp4", other => other };
+        let ext = match formats[0] { "mpegts" => "ts", "matroska" => "webm", "mov" if audio_only => "m4a", "mov" => "mp4", other => other };
         let out = folder.join(format!("joined.{ext}"));
         std::fs::rename(track, &out)?;
         return Ok(out);
@@ -46,14 +46,21 @@ pub async fn join(tracks: &[PathBuf], folder: &Path, ffmpeg: Option<&Path>, canc
     let webm = formats.iter().all(|f| *f == "matroska");
     let mut problem = String::new();
     // Matroska accepts nearly everything, so it is the fallback.
-    for ext in if webm { ["webm", "mkv"] } else { ["mp4", "mkv"] } {
+    let kinds: &[&str] = match (audio_only, webm) {
+        (true, _) => &["m4a", "opus", "mka"],
+        (_, true) => &["webm", "mkv"],
+        _ => &["mp4", "mkv"],
+    };
+    for ext in kinds {
         let out = folder.join(format!("joined.{ext}"));
         let mut c = quiet(ffmpeg);
         c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]);
         for (t, f) in tracks.iter().zip(&formats) {
             c.args(["-f", f, "-i"]).arg(t);
         }
-        if tracks.len() == 1 {
+        if audio_only {
+            c.args(["-map", "0:a:0"]);
+        } else if tracks.len() == 1 {
             c.args(["-map", "0:v?", "-map", "0:a?"]);
         } else {
             c.args(["-map", "0:v", "-map", "1:a"]);
@@ -66,7 +73,12 @@ pub async fn join(tracks: &[PathBuf], folder: &Path, ffmpeg: Option<&Path>, canc
         if done.status.success() {
             return Ok(out);
         }
-        problem = String::from_utf8_lossy(&done.stderr).lines().last().unwrap_or("unknown problem").to_string();
+        let text = String::from_utf8_lossy(&done.stderr);
+        if audio_only && text.contains("matches no streams") {
+            let _ = std::fs::remove_file(&out);
+            return Err(err("This video has no sound."));
+        }
+        problem = text.lines().last().unwrap_or("unknown problem").to_string();
         let _ = std::fs::remove_file(&out);
     }
     Err(err(format!("Picture and sound could not be joined: {problem}")))

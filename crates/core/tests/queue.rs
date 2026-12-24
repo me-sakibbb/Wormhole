@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 use tempfile::TempDir;
-use wormhole_core::{Manager, NewDownload, Settings, State, Stopping};
+use wormhole_core::{Manager, NewDownload, Pick, Settings, State, Stopping};
 use wormhole_engine::Options;
 use wormhole_testserver::{Server, start};
 
@@ -232,4 +232,49 @@ async fn the_folder_can_change_while_downloading() {
     m.set_folder(id, third.path()).await.unwrap();
     assert_eq!(m.list().unwrap()[0].path.as_deref(), Some(third.path().join("big (1).zip").as_path()));
     assert_eq!(std::fs::read(third.path().join("big.zip")).unwrap(), b"mine");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn subtitles_are_remembered_and_stay_with_their_video() {
+    let site = TempDir::new().unwrap();
+    let write = |name: &str, data: &[u8]| std::fs::write(site.path().join(name), data).unwrap();
+    let made = std::process::Command::new("ffmpeg")
+        .args("-v error -f lavfi -i testsrc2=size=320x180:rate=25:duration=2 -c:v libx264 -preset ultrafast -f hls -hls_playlist_type vod out.m3u8".split(' '))
+        .current_dir(site.path())
+        .status();
+    if !made.is_ok_and(|s| s.success()) {
+        eprintln!("ffmpeg is not installed, so this test is skipped");
+        return;
+    }
+    write("film.m3u8", b"#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English\",LANGUAGE=\"en-GB\",URI=\"en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=320x180\nout.m3u8\n");
+    write("en.m3u8", b"#EXTM3U\n#EXTINF:2,\nen.vtt\n#EXT-X-ENDLIST\n");
+    write("en.vtt", b"WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n");
+    let rig = Rig::new().await;
+    let server = wormhole_testserver::start_dir("127.0.0.1:0", site.path(), "").await.unwrap();
+    let url = format!("http://{}/film.m3u8", server.addr);
+    let m = rig.open();
+    let pick = Pick { subtitles: Some(vec!["en".into()]), ..Default::default() };
+    let id = m.add(NewDownload { url: url.clone(), pick: Some(pick), ..Default::default() }).unwrap();
+    wait(&m, id, State::Done).await;
+    assert_eq!(m.settings().subtitles, ["en"]);
+    assert_eq!(m.video_menu(&url, &[], None).await.unwrap().unwrap().chosen, ["en-GB"]);
+    assert!(rig.files.path().join("film.en-GB.srt").exists());
+
+    // Another film.mp4 is already there, so both files get a new name.
+    let other = TempDir::new().unwrap();
+    std::fs::write(other.path().join("film.mp4"), "mine").unwrap();
+    m.set_folder(id, other.path()).await.unwrap();
+    assert!(other.path().join("film (1).mp4").exists() && other.path().join("film (1).en-GB.srt").exists());
+    assert_eq!(std::fs::read_dir(rig.files.path()).unwrap().count(), 0);
+    m.remove(id, true).unwrap();
+    assert_eq!(std::fs::read_dir(other.path()).unwrap().count(), 1);
+
+    // Two qualities at once keep to themselves.
+    m.set_settings(Settings { parallel_per_server: 4, ..m.settings() }).unwrap();
+    let add = |pick| m.add(NewDownload { url: url.clone(), pick: Some(pick), ..Default::default() }).unwrap();
+    let (a, b) = (add(Pick::default()), add(Pick { max_height: Some(100), subtitles: Some(vec![]), ..Default::default() }));
+    wait(&m, a, State::Done).await;
+    wait(&m, b, State::Done).await;
+    assert!(m.settings().subtitles.is_empty());
+    assert_eq!(std::fs::read_dir(rig.files.path()).unwrap().count(), 3);
 }

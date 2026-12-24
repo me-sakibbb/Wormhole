@@ -37,6 +37,7 @@ function NumberField({ value, min, max, step, onChange }: { value: number; min: 
 export function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved: (s: Settings) => void }) {
   const [s, setS] = useState(initial);
   const [proxies, setProxies] = useState(initial.proxies.join("\n"));
+  const [languages, setLanguages] = useState(initial.subtitles.join(", "));
   const [look, setLook] = useState<Theme>(theme());
   const [error, setError] = useState("");
   const latest = useRef(initial);
@@ -81,6 +82,9 @@ export function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved:
             <option value={0}>Best available</option>
             {[2160, 1440, 1080, 720, 480].map((h) => <option key={h} value={h}>Up to {h}p</option>)}
           </select></Setting>
+        <Setting label="Subtitles" hint="Languages to save with every video that has them, such as en, bn. Write auto:en for automatic ones.">
+          <input value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="None" spellCheck={false}
+            onBlur={() => { const list = languages.split(/[\s,]+/).filter(Boolean); if (list.join() !== s.subtitles.join()) set({ subtitles: list }); }} /></Setting>
         <VideoTools />
         <p className="note">While a torrent downloads, parts of it are also sent to other people. This stops when it is finished.</p>
       </Group>

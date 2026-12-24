@@ -5,6 +5,7 @@ mod dash;
 mod hls;
 mod mux;
 mod segments;
+mod subs;
 pub mod tools;
 mod ytdlp;
 
@@ -15,6 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use subs::Sub;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use url::Url;
@@ -106,6 +108,92 @@ impl Track {
     }
 }
 
+/// What to take from a video.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Choice {
+    /// Tallest picture wanted; 0 for the best there is.
+    pub max_height: u32,
+    pub audio_only: bool,
+    /// Languages, with "auto:" in front for subtitles made by speech recognition.
+    pub subtitles: Vec<String>,
+}
+
+impl Choice {
+    /// Names the unfinished download. Two qualities of one video must not share a folder,
+    /// or parts of both would end up in one file.
+    pub fn work_key(&self, url: &str) -> String {
+        match (self.audio_only, self.max_height) {
+            (true, _) => format!("{url} sound"),
+            (_, 0) => url.into(),
+            (_, h) => format!("{url} {h}p"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Quality {
+    pub height: u32,
+    /// What people call it: the shorter side, so that upright videos are not "1920p".
+    pub name: u32,
+    /// Bytes, sound included, if the site says so.
+    pub size: Option<u64>,
+}
+
+impl Quality {
+    fn new(width: u32, height: u32, size: Option<u64>) -> Self {
+        Self { height, name: if width == 0 { height } else { width.min(height) }, size }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Language {
+    pub id: String,
+    pub name: Option<String>,
+    pub automatic: bool,
+}
+
+/// What a video offers to choose from.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Menu {
+    pub title: String,
+    /// Best first.
+    pub qualities: Vec<Quality>,
+    pub sound_size: Option<u64>,
+    pub subtitles: Vec<Language>,
+}
+
+impl Menu {
+    fn new(title: String, mut qualities: Vec<Quality>, sound_size: Option<u64>, subs: &[Sub]) -> Self {
+        qualities.sort_by_key(|q| std::cmp::Reverse(q.height));
+        qualities.dedup_by_key(|q| q.height);
+        let language = |s: &Sub| Language { id: s.id.clone(), name: s.name.clone(), automatic: s.id.starts_with(subs::AUTO) };
+        Self { title, qualities, sound_size, subtitles: subs.iter().map(language).collect() }
+    }
+
+    /// Which of the subtitles these wishes stand for.
+    pub fn matching(&self, wishes: &[String]) -> Vec<String> {
+        let all: Vec<_> = self.subtitles.iter().map(|l| Sub { id: l.id.clone(), name: None, place: subs::Place::Segments(vec![]) }).collect();
+        subs::wanted(&all, wishes).into_iter().map(|s| s.id.clone()).collect()
+    }
+}
+
+/// Lists what there is to choose. For web pages the look-up is kept for the download itself.
+pub async fn menu(url: &str, headers: &[(String, String)], kind: Kind, tools: &tools::Found) -> Result<Menu> {
+    let parsed = Url::parse(url).map_err(|e| Error::Url(e.to_string()))?;
+    if kind == Kind::Video {
+        return ytdlp::menu(url, tools).await;
+    }
+    let (text, base) = playlist(&parsed, &parsed, &header_map(headers)).await?;
+    let text = text.trim_start_matches('\u{feff}');
+    let (qualities, subs) = if is_dash(text) { dash::menu(text, &base)? } else { (hls::qualities(text), hls::subtitles(text, &base)) };
+    Ok(Menu::new(title(&parsed), qualities, None, &subs))
+}
+
+fn is_dash(text: &str) -> bool {
+    text.trim_start().starts_with('<') && text.contains("<MPD")
+}
+
 /// The largest that fits `max_height` (0 = no limit), or else the smallest.
 fn choose<T>(all: &[T], max_height: u32, rank: impl Fn(&T) -> (u32, u64)) -> Option<&T> {
     let fits = |t: &&T| max_height == 0 || rank(t).0 <= max_height;
@@ -119,8 +207,7 @@ pub struct Job {
     pub dir: PathBuf,
     /// Without an extension, because that depends on the contents.
     pub name: Option<String>,
-    /// Tallest picture wanted; 0 for the best there is.
-    pub max_height: u32,
+    pub choice: Choice,
     pub tools: tools::Found,
 }
 
@@ -135,6 +222,13 @@ struct Work {
     _awake: platform::KeepAwake,
 }
 
+/// Subtitles as SRT, by language, and the languages that could not be had.
+#[derive(Default)]
+struct Texts {
+    good: Vec<(String, String)>,
+    failed: Vec<String>,
+}
+
 /// A track with the login details its site may see.
 struct Ready {
     track: Track,
@@ -145,7 +239,7 @@ struct Ready {
 
 impl Work {
     fn open(job: Job, name: &str, opts: Options, cancel: CancellationToken, progress: watch::Sender<Progress>) -> Result<Self> {
-        let work::Work { folder, name } = work::Work::open(&job.dir, &job.url, name)?;
+        let work::Work { folder, name } = work::Work::open(&job.dir, &job.choice.work_key(&job.url), name)?;
         Ok(Self { folder, name, job, opts, cancel, progress, started: Instant::now(), _awake: platform::KeepAwake::new() })
     }
 
@@ -252,14 +346,53 @@ impl Work {
         if cancelled { Err(Error::Cancelled) } else { Ok((paths, sum)) }
     }
 
+    /// Never fails, because the video matters more.
+    async fn subtitles(&self, all: &[Sub], site: &Url, headers: &HeaderMap) -> Texts {
+        let mut out = Texts::default();
+        let wanted = subs::wanted(all, &self.job.choice.subtitles);
+        // One after the other: sites are quick to refuse many requests for subtitles.
+        for (i, s) in wanted.into_iter().enumerate() {
+            let folder = self.folder.join(format!("subtitles-{i}"));
+            let got = tokio::select! {
+                r = subs::fetch(s, site, headers, &folder, &self.opts, &self.cancel) => r,
+                _ = self.cancel.cancelled() => return out,
+            };
+            match got {
+                Ok(text) => {
+                    let mut language = subs::language(&s.id);
+                    if out.good.iter().any(|(l, _)| *l == language) {
+                        language += "-auto"; // The user wanted both kinds.
+                    }
+                    out.good.push((language, text));
+                }
+                Err(e) => {
+                    eprintln!("no subtitles for {}: {e}", s.id);
+                    out.failed.push(s.name.clone().unwrap_or_else(|| s.id.clone()));
+                }
+            }
+        }
+        out
+    }
+
     /// Moves the finished file into place and clears up.
-    fn finish(self, file: &Path, fetched: segments::Fetched) -> Result<Outcome> {
+    fn finish(self, file: &Path, fetched: segments::Fetched, mut texts: Texts) -> Result<Outcome> {
         let ext = file.extension().unwrap_or_default().to_string_lossy();
         let path = filename::unique(&self.job.dir, &filename::sanitise(&format!("{}.{ext}", self.name)));
         platform::rename(file, &path)?;
         if let Ok(url) = Url::parse(&self.job.url) {
             platform::mark_of_the_web(&path, &url);
         }
+        let mut extra = Vec::new();
+        let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+        for (language, text) in texts.good {
+            // Players look for the video's name followed by the language.
+            let to = filename::unique(&self.job.dir, &format!("{stem}.{language}.srt"));
+            match fs::write(&to, text) {
+                Ok(()) => extra.push(to),
+                Err(_) => texts.failed.push(language),
+            }
+        }
+        let note = (!texts.failed.is_empty()).then(|| format!("Without subtitles for: {}. The site did not deliver them.", texts.failed.join(", ")));
         let _ = fs::remove_dir_all(&self.folder);
         Ok(Outcome {
             bytes: fs::metadata(&path)?.len(),
@@ -271,13 +404,13 @@ impl Work {
             etag: None,
             copied: false,
             routes: vec![],
+            extra,
+            note,
         })
     }
 
-    async fn run(self, tracks: Vec<Ready>) -> Result<Outcome> {
-        let (paths, fetched) = self.collect(tracks).await?;
-        let joined = mux::join(&paths, &self.folder, self.job.tools.ffmpeg.as_deref(), &self.cancel).await?;
-        self.finish(&joined, fetched)
+    async fn join(&self, paths: &[PathBuf]) -> Result<PathBuf> {
+        mux::join(paths, &self.folder, self.job.tools.ffmpeg.as_deref(), self.job.choice.audio_only, &self.cancel).await
     }
 }
 
@@ -304,30 +437,29 @@ async fn playlist(url: &Url, site: &Url, headers: &HeaderMap) -> Result<(String,
 }
 
 /// Reads a playlist and everything it refers to, up to the list of parts.
-async fn read(url: &Url, headers: &HeaderMap, max_height: u32) -> Result<Vec<Track>> {
+async fn read(url: &Url, headers: &HeaderMap, choice: &Choice) -> Result<(Vec<Track>, Vec<Sub>)> {
     let (text, base) = playlist(url, url, headers).await?;
     let text = text.trim_start_matches('\u{feff}');
-    if text.trim_start().starts_with('<') && text.contains("<MPD") {
-        return dash::parse(text, &base, max_height);
+    if is_dash(text) {
+        return Ok((dash::parse(text, &base, choice)?, dash::menu(text, &base)?.1));
     }
     if !text.trim_start().starts_with("#EXTM3U") {
         return Err(err("That address is not a video stream."));
     }
-    let (video, audio) = match hls::parse(text, &base, max_height)? {
-        hls::Playlist::Media(t) => return Ok(vec![t]),
+    let (video, audio) = match hls::parse(text, &base, choice)? {
+        hls::Playlist::Media(t) => return Ok((vec![t], vec![])),
         hls::Playlist::Master { video, audio } => (video, audio),
     };
     let load = async |u: Url, id: &str| {
         let (text, base) = playlist(&u, url, headers).await?;
-        match hls::parse(&text, &base, 0)? {
+        match hls::parse(&text, &base, &Choice::default())? {
             hls::Playlist::Media(t) => Ok(Track { id: id.into(), ..t }),
             _ => Err(err("The stream's playlists refer to each other.")),
         }
     };
-    let (v, a) = tokio::join!(load(video, "video"), async { Some(load(audio?, "audio").await) });
-    let mut tracks = vec![v?];
-    tracks.extend(a.transpose()?);
-    Ok(tracks)
+    let (v, a) = tokio::join!(async { Some(load(video?, "video").await) }, async { Some(load(audio?, "audio").await) });
+    let tracks = [v.transpose()?, a.transpose()?].into_iter().flatten().collect();
+    Ok((tracks, hls::subtitles(text, &base)))
 }
 
 /// Playlists have generic names, so look for a telling part of the address.
@@ -345,29 +477,36 @@ pub fn title(url: &Url) -> String {
 pub async fn stream(job: Job, opts: Options, cancel: CancellationToken, progress: watch::Sender<Progress>) -> Result<Outcome> {
     let url = Url::parse(&job.url).map_err(|e| Error::Url(e.to_string()))?;
     let headers = header_map(&job.headers);
-    let tracks = tokio::select! {
-        t = read(&url, &headers, job.max_height) => t?,
+    let (tracks, subs) = tokio::select! {
+        t = read(&url, &headers, &job.choice) => t?,
         _ = cancel.cancelled() => return Err(Error::Cancelled),
     };
     let name = job.name.clone().unwrap_or_else(|| title(&url));
     let work = Work::open(job, &name, opts.clone(), cancel, progress)?;
     let ready = tracks.into_iter().map(|track| Ready { track, headers: headers.clone(), site: url.clone(), opts: opts.clone() });
-    work.run(ready.collect()).await
+    let (got, texts) = tokio::join!(work.collect(ready.collect()), work.subtitles(&subs, &url, &headers));
+    let (paths, fetched) = got?;
+    let joined = work.join(&paths).await?;
+    work.finish(&joined, fetched, texts)
 }
 
 /// Downloads the video shown on a web page, with the help of yt-dlp.
 pub async fn video(job: Job, opts: Options, cancel: CancellationToken, progress: watch::Sender<Progress>) -> Result<Outcome> {
+    let page = Url::parse(&job.url).map_err(|e| Error::Url(e.to_string()))?;
     let mut found = ytdlp::look_up(&job, &cancel).await?;
+    let mut texts = None;
     let name = job.name.clone().unwrap_or_else(|| found.title.clone());
     let work = Work::open(job, &name, opts.clone(), cancel.clone(), progress)?;
     // Refusals come at the start, and fresh links are a better answer to them than waiting.
     let opts = Options { fail_fast: true, ..opts };
     for again in [true, false] {
-        let Some(tracks) = found.tracks(&opts, work.job.max_height, &cancel).await? else { break };
-        match work.collect(tracks).await {
+        let Some(tracks) = found.tracks(&opts, &work.job.choice, &cancel).await? else { break };
+        // The first round also fetches the subtitles.
+        let side = async { if texts.is_none() { texts = Some(work.subtitles(&found.subs, &page, &found.headers).await) } };
+        match tokio::join!(work.collect(tracks), side).0 {
             Ok((paths, fetched)) => {
-                let joined = mux::join(&paths, &work.folder, work.job.tools.ffmpeg.as_deref(), &work.cancel).await?;
-                return work.finish(&joined, fetched);
+                let joined = work.join(&paths).await?;
+                return work.finish(&joined, fetched, texts.unwrap_or_default());
             }
             Err(e @ (Error::Cancelled | Error::Disk(_) | Error::NoSpace { .. })) => return Err(e),
             Err(e) => eprintln!("the video site refused: {e}"),
@@ -378,7 +517,11 @@ pub async fn video(job: Job, opts: Options, cancel: CancellationToken, progress:
     }
     // Some sites only answer yt-dlp itself.
     let file = ytdlp::download(&work.job, &work.folder, &work.name, &work.cancel, &work.progress).await?;
-    work.finish(&file, segments::Fetched { received: 0, peak: 0, resumed_from: 0 })
+    let texts = match texts {
+        Some(t) => t,
+        None => work.subtitles(&found.subs, &page, &found.headers).await,
+    };
+    work.finish(&file, segments::Fetched { received: 0, peak: 0, resumed_from: 0 }, texts)
 }
 
 #[cfg(test)]

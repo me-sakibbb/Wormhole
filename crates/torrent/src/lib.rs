@@ -255,6 +255,8 @@ impl Engine {
             etag: None,
             copied: false,
             routes,
+            extra: vec![],
+            note: None,
         })
     }
 }

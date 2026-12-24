@@ -1,5 +1,6 @@
 //! HLS playlists (RFC 8216).
-use crate::{Key, Segment, Source, Track, err};
+use crate::subs::{Place, Sub};
+use crate::{Choice, Key, Quality, Segment, Source, Track, err};
 use std::collections::HashMap;
 use url::Url;
 use wormhole_engine::Result;
@@ -8,8 +9,8 @@ use wormhole_engine::Result;
 const JOIN: u64 = 8 << 20;
 
 pub enum Playlist {
-    /// The chosen video, and separate audio if there is any.
-    Master { video: Url, audio: Option<Url> },
+    /// The chosen video, and separate audio if there is any. At least one is set.
+    Master { video: Option<Url>, audio: Option<Url> },
     Media(Track),
 }
 
@@ -35,22 +36,56 @@ fn join(base: &Url, to: &str) -> Result<Url> {
     base.join(to).map_err(|e| err(format!("The stream contains a bad address: {e}")))
 }
 
-pub fn parse(text: &str, base: &Url, max_height: u32) -> Result<Playlist> {
-    if text.lines().any(|l| l.starts_with("#EXT-X-STREAM-INF:")) { master(text, base, max_height) } else { media(text, base) }
+pub fn parse(text: &str, base: &Url, choice: &Choice) -> Result<Playlist> {
+    if text.lines().any(|l| l.starts_with("#EXT-X-STREAM-INF:")) { master(text, base, choice) } else { media(text, base) }
 }
 
-fn master(text: &str, base: &Url, max_height: u32) -> Result<Playlist> {
+struct Variant<'a> {
+    width: u32,
+    height: u32,
+    bandwidth: u64,
+    uri: &'a str,
+    audio: Option<&'a str>,
+}
+
+fn variants(text: &str) -> Vec<Variant<'_>> {
     let mut variants = Vec::new();
     let mut lines = text.lines().map(str::trim);
     while let Some(line) = lines.next() {
         let Some(a) = line.strip_prefix("#EXT-X-STREAM-INF:").map(attributes) else { continue };
         let Some(uri) = lines.find(|l| !l.is_empty() && !l.starts_with('#')) else { break };
-        let height = a.get("RESOLUTION").and_then(|r| r.split_once('x')?.1.parse().ok()).unwrap_or(0u32);
+        let (width, height) = a.get("RESOLUTION").and_then(|r| r.split_once('x')).map_or((0, 0), |(w, h)| (w.parse().unwrap_or(0), h.parse().unwrap_or(0)));
         let bandwidth = a.get("BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0u64);
-        variants.push((height, bandwidth, uri, a.get("AUDIO").copied()));
+        variants.push(Variant { width, height, bandwidth, uri, audio: a.get("AUDIO").copied() });
     }
-    let best = crate::choose(&variants, max_height, |v| (v.0, v.1)).ok_or_else(|| err("The stream lists no videos."))?;
-    let audio = best.3.and_then(|group| {
+    variants
+}
+
+/// The picture sizes that a playlist offers.
+pub fn qualities(text: &str) -> Vec<Quality> {
+    variants(text).iter().filter(|v| v.height > 0).map(|v| Quality::new(v.width, v.height, None)).collect()
+}
+
+pub fn subtitles(text: &str, base: &Url) -> Vec<Sub> {
+    let mut out: Vec<Sub> = Vec::new();
+    for a in text.lines().filter_map(|l| l.trim().strip_prefix("#EXT-X-MEDIA:").map(attributes)) {
+        // Forced ones only translate signs and the like.
+        if a.get("TYPE") != Some(&"SUBTITLES") || a.get("FORCED") == Some(&"YES") {
+            continue;
+        }
+        let name = a.get("NAME").copied();
+        let (Some(id), Some(Ok(url))) = (a.get("LANGUAGE").copied().or(name), a.get("URI").map(|u| base.join(u))) else { continue };
+        if !out.iter().any(|s| s.id == id) {
+            out.push(Sub { id: id.into(), name: name.map(Into::into), place: Place::Playlist(url) });
+        }
+    }
+    out
+}
+
+fn master(text: &str, base: &Url, choice: &Choice) -> Result<Playlist> {
+    let variants = variants(text);
+    let pick = |most| crate::choose(&variants, most, |v| (v.height, v.bandwidth)).ok_or_else(|| err("The stream lists no videos."));
+    let sound = |v: &Variant| v.audio.and_then(|group| {
         let mut options: Vec<_> = text
             .lines()
             .filter_map(|l| l.trim().strip_prefix("#EXT-X-MEDIA:").map(attributes))
@@ -60,7 +95,15 @@ fn master(text: &str, base: &Url, max_height: u32) -> Result<Playlist> {
         // Without an address of its own, the sound is part of the video.
         options.first()?.get("URI").copied()
     });
-    Ok(Playlist::Master { video: join(base, best.2)?, audio: audio.map(|a| join(base, a)).transpose()? })
+    let best = pick(choice.max_height)?;
+    let audio = sound(best).map(|a| join(base, a)).transpose()?;
+    let video = match (&audio, choice.audio_only) {
+        (Some(_), true) => None,
+        // The sound is inside the picture's file, so take a small one and drop the picture.
+        (None, true) => Some(join(base, pick(480)?.uri)?),
+        (_, false) => Some(join(base, best.uri)?),
+    };
+    Ok(Playlist::Master { video, audio })
 }
 
 /// `length[@offset]`; without an offset it follows the previous range.
@@ -154,7 +197,7 @@ mod tests {
     }
 
     fn segments(text: &str) -> Result<Vec<Segment>> {
-        match parse(text, &base(), 0)? {
+        match parse(text, &base(), &Choice::default())? {
             Playlist::Media(Track { source: Source::Segments(s), .. }) => Ok(s),
             _ => panic!("expected segments"),
         }
@@ -167,13 +210,25 @@ mod tests {
             #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",DEFAULT=YES,URI=\"a.m3u8\"\n\
             #EXT-X-STREAM-INF:BANDWIDTH=100,RESOLUTION=640x360,CODECS=\"x,y\"\nlow.m3u8\n\
             #EXT-X-STREAM-INF:BANDWIDTH=900,RESOLUTION=1920x1080,AUDIO=\"a\"\n/hi.m3u8\n";
-        let pick = |h| match parse(text, &base(), h).unwrap() {
-            Playlist::Master { video, audio } => (video.path().to_string(), audio.map(|a| a.path().to_string())),
+        let pick = |max_height, audio_only| match parse(text, &base(), &Choice { max_height, audio_only, ..Default::default() }).unwrap() {
+            Playlist::Master { video, audio } => [video, audio].map(|u| u.map_or(String::new(), |u| u.path().to_string())),
             _ => panic!(),
         };
-        assert_eq!(pick(0), ("/hi.m3u8".into(), Some("/v/a.m3u8".into())));
-        assert_eq!(pick(720), ("/v/low.m3u8".into(), None));
-        assert_eq!(pick(100), ("/v/low.m3u8".into(), None), "nothing that small, so the smallest");
+        assert_eq!(pick(0, false), ["/hi.m3u8", "/v/a.m3u8"]);
+        assert_eq!(pick(720, false), ["/v/low.m3u8", ""]);
+        assert_eq!(pick(100, false), ["/v/low.m3u8", ""], "nothing that small, so the smallest");
+        assert_eq!(pick(0, true), ["", "/v/a.m3u8"]);
+        assert_eq!(pick(720, true), ["/v/low.m3u8", ""], "the sound is only in there");
+        assert_eq!(qualities(text).iter().map(|q| q.name).collect::<Vec<_>>(), [360, 1080]);
+    }
+
+    #[test]
+    fn lists_subtitles() {
+        let text = "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English\",LANGUAGE=\"en\",URI=\"en.m3u8\"\n\
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"Signs\",LANGUAGE=\"fr\",FORCED=YES,URI=\"fr.m3u8\"\n\
+            #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"t\",NAME=\"English\",LANGUAGE=\"en\",URI=\"en2.m3u8\"\n";
+        let s = subtitles(text, &base());
+        assert_eq!(s.iter().map(|s| (s.id.as_str(), s.name.as_deref())).collect::<Vec<_>>(), [("en", Some("English"))]);
     }
 
     #[test]

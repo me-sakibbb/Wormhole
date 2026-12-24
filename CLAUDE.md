@@ -38,6 +38,9 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 
 ## Media and torrents
 - `crates/media/src/segments.rs` has its own fetcher for many small parts; `download.rs` handles whole files only.
+- `Choice` (quality, sound only, subtitles) is settled when a download is added and stored with it. `Choice::work_key` names its work folder: two qualities in one folder would mix their parts.
+- A yt-dlp look-up made for the menu is kept for the download (`LOOKUPS` in `ytdlp.rs`). yt-dlp lists formats from worst to best, and `pick` relies on it. YouTube's links only start working some seconds after the look-up (`available_at`).
+- Subtitles never fail a video; problems end up in `Outcome::note`. HLS subtitle parts can follow each other without a line break. YouTube's automatic WebVTT repeats every line, so SRT is preferred.
 - Always tell ffmpeg the input format (`mux.rs`). If it guesses, a hostile stream can make it open local files.
 - YouTube slows requests above 10 MiB to about 0.4 MB/s, so `http_chunk_size` from yt-dlp must reach `max_chunk`, and `bounded_start` must limit the first request too (median 4.1 s instead of 7.3 s).
 - librqbit has no web seeds. `webseed.rs` poses as local peers, and librqbit still checks every piece.
@@ -45,7 +48,7 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 - Unfinished streams and torrents live in a `*.whwork` folder next to the target (`engine/src/work.rs`).
 
 ## Interface
-- `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
+- `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `video.tsx` (quality and subtitles; `extension/button.js` has its own copy of this menu), `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
 - The user wants no gradients, no emojis and no generic decoration. Teal is the only accent; amber marks data that is arriving.
 - Icons are characters of the icon font that comes with Windows, listed in `ui.tsx`.
 - `extension/button.js` (the button on videos) runs inside websites: `fromButton` in `background.js` must check everything it sends. Its styles are set inline with `!important`; an `all: initial !important` in `:host` once wiped its position.

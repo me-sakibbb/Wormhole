@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Kind, type NewDownload } from "./api";
+import { api, type Kind, type NewDownload, type Pick } from "./api";
 import { Choice, Dialog, Folder, Problem } from "./ui";
+import { useVideoMenu, VideoOptions, VideoStatus } from "./video";
 
 export function AddDialog({ url: initial, folder, onClose }: { url: string; folder: string; onClose: (added: number[]) => void }) {
   const [urls, setUrls] = useState(initial);
@@ -9,12 +10,16 @@ export function AddDialog({ url: initial, folder, onClose }: { url: string; fold
   const [sha256, setSha256] = useState("");
   const [mirrors, setMirrors] = useState("");
   const [kind, setKind] = useState<Kind | "auto">("auto");
+  const [pick, setPick] = useState<Pick | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const added = useRef<number[]>([]);
   const links = urls.split(/\s+/).filter(Boolean);
   const first = /^https?:/i.test(links[0] ?? "") && (kind === "auto" || kind === "file") ? links[0] : "";
+  const video = useVideoMenu(links.length === 1 && kind !== "file" && kind !== "torrent" ? links[0] : "", kind === "auto" ? undefined : kind);
+  const menu = video.found?.menu;
+  useEffect(() => setPick(null), [menu]);
   useEffect(() => {
     if (!first) return;
     // Wait for a pause in typing, so that half an address is not contacted.
@@ -38,6 +43,7 @@ export function AddDialog({ url: initial, folder, onClose }: { url: string; fold
       const d: NewDownload = { url };
       if (kind !== "auto") d.kind = kind;
       if (dir) d.dir = dir;
+      if (links.length === 1 && menu && pick) d.pick = pick;
       if (links.length === 1 && name.trim()) d.name = name.trim();
       if (links.length === 1 && sha256.trim()) d.sha256 = sha256.trim();
       if (links.length === 1 && mirrors.trim()) d.mirrors = mirrors.trim().split(/\s+/);
@@ -61,6 +67,8 @@ export function AddDialog({ url: initial, folder, onClose }: { url: string; fold
             onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form!.requestSubmit(); } }} />
           <small>Press Enter to start, or Shift+Enter for another line.</small>
         </label>
+        <VideoStatus {...video} />
+        {menu && <VideoOptions key={video.found!.url} menu={menu} onChange={setPick} />}
         <div className="field"><span>Save in</span><Folder value={dir} empty={folder} onChange={setDir} /></div>
         <details><summary>More options</summary>
           <div className="more">

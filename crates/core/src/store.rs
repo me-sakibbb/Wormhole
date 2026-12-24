@@ -1,15 +1,16 @@
 //! SQLite storage.
-use crate::{Item, Kind, NewDownload, Settings, State, secret};
+use crate::{Choice, Item, Kind, NewDownload, Settings, State, secret};
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use wormhole_engine::Outcome;
 
 pub struct Store(Mutex<Connection>);
 
 /// Headers, wanted name, SHA-256 and mirrors.
 type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>);
 
-const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to";
+const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice";
 
 fn state_name(s: State) -> &'static str {
     match s {
@@ -66,6 +67,7 @@ fn item(r: &Row) -> Result<Item> {
         path: r.get::<_, Option<String>>(11)?.map(PathBuf::from),
         kind: parse_kind(r.get::<_, Option<String>>(12)?.as_deref()),
         move_to: r.get::<_, Option<String>>(13)?.map(PathBuf::from),
+        choice: r.get::<_, Option<String>>(14)?.and_then(|c| serde_json::from_str(&c).ok()),
     })
 }
 
@@ -87,7 +89,7 @@ impl Store {
              UPDATE downloads SET state = 'queued' WHERE state = 'running';",
         )?;
         // Added later; these fail harmlessly when the column is already there.
-        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "settings ADD COLUMN proxies BLOB"] {
+        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "settings ADD COLUMN proxies BLOB"] {
             let _ = db.execute(&format!("ALTER TABLE {add}"), []);
         }
         Ok(Self(Mutex::new(db)))
@@ -97,14 +99,14 @@ impl Store {
         self.0.lock().unwrap()
     }
 
-    pub fn insert(&self, n: &NewDownload, name: &str, dir: &Path, category: &str) -> Result<i64> {
+    pub fn insert(&self, n: &NewDownload, name: &str, dir: &Path, category: &str, choice: Option<&Choice>) -> Result<i64> {
         let state = state_name(if n.paused { State::Paused } else { State::Queued });
         let headers = serde_json::to_vec(&n.headers).ok().filter(|_| !n.headers.is_empty());
         let sealed = headers.and_then(|h| secret::protect(&h));
         let db = self.db();
         db.execute(
-            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors, kind)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors, kind, choice)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 n.url,
                 name,
@@ -115,7 +117,8 @@ impl Store {
                 n.sha256,
                 sealed,
                 n.mirrors.join("\n"),
-                kind_name(n.kind.unwrap_or_default())
+                kind_name(n.kind.unwrap_or_default()),
+                choice.and_then(|c| serde_json::to_string(c).ok())
             ],
         )?;
         Ok(db.last_insert_rowid())
@@ -174,11 +177,24 @@ impl Store {
         self.db().execute(q, params![id, name, category, total.map(|n| n as i64), done as i64]).map(drop)
     }
 
-    pub fn complete(&self, id: i64, name: &str, category: &str, path: &Path, len: u64, etag: Option<&str>) -> Result<()> {
+    pub fn complete(&self, id: i64, name: &str, category: &str, o: &Outcome) -> Result<()> {
         // The login details are no longer needed.
         let q = "UPDATE downloads SET state = 'done', error = NULL, name = ?2, category = ?3, path = ?4,
                  total = ?5, done = ?5, etag = ?6, finished = unixepoch(), headers = NULL WHERE id = ?1";
-        self.db().execute(q, params![id, name, category, path.to_string_lossy(), len as i64, etag]).map(drop)
+        self.db().execute(q, params![id, name, category, o.path.to_string_lossy(), o.bytes as i64, o.etag])?;
+        self.set_extra(id, &o.extra)
+    }
+
+    /// Files that belong to a finished download.
+    pub fn extra(&self, id: i64) -> Vec<PathBuf> {
+        let q = "SELECT extra FROM downloads WHERE id = ?1";
+        let json: Option<String> = self.db().query_row(q, [id], |r| r.get(0)).ok().flatten();
+        json.and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+    }
+
+    pub fn set_extra(&self, id: i64, files: &[PathBuf]) -> Result<()> {
+        let json = serde_json::to_string(files).ok().filter(|_| !files.is_empty());
+        self.db().execute("UPDATE downloads SET extra = ?2 WHERE id = ?1", params![id, json]).map(drop)
     }
 
     pub fn set_move(&self, id: i64, dir: &Path) -> Result<()> {
