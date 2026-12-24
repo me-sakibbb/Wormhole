@@ -8,6 +8,7 @@ name = "wormhole"
 path = "src/main.rs"
 
 [dependencies]
+url = "2.5"
 wormhole-engine = { path = "../engine" }
 tokio.workspace = true
 tokio-util.workspace = true

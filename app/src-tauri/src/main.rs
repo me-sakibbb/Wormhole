@@ -7,6 +7,7 @@ use tauri::{AppHandle, Emitter, Manager as _, State, WindowEvent};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
+use wormhole_core::diagnose::{self, Finding, Fix};
 use wormhole_core::{Event, Item, Live, Manager, NewDownload, Settings, category};
 
 use wormhole_ipc::{Body, Message, Reply};
@@ -129,6 +130,16 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
 }
 
 #[tauri::command]
+async fn diagnose_network() -> Res<Vec<Finding>> {
+    tauri::async_runtime::spawn_blocking(diagnose::diagnose).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn fix_network(fix: Fix) -> Res<Option<Fix>> {
+    tauri::async_runtime::spawn_blocking(move || diagnose::apply(fix)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn extension_folder(app: AppHandle) -> Res<()> {
     let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("extension");
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
@@ -147,7 +158,8 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, add, pause, resume, remove, settings, save_settings, open, extension_folder
+            list, live, add, pause, resume, remove, settings, save_settings, open, extension_folder,
+            diagnose_network, fix_network
         ])
         .setup(|app| {
             // Overridable so that tests never touch the real list.

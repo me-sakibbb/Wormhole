@@ -1,17 +1,19 @@
-//! HTTP/1.1 connections, one TCP socket each, and the choice of server address.
+//! Connections over any route and protocol, one download piece at a time.
 use crate::error::{Error, Result};
-use bytes::Bytes;
-use http_body_util::Empty;
+use crate::route::{Protocol, Route, Via};
+use bytes::{Buf, Bytes};
+use http_body_util::{BodyExt, Empty};
 use hyper::body::Incoming;
-use hyper::client::conn::http1::{Builder, SendRequest};
+use hyper::client::conn::{http1, http2};
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
-use hyper::{Request, Response};
-use hyper_util::rt::TokioIo;
+use hyper::{Request, StatusCode};
+use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::pki_types::ServerName;
 use std::net::SocketAddr;
-use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Duration, Instant};
-use tokio::net::TcpStream;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpSocket, TcpStream};
 use tokio_rustls::TlsConnector;
 use url::Url;
 
@@ -19,9 +21,10 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(25);
 
 /// Shared so that new connections can resume earlier TLS sessions.
-fn tls() -> Result<TlsConnector> {
-    static TLS: OnceLock<std::result::Result<Arc<rustls::ClientConfig>, String>> = OnceLock::new();
-    TLS.get_or_init(|| {
+fn tls(protocol: Protocol) -> Result<Arc<rustls::ClientConfig>> {
+    type Shared = OnceLock<std::result::Result<Arc<rustls::ClientConfig>, String>>;
+    static TLS: [Shared; 3] = [const { OnceLock::new() }; 3];
+    let build = || {
         use rustls_platform_verifier::BuilderVerifierExt;
         #[allow(deprecated)] // Only lacks post-quantum key exchange; the alternative needs extra build tools.
         let provider = Arc::new(rustls::crypto::ring::default_provider());
@@ -30,106 +33,138 @@ fn tls() -> Result<TlsConnector> {
             .and_then(|b| b.with_platform_verifier())
             .map_err(|e| e.to_string())?
             .with_no_client_auth();
-        // HTTP/2 would put every range on one TCP connection.
-        config.alpn_protocols = vec![b"http/1.1".to_vec()];
+        config.alpn_protocols = vec![match protocol {
+            Protocol::H1 => b"http/1.1".to_vec(),
+            Protocol::H2 => b"h2".to_vec(),
+            Protocol::H3 => b"h3".to_vec(),
+        }];
         Ok(Arc::new(config))
-    })
-    .clone()
-    .map(TlsConnector::from)
-    .map_err(Error::Network)
+    };
+    TLS[protocol as usize].get_or_init(build).clone().map_err(Error::Network)
+}
+
+fn net(e: impl std::fmt::Display) -> Error {
+    Error::Network(e.to_string())
+}
+
+enum Sender {
+    H1(http1::SendRequest<Empty<Bytes>>),
+    H2(http2::SendRequest<Empty<Bytes>>),
+    H3(Box<h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>>),
+}
+
+pub enum Body {
+    Hyper(Incoming),
+    H3(Box<h3::client::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>>),
+}
+
+impl Body {
+    /// The next bytes, or None at a clean end.
+    pub async fn next(&mut self) -> Option<std::result::Result<Bytes, String>> {
+        match self {
+            Body::Hyper(b) => loop {
+                return match b.frame().await? {
+                    Err(e) => Some(Err(e.to_string())),
+                    Ok(f) => match f.into_data() {
+                        Ok(d) => Some(Ok(d)),
+                        Err(_) => continue, // Trailers
+                    },
+                };
+            },
+            Body::H3(s) => match s.recv_data().await {
+                Ok(Some(mut d)) => Some(Ok(d.copy_to_bytes(d.remaining()))),
+                Ok(None) => None,
+                Err(e) => Some(Err(e.to_string())),
+            },
+        }
+    }
+}
+
+pub struct Reply {
+    pub status: StatusCode,
+    pub headers: HeaderMap,
+    pub body: Body,
 }
 
 pub struct Conn {
-    sender: SendRequest<Empty<Bytes>>,
-    pub addr: SocketAddr,
+    sender: Sender,
+    pub route: Route,
 }
 
 impl Conn {
-    pub async fn open(url: &Url, addr: SocketAddr) -> Result<Self> {
-        let host = url.host_str().unwrap_or_default().to_string();
+    pub async fn open(url: &Url, route: Route) -> Result<Self> {
+        let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_string();
+        let secure = url.scheme() == "https";
+        if route.protocol == Protocol::H3 {
+            let sender = tokio::time::timeout(CONNECT_TIMEOUT, open_h3(&host, route.addr)).await.map_err(|_| net("timed out"))??;
+            return Ok(Self { sender: Sender::H3(Box::new(sender)), route });
+        }
         let fail = |source| Error::Connect { host: host.clone(), source };
-        let timed_out = || fail(std::io::ErrorKind::TimedOut.into());
-        let tcp = tokio::time::timeout(CONNECT_TIMEOUT, TcpStream::connect(addr))
+        let tcp = tokio::time::timeout(CONNECT_TIMEOUT, tcp(url, &host, &route))
             .await
-            .map_err(|_| timed_out())?
+            .map_err(|_| fail(std::io::ErrorKind::TimedOut.into()))?
             .map_err(fail)?;
-        Self::over(url, tcp, addr).await
+        let _ = tcp.set_nodelay(true);
+        // SO_RCVBUF is deliberately untouched: setting it turns off Windows auto-tuning.
+        let sender = if secure {
+            let name = ServerName::try_from(host).map_err(net)?;
+            let connector = TlsConnector::from(tls(route.protocol)?);
+            let stream = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, tcp))
+                .await
+                .map_err(|_| net("TLS handshake timed out"))?
+                .map_err(net)?;
+            if route.protocol == Protocol::H2 && stream.get_ref().1.alpn_protocol() != Some(b"h2") {
+                return Err(net("server does not offer HTTP/2"));
+            }
+            handshake(TokioIo::new(stream), route.protocol).await?
+        } else {
+            handshake(TokioIo::new(tcp), route.protocol).await?
+        };
+        Ok(Self { sender, route })
     }
 
-    /// Races several addresses, starting a new attempt every 250 ms.
-    pub async fn open_any(url: &Url, addrs: &[SocketAddr]) -> Result<Self> {
+    /// Races several routes, starting a new attempt every 250 ms.
+    pub async fn open_any(url: &Url, routes: Vec<Route>) -> Result<Self> {
         let mut tries = tokio::task::JoinSet::new();
         let mut last = None;
-        let mut next = addrs.iter();
+        let mut next = routes.into_iter();
         loop {
-            if let Some(&addr) = next.next() {
+            if let Some(route) = next.next() {
                 let url = url.clone();
-                tries.spawn(async move { Self::open(&url, addr).await });
+                tries.spawn(async move { Self::open(&url, route).await });
             }
             let wait = if next.len() > 0 { Duration::from_millis(250) } else { Duration::from_secs(60) };
             match tokio::time::timeout(wait, tries.join_next()).await {
                 Ok(Some(Ok(Ok(conn)))) => return Ok(conn),
                 Ok(Some(Ok(Err(e)))) => last = Some(e),
-                Ok(None) if next.len() == 0 => {
-                    return Err(last.unwrap_or_else(|| Error::Network("no server address".into())));
-                }
+                Ok(None) if next.len() == 0 => return Err(last.unwrap_or_else(|| net("no server address"))),
                 _ => {}
             }
         }
     }
 
-    async fn over(url: &Url, tcp: TcpStream, addr: SocketAddr) -> Result<Self> {
-        let net = |e: &dyn std::fmt::Display| Error::Network(e.to_string());
-        let _ = tcp.set_nodelay(true);
-        // SO_RCVBUF is deliberately untouched: setting it turns off Windows auto-tuning.
-        if url.scheme() == "https" {
-            let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_string();
-            let name = ServerName::try_from(host).map_err(|e| net(&e))?;
-            let stream = tokio::time::timeout(CONNECT_TIMEOUT, tls()?.connect(name, tcp))
-                .await
-                .map_err(|_| Error::Network("TLS handshake timed out".into()))?
-                .map_err(|e| net(&e))?;
-            Self::handshake(TokioIo::new(stream), addr).await
-        } else {
-            Self::handshake(TokioIo::new(tcp), addr).await
-        }
-    }
-
-    async fn handshake<S>(io: S, addr: SocketAddr) -> Result<Self>
-    where
-        S: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
-    {
-        let (sender, conn) = Builder::new()
-            .max_buf_size(1 << 20)
-            .handshake(io)
-            .await
-            .map_err(|e| Error::Network(e.to_string()))?;
-        tokio::spawn(async move {
-            let _ = conn.await;
-        });
-        Ok(Self { sender, addr })
-    }
-
     /// Whether the connection survived the previous request.
     pub async fn reusable(&mut self) -> bool {
-        matches!(tokio::time::timeout(Duration::from_millis(50), self.sender.ready()).await, Ok(Ok(())))
+        match &mut self.sender {
+            Sender::H1(s) => matches!(tokio::time::timeout(Duration::from_millis(50), s.ready()).await, Ok(Ok(()))),
+            Sender::H2(s) => s.is_ready(),
+            Sender::H3(_) => true, // A dead one shows up as a failed request, which is retried.
+        }
     }
 
-    pub async fn get(&mut self, url: &Url, headers: &HeaderMap, range: Option<(u64, Option<u64>)>) -> Result<Response<Incoming>> {
-        let mut path = url.path().to_string();
-        if let Some(q) = url.query() {
-            path.push('?');
-            path.push_str(q);
-        }
-        let mut host = url.host_str().unwrap_or_default().to_string();
-        if let Some(p) = url.port() {
-            host.push_str(&format!(":{p}"));
-        }
+    pub async fn get(&mut self, url: &Url, headers: &HeaderMap, range: Option<(u64, Option<u64>)>) -> Result<Reply> {
         let bad = |e: &dyn std::fmt::Display| Error::Url(e.to_string());
-        let mut req = Request::get(path).body(Empty::new()).map_err(|e| bad(&e))?;
+        // HTTP/2 and 3 carry the site in the address itself instead of a Host header.
+        let whole = !matches!(self.sender, Sender::H1(_));
+        let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
+        let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
+        let target = if whole { format!("{}://{host}{path}", url.scheme()) } else { path.to_string() };
+        let mut req = Request::get(target).body(()).map_err(|e| bad(&e))?;
         let h = req.headers_mut();
         *h = headers.clone();
-        h.insert(header::HOST, HeaderValue::from_str(&host).map_err(|e| bad(&e))?);
+        if !whole {
+            h.insert(header::HOST, HeaderValue::from_str(host).map_err(|e| bad(&e))?);
+        }
         // Compressed replies would make byte offsets meaningless.
         h.insert(header::ACCEPT_ENCODING, HeaderValue::from_static("identity"));
         if let Some((from, to)) = range {
@@ -139,11 +174,155 @@ impl Conn {
             };
             h.insert(header::RANGE, HeaderValue::from_str(&v).unwrap());
         }
-        tokio::time::timeout(REPLY_TIMEOUT, self.sender.send_request(req))
-            .await
-            .map_err(|_| Error::Network("server did not reply in time".into()))?
-            .map_err(|e| Error::Network(e.to_string()))
+        let send = async {
+            match &mut self.sender {
+                Sender::H1(s) => s.send_request(req.map(|_| Empty::new())).await.map(hyper_reply).map_err(net),
+                Sender::H2(s) => s.send_request(req.map(|_| Empty::new())).await.map(hyper_reply).map_err(net),
+                Sender::H3(s) => {
+                    let mut stream = s.send_request(req).await.map_err(net)?;
+                    stream.finish().await.map_err(net)?;
+                    let (parts, ()) = stream.recv_response().await.map_err(net)?.into_parts();
+                    Ok(Reply { status: parts.status, headers: parts.headers, body: Body::H3(Box::new(stream)) })
+                }
+            }
+        };
+        tokio::time::timeout(REPLY_TIMEOUT, send).await.map_err(|_| net("server did not reply in time"))?
     }
+}
+
+fn hyper_reply(r: hyper::Response<Incoming>) -> Reply {
+    let (parts, body) = r.into_parts();
+    Reply { status: parts.status, headers: parts.headers, body: Body::Hyper(body) }
+}
+
+async fn handshake<S>(io: S, protocol: Protocol) -> Result<Sender>
+where
+    S: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+{
+    if protocol == Protocol::H2 {
+        let (sender, conn) = http2::Builder::new(TokioExecutor::new())
+            // Each connection carries one large reply, so leave flow control to TCP.
+            .initial_stream_window_size(16 << 20)
+            .initial_connection_window_size(16 << 20)
+            .max_frame_size(1 << 20)
+            .handshake(io)
+            .await
+            .map_err(net)?;
+        tokio::spawn(conn);
+        return Ok(Sender::H2(sender));
+    }
+    let (sender, conn) = http1::Builder::new().max_buf_size(1 << 20).handshake(io).await.map_err(net)?;
+    tokio::spawn(conn);
+    Ok(Sender::H1(sender))
+}
+
+async fn open_h3(host: &str, addr: SocketAddr) -> Result<h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>> {
+    let crypto = quinn::crypto::rustls::QuicClientConfig::try_from(tls(Protocol::H3)?).map_err(net)?;
+    let mut transport = quinn::TransportConfig::default();
+    transport.stream_receive_window((16u32 << 20).into()).receive_window((16u32 << 20).into());
+    let mut config = quinn::ClientConfig::new(Arc::new(crypto));
+    config.transport_config(Arc::new(transport));
+    let local: SocketAddr = if addr.is_ipv6() { ([0u16; 8], 0).into() } else { ([0u8; 4], 0).into() };
+    // One socket per connection, so that they do not share a receive queue.
+    let endpoint = quinn::Endpoint::client(local).map_err(net)?;
+    let conn = endpoint.connect_with(config, addr, host).map_err(net)?.await.map_err(net)?;
+    let (mut driver, sender) = h3::client::new(h3_quinn::Connection::new(conn)).await.map_err(net)?;
+    tokio::spawn(async move { std::future::poll_fn(|cx| driver.poll_close(cx)).await });
+    Ok(sender)
+}
+
+async fn tcp(url: &Url, host: &str, route: &Route) -> std::io::Result<TcpStream> {
+    match &route.via {
+        Via::Direct => TcpStream::connect(route.addr).await,
+        Via::Nic(nic) => {
+            let none = || std::io::Error::new(std::io::ErrorKind::AddrNotAvailable, "adapter has no matching address");
+            let (socket, local): (_, SocketAddr) = match route.addr {
+                SocketAddr::V4(_) => (TcpSocket::new_v4()?, (nic.v4.ok_or_else(none)?, 0).into()),
+                SocketAddr::V6(_) => (TcpSocket::new_v6()?, (nic.v6.ok_or_else(none)?, 0).into()),
+            };
+            crate::nic::send_through(&socket, nic.index, route.addr.is_ipv6())?;
+            socket.bind(local)?;
+            socket.connect(route.addr).await
+        }
+        Via::Proxy(proxy) => {
+            let port = url.port_or_known_default().unwrap_or(443);
+            through_proxy(proxy, host, port).await
+        }
+    }
+}
+
+async fn through_proxy(proxy: &Url, host: &str, port: u16) -> std::io::Result<TcpStream> {
+    let bad = |m: &str| std::io::Error::other(format!("proxy: {m}"));
+    let at = proxy.host_str().ok_or_else(|| bad("missing host"))?.trim_matches(['[', ']']);
+    let socks = proxy.scheme().starts_with("socks5");
+    let mut s = TcpStream::connect((at, proxy.port().unwrap_or(if socks { 1080 } else { 8080 }))).await?;
+    let decode = |t: &str| percent_encoding::percent_decode_str(t).collect::<Vec<u8>>();
+    let (user, password) = (decode(proxy.username()), decode(proxy.password().unwrap_or("")));
+    if !socks {
+        let name = if host.contains(':') { format!("[{host}]:{port}") } else { format!("{host}:{port}") };
+        let mut head = format!("CONNECT {name} HTTP/1.1\r\nHost: {name}\r\n");
+        if !user.is_empty() {
+            let both = [&user[..], b":", &password[..]].concat();
+            head.push_str(&format!("Proxy-Authorization: Basic {}\r\n", base64(&both)));
+        }
+        head.push_str("\r\n");
+        s.write_all(head.as_bytes()).await?;
+        // Byte by byte, so nothing belonging to the tunnel is swallowed.
+        let mut reply = Vec::new();
+        while !reply.ends_with(b"\r\n\r\n") {
+            if reply.len() > 16 << 10 {
+                return Err(bad("reply too long"));
+            }
+            reply.push(s.read_u8().await?);
+        }
+        let ok = reply.starts_with(b"HTTP/1.") && reply.get(9..12) == Some(b"200");
+        return if ok { Ok(s) } else { Err(bad("refused the connection")) };
+    }
+    if [&user, &password].iter().any(|v| v.len() > 255) || host.len() > 255 {
+        return Err(bad("name too long"));
+    }
+    let method = if user.is_empty() { 0 } else { 2 };
+    s.write_all(&[5, 1, method]).await?;
+    let mut two = [0; 2];
+    s.read_exact(&mut two).await?;
+    if two != [5, method] {
+        return Err(bad("login method refused"));
+    }
+    if method == 2 {
+        let login = [&[1, user.len() as u8][..], &user, &[password.len() as u8], &password].concat();
+        s.write_all(&login).await?;
+        s.read_exact(&mut two).await?;
+        if two[1] != 0 {
+            return Err(bad("login refused"));
+        }
+    }
+    let ask = [&[5, 1, 0, 3, host.len() as u8][..], host.as_bytes(), &port.to_be_bytes()].concat();
+    s.write_all(&ask).await?;
+    let mut head = [0; 4];
+    s.read_exact(&mut head).await?;
+    if head[1] != 0 {
+        return Err(bad("could not reach the server"));
+    }
+    let rest = match head[3] {
+        1 => 4,
+        4 => 16,
+        3 => s.read_u8().await? as usize,
+        _ => return Err(bad("unexpected reply")),
+    };
+    s.read_exact(&mut vec![0; rest + 2]).await?;
+    Ok(s)
+}
+
+fn base64(data: &[u8]) -> String {
+    const SET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in data.chunks(3) {
+        let n = c.iter().fold(0u32, |n, &b| n << 8 | b as u32) << (8 * (3 - c.len()));
+        for i in 0..4 {
+            out.push(if i <= c.len() { SET[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    out
 }
 
 pub async fn resolve(url: &Url) -> Result<Vec<SocketAddr>> {
@@ -186,79 +365,12 @@ pub fn strip_credentials(map: &mut HeaderMap) {
     }
 }
 
-struct AddrStat {
-    addr: SocketAddr,
-    active: usize,
-    /// Typical bytes per second of one connection here; 0 until measured.
-    speed: f64,
-    worked: bool,
-    banned_until: Option<Instant>,
-}
-
-/// Every address the host resolves to, favouring those that prove fast.
-pub struct Addresses(Mutex<Vec<AddrStat>>);
-
-impl Addresses {
-    pub fn new(primary: SocketAddr, all: &[SocketAddr], spread: bool) -> Self {
-        let rest = all.iter().copied().filter(|a| spread && *a != primary).take(7);
-        let stat = |addr| AddrStat { addr, active: 0, speed: 0.0, worked: addr == primary, banned_until: None };
-        Self(Mutex::new(std::iter::once(primary).chain(rest).map(stat).collect()))
-    }
-
-    pub fn pick(&self) -> SocketAddr {
-        let now = Instant::now();
-        let mut v = self.0.lock().unwrap();
-        let best = v.iter().map(|a| a.speed).fold(1.0, f64::max);
-        // Load each address in proportion to the square of its speed. Unmeasured
-        // addresses count as average until a sample arrives.
-        let load = |a: &AddrStat| {
-            let rel = if a.speed > 0.0 { a.speed / best } else { 0.7 };
-            (a.active + 1) as f64 / (rel * rel).max(0.001)
-        };
-        let at = (0..v.len())
-            .filter(|&i| v[i].banned_until.is_none_or(|t| now >= t))
-            .min_by(|&a, &b| load(&v[a]).total_cmp(&load(&v[b])))
-            .unwrap_or(0);
-        v[at].active += 1;
-        v[at].addr
-    }
-
-    pub fn done(&self, addr: SocketAddr) {
-        self.with(addr, |a| a.active = a.active.saturating_sub(1));
-    }
-
-    pub fn sample(&self, addr: SocketAddr, speed: f64) {
-        self.with(addr, |a| {
-            a.worked = true;
-            a.speed = if a.speed == 0.0 { speed } else { a.speed * 0.7 + speed * 0.3 };
-        });
-    }
-
-    /// Records a failure. Returns true if this address had been working, which
-    /// suggests a connection limit instead of a dead address.
-    pub fn failed(&self, addr: SocketAddr) -> bool {
-        let mut worked = false;
-        self.with(addr, |a| {
-            worked = a.worked;
-            if !a.worked {
-                a.banned_until = Some(Instant::now() + Duration::from_secs(120));
-            }
-        });
-        worked
-    }
-
-    pub fn ban(&self, addr: SocketAddr) {
-        self.with(addr, |a| a.banned_until = Some(Instant::now() + Duration::from_secs(3600)));
-    }
-
-    pub fn is_only(&self) -> bool {
-        let now = Instant::now();
-        self.0.lock().unwrap().iter().filter(|a| a.banned_until.is_none_or(|t| now >= t)).count() <= 1
-    }
-
-    fn with(&self, addr: SocketAddr, f: impl FnOnce(&mut AddrStat)) {
-        if let Some(a) = self.0.lock().unwrap().iter_mut().find(|a| a.addr == addr) {
-            f(a);
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn base64_matches_known_values() {
+        for (a, b) in [("", ""), ("f", "Zg=="), ("fo", "Zm8="), ("foo", "Zm9v"), ("user:pass", "dXNlcjpwYXNz")] {
+            assert_eq!(super::base64(a.as_bytes()), b);
         }
     }
 }

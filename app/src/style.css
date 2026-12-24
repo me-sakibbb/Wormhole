@@ -62,3 +62,14 @@ textarea { resize: vertical; }
 .folder { display: flex; gap: 8px; align-items: center; }
 .folder output { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); }
 footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.hint { color: var(--dim); font-size: 12px; margin: 2px 0 10px; }
+details[open] summary { margin-bottom: 8px; }
+table { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; }
+th { text-align: left; font-weight: 400; color: var(--dim); }
+td + td, th + th { text-align: right; width: 110px; }
+.finding { border-top: 1px solid var(--line); padding: 10px 0; }
+.finding strong { font-weight: 600; }
+.finding strong span { display: inline-block; width: 38px; color: var(--accent); }
+.finding.problem strong span { color: var(--bad); }
+.finding p { margin: 4px 0 8px 42px; color: var(--dim); }
+.finding button { margin-left: 42px; }

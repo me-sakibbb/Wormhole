@@ -1,24 +1,23 @@
 //! Runs one download from start to finish.
-use crate::connection::{Addresses, Conn, header_map};
+use crate::connection::{Body, Conn, header_map, resolve, strip_credentials};
 use crate::controller::Controller;
 use crate::error::{Error, Result};
 use crate::hasher::{Follower, hash_file};
 use crate::journal::{Journal, META, PART, with_suffix};
 use crate::limiter::Limiter;
 use crate::platform::{self, KeepAwake};
-use crate::probe::{Probe, Tag, content_range, probe};
+use crate::probe::{Probe, Tag, content_range, probe, text};
 use crate::rangeset::RangeSet;
+use crate::route::{Lease, Protocol, Route, RouteId, Routes, Via};
 use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
 use crate::writer::{self, BUF, Writer};
-use crate::{Options, Request, filename, hosts};
-use http_body_util::BodyExt;
-use hyper::body::Incoming;
+use crate::{Options, Request, edges, filename, hosts, mirrors, nic};
 use hyper::header::{self, HeaderMap};
 use std::fs;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
@@ -28,6 +27,8 @@ use url::Url;
 /// Stands in for the length of a file whose size the server does not reveal.
 const UNKNOWN: u64 = 1 << 62;
 const TICK: Duration = Duration::from_millis(100);
+/// Extra routes are not worth looking for below this size.
+const DISCOVER_FROM: u64 = 8 << 20;
 const SAVE_EVERY: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Default)]
@@ -43,6 +44,16 @@ pub struct Progress {
     pub target: usize,
     /// What each connection is working on.
     pub pieces: Vec<Piece>,
+    /// Where the data comes from.
+    pub routes: Vec<RouteUse>,
+}
+
+#[derive(Debug, Clone)]
+pub struct RouteUse {
+    pub label: String,
+    pub bytes: u64,
+    /// Typical bytes per second of one connection.
+    pub speed: u64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -64,6 +75,7 @@ pub struct Outcome {
     pub etag: Option<String>,
     /// The file was copied from an earlier download.
     pub copied: bool,
+    pub routes: Vec<RouteUse>,
 }
 
 /// State kept across retries of one download.
@@ -82,6 +94,14 @@ struct Job {
     etag: Option<String>,
     digest: Option<String>,
     copied: bool,
+    /// Expected SHA-256, from the caller or the server.
+    sha: Option<String>,
+    /// Further addresses of the file.
+    mirrors: Vec<Url>,
+    /// Off once a finished file failed its checksum, in case a mirror was at fault.
+    trust_mirrors: bool,
+    used_mirrors: bool,
+    routes: Vec<RouteUse>,
 }
 
 /// Downloads a file. Cancelling keeps the partial file, so calling again resumes it.
@@ -103,8 +123,26 @@ pub async fn download(
         None => Journal::find(&req.dir, &req.url),
     };
     let headers = header_map(&req.headers);
-    let mut job =
-        Job { req, opts, url, headers, cancel, progress, target, resumed_from: None, received: 0, peak: 0, etag: None, digest: None, copied: false };
+    let mut job = Job {
+        sha: req.sha256.clone(),
+        mirrors: req.mirrors.iter().filter_map(|m| Url::parse(m).ok()).collect(),
+        trust_mirrors: true,
+        used_mirrors: false,
+        routes: vec![],
+        req,
+        opts,
+        url,
+        headers,
+        cancel,
+        progress,
+        target,
+        resumed_from: None,
+        received: 0,
+        peak: 0,
+        etag: None,
+        digest: None,
+        copied: false,
+    };
     let mut failures = 0u32;
     loop {
         let before = job.received;
@@ -119,7 +157,15 @@ pub async fn download(
                     peak_connections: job.peak,
                     etag: job.etag,
                     copied: job.copied,
+                    routes: job.routes,
                 });
+            }
+            Err(Error::Checksum { .. }) if job.used_mirrors && job.trust_mirrors => {
+                // The bad part cannot be told apart, so fetch it all from the original.
+                job.trust_mirrors = false;
+                job.used_mirrors = false;
+                job.target = None;
+                job.digest = None;
             }
             Err(e) => {
                 // Real progress earns a fresh set of retries.
@@ -139,9 +185,37 @@ pub async fn download(
 impl Job {
     async fn probe(&self, offset: u64) -> Result<Probe> {
         tokio::select! {
-            p = probe(&self.url, &self.headers, offset) => p,
+            p = probe(&self.url, &self.headers, offset, &self.opts.proxies) => p,
             _ = self.cancel.cancelled() => Err(Error::Cancelled),
         }
+    }
+
+    /// If the address leads to a Metalink document, switches to the file it describes.
+    async fn follow_metalink(&mut self, p: Probe, offset: u64) -> Result<Probe> {
+        if !self.opts.mirrors || !mirrors::is_metalink(p.mime.as_deref(), &p.url) {
+            return Ok(p);
+        }
+        let base = p.url.clone();
+        let Some(found) = read_metalink(p.body).await else { return self.probe(offset).await };
+        self.sha = self.sha.take().or(found.sha256);
+        self.req.name = self.req.name.take().or(found.name);
+        let mut last = Error::Protocol("no usable address in the Metalink file".into());
+        for (i, url) in found.urls.iter().enumerate() {
+            if url.origin() != base.origin() {
+                strip_credentials(&mut self.headers);
+            }
+            self.url = url.clone();
+            match self.probe(offset).await {
+                Ok(p) if found.size.is_none() || p.len == found.size => {
+                    self.mirrors = found.urls[i + 1..].to_vec();
+                    return Ok(p);
+                }
+                Ok(_) => {}
+                Err(Error::Cancelled) => return Err(Error::Cancelled),
+                Err(e) => last = e,
+            }
+        }
+        Err(last)
     }
 
     async fn attempt(&mut self) -> Result<(PathBuf, u64)> {
@@ -149,7 +223,8 @@ impl Job {
         let gap = saved.as_ref().and_then(|j| j.done_set().missing(0, j.len).first().copied());
         // If everything arrived but the last step was interrupted, re-check one byte.
         let offset = gap.map_or(saved.as_ref().map_or(0, |j| j.len.saturating_sub(1)), |g| g.0);
-        let mut p = self.probe(offset).await?;
+        let p = self.probe(offset).await?;
+        let mut p = self.follow_metalink(p, offset).await?;
         let same = |j: &Journal| {
             let tag = Tag { etag: j.etag.clone(), last_modified: j.last_modified.clone() };
             p.ranges && p.len == Some(j.len) && tag.compatible(&p.tag)
@@ -166,6 +241,11 @@ impl Job {
             return Err(Error::Protocol("wrong range returned".into()));
         }
         self.resumed_from.get_or_insert(done.total());
+        if let Some(j) = &saved {
+            // Data from mirrors may be in there, so the check must survive a restart.
+            self.sha = self.sha.take().or(j.sha256.clone());
+            self.used_mirrors |= j.sha256.is_some();
+        }
 
         if saved.is_none()
             && let Some(old) = self.target.take()
@@ -189,7 +269,7 @@ impl Job {
             && fs::metadata(&old.path).is_ok_and(|m| m.is_file() && m.len() == len)
         {
             let (from, part) = (old.path.clone(), with_suffix(&target, PART));
-            let (expected, folder, url) = (self.req.sha256.clone(), self.req.dir.clone(), p.url.clone());
+            let (expected, folder, url) = (self.sha.clone(), self.req.dir.clone(), p.url.clone());
             let copy = move || -> Result<PathBuf> {
                 fs::copy(from, &part)?;
                 finish(&part, &target, &folder, len, expected, None, &url)
@@ -220,7 +300,7 @@ impl Job {
                 return Err(e);
             }
         };
-        let (expected, digest) = (self.req.sha256.clone(), self.digest.take());
+        let (expected, digest) = (self.sha.clone(), self.digest.take());
         let folder = self.req.dir.clone();
         let path = tokio::task::spawn_blocking(move || finish(&part, &target, &folder, bytes, expected, digest, &url))
             .await
@@ -256,15 +336,19 @@ impl Job {
             etag: p.tag.etag.clone(),
             last_modified: p.tag.last_modified.clone(),
             done: sched.done().to_vec(),
+            sha256: None,
         };
         if resumable {
             journal.save(target)?;
         }
 
+        let first = p.conn.route.clone();
+        let found = mirrors::from_headers(&p.about, &p.url);
         let ctx = Arc::new(Ctx {
-            addrs: Addresses::new(p.conn.addr, &p.addrs, o.all_addresses),
-            url: p.url,
-            headers: p.headers,
+            routes: Arc::new(Routes::new(first.clone())),
+            sources: RwLock::new(vec![Arc::new(Source { url: p.url.clone(), headers: p.headers })]),
+            sha: Mutex::new(self.sha.clone()),
+            used_mirrors: AtomicBool::new(false),
             tag: p.tag,
             len,
             sched: sched.clone(),
@@ -282,22 +366,38 @@ impl Job {
             first_alive: AtomicBool::new(true),
         });
 
-        let follower = match &self.req.sha256 {
+        let mut workers = JoinSet::new();
+        if resumable && len >= DISCOVER_FROM {
+            let plan = Discover {
+                addrs: p.addrs,
+                url: p.url,
+                alt_svc: text(&p.about, header::ALT_SVC),
+                mirrors: self.mirrors.clone(),
+                found,
+                trust_mirrors: self.trust_mirrors,
+                opts: o.clone(),
+            };
+            workers.spawn(discover(ctx.clone(), plan));
+        } else if o.all_addresses && resumable {
+            ctx.routes.add(p.addrs.iter().map(|&addr| Route { addr, ..first.clone() }));
+        }
+
+        let follower = match &self.sha {
             Some(_) if len != UNKNOWN => Some(Follower::start(&part, sched.clone(), len)?),
             _ => None,
         };
-        let mut workers = JoinSet::new();
         // Whole-file replies must be read in order; otherwise leave room for the others.
         let share = if resumable { (len / 4).max(MIN_CHUNK) } else { len };
         if let Some(seg) = sched.first(share) {
             ctx.live.fetch_add(1, Relaxed);
-            workers.spawn(worker(ctx.clone(), Some((p.conn, p.reply.into_body(), seg))));
+            workers.spawn(worker(ctx.clone(), Some((p.conn, p.body, seg))));
         }
 
         let mut ticker = tokio::time::interval(TICK);
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_tick = Instant::now();
         let mut last_save = Instant::now();
+        let mut routes = 1;
         let mut saving: Option<tokio::task::JoinHandle<std::io::Result<()>>> = None;
         let result = loop {
             tokio::select! {
@@ -328,13 +428,21 @@ impl Job {
             {
                 // Wait a moment before judging, so slower acceptances are counted too.
                 let mut refused = ctx.refused.lock().unwrap();
-                if let Some((at, wait, most)) = refused.as_mut() {
+                if let Some((at, wait, most, route)) = refused.as_mut() {
                     *most = reading.max(*most);
                     if now - *at > Duration::from_millis(400) {
-                        ctl.limit_hit(now, *most, *wait);
+                        // A route proven since then can take the extra connections.
+                        if !ctx.routes.divert(*route) {
+                            ctl.limit_hit(now, *most, *wait);
+                        }
                         *refused = None;
                     }
                 }
+            }
+            let known_routes = ctx.routes.count();
+            if resumable && known_routes > routes {
+                ctl.new_routes(now, known_routes - routes);
+                routes = known_routes;
             }
             let received = ctx.received.load(Relaxed);
             ctl.tick(now, received, reading);
@@ -360,11 +468,13 @@ impl Job {
                     .iter()
                     .map(|s| Piece { start: s.start, pos: s.pos(), end: s.end(), speed: s.speed() })
                     .collect(),
+                routes: ctx.routes.report(),
             });
             if resumable && last_save.elapsed() >= SAVE_EVERY && saving.as_ref().is_none_or(|s| s.is_finished()) {
                 last_save = now;
                 let mut j = journal.clone();
                 j.done = sched.done().to_vec();
+                j.sha256 = ctx.mirror_sha();
                 let t = target.to_path_buf();
                 saving = Some(tokio::task::spawn_blocking(move || j.save(&t)));
             }
@@ -383,6 +493,12 @@ impl Job {
         }
         let received = ctx.received.load(Relaxed);
         self.received += received;
+        self.routes = ctx.routes.report();
+        self.used_mirrors |= ctx.used_mirrors.load(Relaxed);
+        journal.sha256 = ctx.mirror_sha();
+        if self.used_mirrors {
+            self.sha = ctx.sha.lock().unwrap().clone();
+        }
         let ctx = Arc::into_inner(ctx).expect("all workers have stopped");
         let closed = tokio::task::spawn_blocking(move || ctx.writer.close()).await;
         let result = result.and(closed.unwrap_or(Ok(())));
@@ -407,6 +523,7 @@ impl Job {
             p.done = done.total();
             p.received = self.received;
             p.connections = 0;
+            p.routes = self.routes.clone();
             p.pieces.clear();
         });
         let bytes = done.total();
@@ -456,13 +573,15 @@ fn finish(
 
 /// Shared by all connections of one transfer.
 struct Ctx {
-    url: Url,
-    headers: HeaderMap,
+    /// The original first, then mirrors.
+    sources: RwLock<Vec<Arc<Source>>>,
+    routes: Arc<Routes>,
+    sha: Mutex<Option<String>>,
+    used_mirrors: AtomicBool,
     tag: Tag,
     len: u64,
     sched: Arc<Sched>,
     writer: Writer,
-    addrs: Addresses,
     stop: CancellationToken,
     fatal: Mutex<Option<Error>>,
     limiter: Arc<Limiter>,
@@ -474,8 +593,8 @@ struct Ctx {
     /// Failures since data last arrived.
     failures: AtomicUsize,
     /// When the server first refused an extra connection, how long it asked us to
-    /// wait, and the most connections seen working since.
-    refused: Mutex<Option<(Instant, Duration, usize)>>,
+    /// wait, the most connections seen working since, and the route.
+    refused: Mutex<Option<(Instant, Duration, usize, RouteId)>>,
     no_ranges: AtomicBool,
     first_alive: AtomicBool,
 }
@@ -490,7 +609,32 @@ enum End {
     Dropped,
 }
 
+struct Source {
+    url: Url,
+    headers: HeaderMap,
+}
+
 impl Ctx {
+    /// The checksum that mirror data relies on, if any mirror was used.
+    fn mirror_sha(&self) -> Option<String> {
+        self.used_mirrors.load(Relaxed).then(|| self.sha.lock().unwrap().clone()).flatten()
+    }
+
+    /// Whether a reply from a mirror provably belongs to the same file. The caller checks
+    /// the length. Dates and weak ETags differ between servers, so they prove nothing.
+    fn same_as_mirror(&self, tag: &Tag) -> bool {
+        let strong = tag.etag.as_ref().is_some_and(|e| !e.starts_with("W/") && self.tag.etag.as_ref() == Some(e));
+        strong || self.sha.lock().unwrap().is_some()
+    }
+
+    async fn open(&self, lease: &Lease) -> Option<Result<Conn>> {
+        let source = self.sources.read().unwrap()[lease.route.source].clone();
+        tokio::select! {
+            r = Conn::open(&source.url, lease.route.clone()) => Some(r),
+            _ = self.stop.cancelled() => None,
+        }
+    }
+
     fn fail(&self, e: Error) {
         self.fatal.lock().unwrap().get_or_insert(e);
         self.stop.cancel();
@@ -510,16 +654,22 @@ impl Ctx {
     }
 
     /// Handles a connection that failed before delivering data.
-    async fn refused(&self, addr: SocketAddr, error: Error, wait: Option<Duration>) {
-        let worked = self.addrs.failed(addr);
+    async fn refused(&self, id: RouteId, error: Error, wait: Option<Duration>) {
+        let worked = self.routes.failed(id);
+        if !worked && !self.routes.is_primary(id) {
+            return; // Only a trial of an extra route, which is now ruled out.
+        }
         let n = self.failures.fetch_add(1, Relaxed) + 1;
         let status = matches!(error, Error::Status(_));
         if self.reading.load(Relaxed) > 0 {
             // Others are fine, so this is probably a connection limit. Lost packets can
             // also break a single attempt, so those need to repeat.
             if worked && (status || n >= 3) {
+                if self.routes.divert(id) {
+                    return self.pause(Duration::from_millis(50)).await;
+                }
                 let mut r = self.refused.lock().unwrap();
-                r.get_or_insert((Instant::now(), wait.unwrap_or_default(), 0));
+                r.get_or_insert((Instant::now(), wait.unwrap_or_default(), 0, id));
             }
         } else if n > 6 {
             return self.fail(error);
@@ -529,11 +679,13 @@ impl Ctx {
     }
 
     /// Copies a reply into the file.
-    async fn receive(&self, seg: &Seg, body: &mut Incoming, open_ended: bool) -> End {
+    async fn receive(&self, seg: &Seg, body: &mut Body, open_ended: bool, route: RouteId) -> End {
         self.reading.fetch_add(1, Relaxed);
+        self.routes.reading(route, true);
         let mut at = seg.pos();
         let (mut buf, mut permit) = self.writer.buffer().await;
         let mut born = Instant::now();
+        let (mut measured, mut fresh, mut move_on) = (Instant::now(), 0, false);
         let end = 'reply: loop {
             if seg.left() == 0 {
                 if open_ended && self.sched.extend(seg, self.no_ranges.load(Relaxed)) {
@@ -541,20 +693,24 @@ impl Ctx {
                 }
                 break End::Done;
             }
-            let frame = tokio::select! {
+            let data = tokio::select! {
                 biased;
                 _ = self.stop.cancelled() => break End::Dropped,
                 _ = seg.cancel.cancelled() => break End::Dropped,
-                f = body.frame() => f,
+                f = body.next() => f,
             };
-            let data = match frame {
+            let data = match data {
                 None => break End::Eof,
-                Some(Err(e)) => break End::Broken(e.to_string()),
-                Some(Ok(f)) => match f.into_data() {
-                    Ok(d) => d,
-                    Err(_) => continue,
-                },
+                Some(Err(e)) => break End::Broken(e),
+                Some(Ok(d)) => d,
             };
+            fresh += data.len() as u64;
+            if measured.elapsed() > Duration::from_secs(1) {
+                // Report early, so that good routes gain connections during long pieces.
+                self.routes.sample(route, seg.speed() as f64, std::mem::take(&mut fresh));
+                measured = Instant::now();
+                move_on = !open_ended && seg.left() > 2 * seg.speed() && self.routes.leave_now(route);
+            }
             self.received.fetch_add(data.len() as u64, Relaxed);
             self.failures.store(0, Relaxed);
             self.limiter.take(data.len()).await;
@@ -581,6 +737,9 @@ impl Ctx {
                     born = Instant::now();
                 }
             }
+            if move_on {
+                break End::Dropped; // Another connection picks up the rest of the piece.
+            }
             // On slow links, do not hold data in memory where a crash would lose it.
             if !buf.is_empty() && born.elapsed() > Duration::from_secs(2) {
                 self.writer.write(at, buf, permit);
@@ -591,15 +750,159 @@ impl Ctx {
         };
         self.writer.write(at, buf, permit);
         self.reading.fetch_sub(1, Relaxed);
+        self.routes.reading(route, false);
+        self.routes.sample(route, seg.speed() as f64, fresh);
         end
     }
 }
 
+/// What is known at the start that may lead to more routes.
+struct Discover {
+    addrs: Vec<SocketAddr>,
+    url: Url,
+    alt_svc: Option<String>,
+    mirrors: Vec<Url>,
+    found: mirrors::Found,
+    trust_mirrors: bool,
+    opts: Options,
+}
+
+/// Looks for more ways to reach the file while the download is already running.
+async fn discover(ctx: Arc<Ctx>, d: Discover) {
+    let stop = ctx.stop.clone();
+    tokio::select! {
+        _ = stop.cancelled() => {}
+        _ = async { tokio::join!(find_routes(&ctx, &d), find_mirrors(&ctx, &d)) } => {}
+    }
+}
+
+async fn find_routes(ctx: &Ctx, d: &Discover) {
+    let o = &d.opts;
+    let route = |addr, via, protocol| Route { source: 0, addr, via, protocol };
+    let first = ctx.routes.first();
+    let mut addrs = if o.all_addresses { d.addrs.clone() } else { vec![first.addr] };
+    ctx.routes.add(addrs.iter().map(|&a| route(a, Via::Direct, Protocol::H1)));
+    let secure = d.url.scheme() == "https";
+    if o.race_protocols && secure {
+        ctx.routes.add([route(first.addr, Via::Direct, Protocol::H2)]);
+        if let Some(port) = d.alt_svc.as_deref().and_then(h3_port) {
+            ctx.routes.add([route(SocketAddr::new(first.addr.ip(), port), Via::Direct, Protocol::H3)]);
+        }
+    }
+    if o.bond {
+        let nics = tokio::task::spawn_blocking(nic::list).await.unwrap_or_default();
+        let used = nic::local_ip(first.addr);
+        for n in nics.into_iter().filter(|n| used.is_none_or(|ip| !n.has(ip))).map(Arc::new) {
+            let reachable = addrs.iter().filter(|a| if a.is_ipv6() { n.v6.is_some() } else { n.v4.is_some() });
+            ctx.routes.add(reachable.take(4).map(|&a| route(a, Via::Nic(n.clone()), Protocol::H1)));
+        }
+    }
+    ctx.routes.add(o.proxies.iter().map(|p| route(([0; 4], 0).into(), Via::Proxy(p.clone()), Protocol::H1)));
+    if o.edges
+        && secure
+        && let Some(url::Host::Domain(host)) = d.url.host()
+        && edges::is_public(first.addr.ip())
+    {
+        let mut more = edges::find(host, d.url.port_or_known_default().unwrap_or(443)).await;
+        // An address family that has not worked so far probably never will.
+        more.retain(|a| a.is_ipv4() == first.addr.is_ipv4() && !addrs.contains(a));
+        more.truncate(12);
+        ctx.routes.add(more.iter().map(|&a| route(a, Via::Direct, Protocol::H1)));
+        addrs.extend(more);
+    }
+}
+
+async fn find_mirrors(ctx: &Ctx, d: &Discover) {
+    if !d.opts.mirrors || !d.trust_mirrors {
+        return;
+    }
+    let mut urls = d.mirrors.clone();
+    urls.extend(d.found.urls.iter().cloned());
+    if !urls.is_empty()
+        && let Some(sha) = &d.found.sha256
+    {
+        ctx.sha.lock().unwrap().get_or_insert_with(|| sha.clone());
+    }
+    let headers = |to: &Url| {
+        let mut h = ctx.sources.read().unwrap()[0].headers.clone();
+        if to.origin() != d.url.origin() {
+            strip_credentials(&mut h);
+        }
+        h
+    };
+    if let Some(doc) = &d.found.document
+        && let Ok(p) = probe(doc, &headers(doc), 0, &[]).await
+        && let Some(found) = read_metalink(p.body).await
+        && found.size.is_none_or(|s| s == ctx.len)
+    {
+        if let Some(sha) = found.sha256 {
+            ctx.sha.lock().unwrap().get_or_insert(sha);
+        }
+        urls.extend(found.urls);
+    }
+    let mut seen = vec![d.url.clone()];
+    urls.retain(|u| !seen.contains(u) && { seen.push(u.clone()); true });
+    urls.truncate(8);
+    let public = edges::is_public(ctx.routes.first().addr.ip());
+    let checks = urls.into_iter().map(|url| {
+        let headers = headers(&url);
+        async move {
+            // Without a checksum, an unencrypted mirror could alter an encrypted download.
+            if d.url.scheme() == "https" && url.scheme() != "https" && ctx.sha.lock().unwrap().is_none() {
+                return;
+            }
+            // A public site must not make this PC send requests inside the home network.
+            let Ok(addrs) = resolve(&url).await else { return };
+            if public && !addrs.iter().all(|a| edges::is_public(a.ip())) {
+                return;
+            }
+            let Ok(p) = probe(&url, &headers, 0, &[]).await else { return };
+            if !p.ranges || p.len != Some(ctx.len) || !ctx.same_as_mirror(&p.tag) {
+                return;
+            }
+            let source = {
+                let mut s = ctx.sources.write().unwrap();
+                s.push(Arc::new(Source { url: p.url, headers: p.headers }));
+                s.len() - 1
+            };
+            let first = p.conn.route.addr;
+            let addrs = std::iter::once(first).chain(p.addrs.into_iter().filter(|a| *a != first)).take(2);
+            ctx.routes.add(addrs.map(|addr| Route { source, addr, via: Via::Direct, protocol: Protocol::H1 }));
+        }
+    });
+    let mut checks: Vec<_> = checks.map(Box::pin).collect();
+    std::future::poll_fn(|cx| {
+        checks.retain_mut(|c| c.as_mut().poll(cx).is_pending());
+        if checks.is_empty() { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+    })
+    .await;
+}
+
+/// The port in `h3=":443"; ma=86400`. Offers on other hosts are ignored.
+fn h3_port(alt_svc: &str) -> Option<u16> {
+    alt_svc.split(',').find_map(|s| s.trim().strip_prefix("h3=\":")?.split('"').next()?.parse().ok())
+}
+
+async fn read_metalink(mut body: Body) -> Option<mirrors::Found> {
+    let read = async {
+        let mut all = Vec::new();
+        while let Some(part) = body.next().await {
+            all.extend_from_slice(&part.ok()?);
+            if all.len() > 4 << 20 {
+                return None;
+            }
+        }
+        mirrors::parse_metalink(&String::from_utf8(all).ok()?)
+    };
+    tokio::time::timeout(Duration::from_secs(20), read).await.ok()?
+}
+
 /// One connection's life: take a piece, download it, repeat.
-async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Incoming, Arc<Seg>)>) {
+async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
     let mut speed = 0;
     if let Some((conn, mut body, seg)) = first {
-        let end = ctx.receive(&seg, &mut body, true).await;
+        let _lease = Lease::first(&ctx.routes, conn.route.clone());
+        let end = ctx.receive(&seg, &mut body, true, 0).await;
         if ctx.len == UNKNOWN {
             // There is no length to check against, so only a clean end counts.
             match end {
@@ -610,7 +913,6 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Incoming, Arc<Seg>)>) {
             return;
         }
         speed = seg.speed();
-        ctx.addrs.sample(conn.addr, speed as f64);
         ctx.sched.release(&seg);
         ctx.first_alive.store(false, Relaxed);
         let whole_file_only = ctx.target.load(Relaxed) == 1 && ctx.no_ranges.load(Relaxed);
@@ -619,38 +921,48 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Incoming, Arc<Seg>)>) {
         }
     }
 
-    let mut conn: Option<Conn> = None;
+    let mut idle: Option<(Conn, Lease)> = None;
     while !ctx.stop.is_cancelled() {
         if ctx.surplus() {
             return;
         }
+        let reused = idle.is_some();
+        let (mut conn, lease) = match idle.take() {
+            Some((c, l)) => (Some(c), l),
+            None => (None, Lease::pick(&ctx.routes)),
+        };
+        if conn.is_none() && !lease.proven {
+            // This may take long or fail, so do not hold a piece meanwhile.
+            match ctx.open(&lease).await {
+                Some(Ok(c)) => conn = Some(c),
+                Some(Err(e)) => {
+                    ctx.refused(lease.id, e, None).await;
+                    continue;
+                }
+                None => return,
+            }
+        }
         let Some(seg) = ctx.sched.next(speed, ctx.target.load(Relaxed)) else {
+            idle = conn.map(|c| (c, lease));
             ctx.pause(Duration::from_millis(40)).await;
             continue;
         };
-        let reused = conn.is_some();
-        let mut c = match conn.take() {
+        let mut c = match conn {
             Some(c) => c,
-            None => {
-                let addr = ctx.addrs.pick();
-                let opened = tokio::select! {
-                    r = Conn::open(&ctx.url, addr) => r,
-                    _ = ctx.stop.cancelled() => return,
-                };
-                ctx.addrs.done(addr);
-                match opened {
-                    Ok(c) => c,
-                    Err(e) => {
-                        ctx.sched.release(&seg);
-                        ctx.refused(addr, e, None).await;
-                        continue;
-                    }
+            None => match ctx.open(&lease).await {
+                Some(Ok(c)) => c,
+                Some(Err(e)) => {
+                    ctx.sched.release(&seg);
+                    ctx.refused(lease.id, e, None).await;
+                    continue;
                 }
-            }
+                None => return,
+            },
         };
+        let source = ctx.sources.read().unwrap()[lease.route.source].clone();
         let (from, to) = (seg.start, seg.end());
         let reply = tokio::select! {
-            r = c.get(&ctx.url, &ctx.headers, Some((from, Some(to)))) => r,
+            r = c.get(&source.url, &source.headers, Some((from, Some(to)))) => r,
             _ = ctx.stop.cancelled() => return,
             // The other copy of this piece finished first.
             _ = seg.cancel.cancelled() => {
@@ -664,16 +976,17 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Incoming, Arc<Seg>)>) {
                 ctx.sched.release(&seg);
                 // Servers may close idle connections at any time; just reconnect.
                 if !reused {
-                    ctx.refused(c.addr, e, None).await;
+                    ctx.refused(lease.id, e, None).await;
                 }
                 continue;
             }
         };
-        let status = reply.status().as_u16();
-        let same_file = Tag::of(reply.headers()).compatible(&ctx.tag);
+        let status = reply.status.as_u16();
+        let (tag, mirror) = (Tag::of(&reply.headers), lease.route.source > 0);
+        let same_file = if mirror { ctx.same_as_mirror(&tag) } else { tag.compatible(&ctx.tag) };
         match status {
-            206 if same_file && content_range(reply.headers()) == Some((from, to, Some(ctx.len))) => {}
-            200 if same_file => {
+            206 if same_file && content_range(&reply.headers) == Some((from, to, Some(ctx.len))) => {}
+            200 if same_file && ctx.routes.is_primary(lease.id) => {
                 ctx.sched.release(&seg);
                 ctx.no_ranges.store(true, Relaxed);
                 if !ctx.first_alive.load(Relaxed) {
@@ -684,32 +997,33 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Incoming, Arc<Seg>)>) {
             }
             200 | 206 => {
                 ctx.sched.release(&seg);
-                if ctx.addrs.is_only() {
+                if ctx.routes.is_primary(lease.id) {
                     return ctx.fail(Error::Changed);
                 }
-                ctx.addrs.ban(c.addr);
+                ctx.routes.ban(lease.id);
                 continue;
             }
             s => {
                 ctx.sched.release(&seg);
-                let wait = retry_after(reply.headers());
-                ctx.refused(c.addr, Error::Status(s), wait).await;
+                let wait = retry_after(&reply.headers);
+                ctx.refused(lease.id, Error::Status(s), wait).await;
                 continue;
             }
         }
-        let mut body = reply.into_body();
-        let end = ctx.receive(&seg, &mut body, false).await;
-        speed = seg.speed().max(speed / 2);
-        if speed > 0 {
-            ctx.addrs.sample(c.addr, speed as f64);
+        if mirror {
+            ctx.used_mirrors.store(true, Relaxed);
         }
+        ctx.routes.sample(lease.id, 0.0, 0); // It works, so more connections may use it.
+        let mut body = reply.body;
+        let end = ctx.receive(&seg, &mut body, false, lease.id).await;
+        speed = seg.speed().max(speed / 2);
         let complete = seg.pos() == to;
         ctx.sched.release(&seg);
         if matches!(end, End::Done) && complete {
             // Reading the end marker frees the connection for another request.
-            let ended = tokio::time::timeout(Duration::from_millis(50), body.frame()).await;
-            if matches!(ended, Ok(None)) && c.reusable().await {
-                conn = Some(c);
+            let ended = tokio::time::timeout(Duration::from_millis(50), body.next()).await;
+            if matches!(ended, Ok(None)) && !ctx.routes.should_move(lease.id) && c.reusable().await {
+                idle = Some((c, lease));
             }
         } else if matches!(end, End::Broken(_) | End::Eof) {
             ctx.pause(Duration::from_millis(100)).await;

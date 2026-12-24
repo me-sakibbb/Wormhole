@@ -1,4 +1,5 @@
 //! The download list: queue, history and settings.
+pub mod diagnose;
 mod secret;
 mod store;
 
@@ -50,6 +51,8 @@ pub struct NewDownload {
     pub dir: Option<PathBuf>,
     pub name: Option<String>,
     pub sha256: Option<String>,
+    /// Other addresses of the same file.
+    pub mirrors: Vec<String>,
     /// Add to the list without starting.
     pub paused: bool,
 }
@@ -69,6 +72,12 @@ pub struct Settings {
     pub watch_clipboard: bool,
     /// Only start downloads between these local times, in minutes after midnight.
     pub schedule: Option<(u16, u16)>,
+    /// Send through every connected network at once.
+    pub bond: bool,
+    /// Ask public DNS services for more servers.
+    pub edges: bool,
+    pub race_protocols: bool,
+    pub proxies: Vec<String>,
 }
 
 impl Default for Settings {
@@ -84,6 +93,10 @@ impl Default for Settings {
             speed_limit: 0,
             watch_clipboard: false,
             schedule: None,
+            bond: false,
+            edges: false,
+            race_protocols: false,
+            proxies: vec![],
         }
     }
 }
@@ -98,6 +111,8 @@ pub struct Live {
     pub connections: usize,
     /// start, position, end, bytes per second
     pub pieces: Vec<(u64, u64, u64, u64)>,
+    /// Where the data comes from: description, bytes, bytes per second of one connection.
+    pub routes: Vec<(String, u64, u64)>,
 }
 
 #[derive(Debug, Clone)]
@@ -196,6 +211,14 @@ impl Manager {
         s.max_connections = s.max_connections.clamp(1, 256);
         s.parallel = s.parallel.clamp(1, 32);
         s.parallel_per_server = s.parallel_per_server.clamp(1, 32);
+        s.proxies.retain(|p| !p.trim().is_empty());
+        for p in &mut s.proxies {
+            *p = p.trim().to_string();
+            let ok = url::Url::parse(p).is_ok_and(|u| matches!(u.scheme(), "http" | "socks5" | "socks5h") && u.has_host());
+            if !ok {
+                return Err("Proxy addresses must look like http://host:port or socks5://host:port.".into());
+            }
+        }
         self.0.store.save_settings(&s).map_err(|e| e.to_string())?;
         self.0.limiter.set(s.speed_limit);
         *self.0.settings.lock().unwrap() = s;
@@ -220,6 +243,13 @@ impl Manager {
             Some(n) => filename::sanitise(n),
             None => filename::from_response(None, &url, None),
         };
+        new.mirrors.retain(|m| !m.trim().is_empty());
+        for m in &mut new.mirrors {
+            *m = m.trim().to_string();
+            if !url::Url::parse(m).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                return Err(format!("This mirror is not a valid address: {m}"));
+            }
+        }
         let settings = self.settings();
         let category = category(&guess);
         let dir = new.dir.clone().unwrap_or_else(|| {
@@ -313,6 +343,7 @@ impl Manager {
                 received: p.received,
                 connections: p.connections,
                 pieces: p.pieces.iter().map(|p| (p.start, p.pos, p.end, p.speed)).collect(),
+                routes: p.routes.iter().map(|r| (r.label.clone(), r.bytes, r.speed)).collect(),
             }
         });
         live.collect()
@@ -423,10 +454,19 @@ impl Manager {
         max: usize,
         fail_fast: bool,
     ) {
-        let (headers, name, sha256) = self.0.store.request(item.id).unwrap_or_default();
+        let (headers, name, sha256, mirrors) = self.0.store.request(item.id).unwrap_or_default();
         let existing = self.0.store.earlier(&item.url).map(|(path, len, etag)| Existing { path, len, etag });
-        let req = Request { url: item.url.clone(), headers, dir: item.dir.clone(), name, sha256, existing };
-        let opts = Options { max_connections: max, fail_fast, ..self.0.options.clone() };
+        let req = Request { url: item.url.clone(), headers, dir: item.dir.clone(), name, sha256, existing, mirrors };
+        let s = self.settings();
+        let opts = Options {
+            max_connections: max,
+            fail_fast,
+            bond: s.bond,
+            edges: s.edges,
+            race_protocols: s.race_protocols,
+            proxies: s.proxies.iter().filter_map(|p| url::Url::parse(p).ok()).map(Arc::new).collect(),
+            ..self.0.options.clone()
+        };
         let result = download(req, opts, cancel, tx).await;
 
         let last = {

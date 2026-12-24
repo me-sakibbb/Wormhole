@@ -2,7 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { open as pick } from "@tauri-apps/plugin-dialog";
 import { StrictMode, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import { api, duration, size, type Item, type Live, type NewDownload, type Settings } from "./api";
+import { api, duration, size, type Finding, type Item, type Live, type NewDownload, type Settings } from "./api";
 import "./style.css";
 
 const POLL = 500;
@@ -42,6 +42,7 @@ function App() {
   const [selected, setSelected] = useState<number | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [checking, setChecking] = useState(false);
   const [removing, setRemoving] = useState<Item | null>(null);
   const [error, setError] = useState("");
   const live = useLive(items.some((i) => i.state === "running"));
@@ -67,7 +68,8 @@ function App() {
         {[...FILTERS, ...CATEGORIES.filter((c) => items.some((i) => i.category === c))].map((f) => (
           <button key={f} className={f === filter ? "on" : ""} aria-pressed={f === filter} onClick={() => setFilter(f)}>{f}</button>
         ))}
-        <button className="bottom" onClick={() => run(api.settings().then(setSettings))}>Settings</button>
+        <button className="bottom" onClick={() => setChecking(true)}>Check my network</button>
+        <button onClick={() => run(api.settings().then(setSettings))}>Settings</button>
       </nav>
       <main>
         <header>
@@ -86,6 +88,7 @@ function App() {
       </main>
       {adding !== null && <AddDialog url={adding} onClose={() => setAdding(null)} />}
       {settings && <SettingsDialog initial={settings} onClose={() => setSettings(null)} />}
+      {checking && <NetworkDialog onClose={() => setChecking(false)} />}
       {removing && <RemoveDialog item={removing} run={run} onClose={() => setRemoving(null)} />}
     </div>
   );
@@ -155,6 +158,12 @@ function Detail({ live }: { live: Live & { speed: number; history: number[] } })
           </svg>
         )}
       </div>
+      {live.routes.length > 1 && <table>
+        <thead><tr><th>Route</th><th>Received</th><th>Per connection</th></tr></thead>
+        <tbody>{[...live.routes].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([label, bytes, speed]) => (
+          <tr key={label}><td>{label}</td><td>{size(bytes)}</td><td>{size(speed)}/s</td></tr>
+        ))}</tbody>
+      </table>}
     </section>
   );
 }
@@ -178,6 +187,7 @@ function AddDialog({ url: initial, onClose }: { url: string; onClose: () => void
   const [dir, setDir] = useState("");
   const [name, setName] = useState("");
   const [sha256, setSha256] = useState("");
+  const [mirrors, setMirrors] = useState("");
   const [error, setError] = useState("");
   const links = urls.split(/\s+/).filter(Boolean);
   const submit = async () => {
@@ -186,6 +196,7 @@ function AddDialog({ url: initial, onClose }: { url: string; onClose: () => void
       if (dir) d.dir = dir;
       if (links.length === 1 && name.trim()) d.name = name.trim();
       if (links.length === 1 && sha256.trim()) d.sha256 = sha256.trim();
+      if (links.length === 1 && mirrors.trim()) d.mirrors = mirrors.trim().split(/\s+/);
       try {
         await api.add(d);
       } catch (e) {
@@ -206,6 +217,11 @@ function AddDialog({ url: initial, onClose }: { url: string; onClose: () => void
           <label>File name <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Chosen by the server" /></label>
           <label>SHA-256 checksum <input value={sha256} onChange={(e) => setSha256(e.target.value)} placeholder="Optional" spellCheck={false}
             pattern="\s*[0-9a-fA-F]{64}\s*" title="64 characters, 0-9 and a-f" /></label>
+          <details><summary>Mirrors</summary>
+            <label>Other addresses of the same file, one per line
+              <textarea rows={2} value={mirrors} onChange={(e) => setMirrors(e.target.value)} spellCheck={false} /></label>
+            <p className="hint">Used only if the checksum or the server's own file tag proves the files are identical.</p>
+          </details>
         </>}
         {error && <p className="error" role="alert">{error}</p>}
         <footer>
@@ -248,6 +264,20 @@ function SettingsDialog({ initial, onClose }: { initial: Settings; onClose: () =
           <span>to</span>
           <input type="time" aria-label="To" required value={clock(s.schedule[1])} onChange={(e) => e.target.value && set({ schedule: [s.schedule![0], minutes(e.target.value)] })} />
         </div>}
+        <details><summary>Extra speed</summary>
+          <label className="check"><input type="checkbox" checked={s.bond} onChange={(e) => set({ bond: e.target.checked })} />
+            Use all networks at once</label>
+          <p className="hint">Adds the speed of Wi-Fi, cable and phone tethering together. This can use up mobile data.</p>
+          <label className="check"><input type="checkbox" checked={s.edges} onChange={(e) => set({ edges: e.target.checked })} />
+            Look for faster servers through public DNS</label>
+          <p className="hint">Tells Cloudflare, Google, Quad9 and OpenDNS which sites you download from.</p>
+          <label className="check"><input type="checkbox" checked={s.race_protocols} onChange={(e) => set({ race_protocols: e.target.checked })} />
+            Also try HTTP/2 and HTTP/3</label>
+          <p className="hint">Made no difference in tests, but may help on some networks.</p>
+          <label>Also download through these proxies, one per line
+            <textarea rows={2} value={s.proxies.join("\n")} onChange={(e) => set({ proxies: e.target.value.split("\n") })}
+              placeholder="socks5://host:port" spellCheck={false} /></label>
+        </details>
         <details><summary>Connect Chrome or Edge</summary>
           <ol>
             <li>Open <code>chrome://extensions</code> or <code>edge://extensions</code>.</li>
@@ -259,6 +289,41 @@ function SettingsDialog({ initial, onClose }: { initial: Settings; onClose: () =
         {error && <p className="error" role="alert">{error}</p>}
         <footer><button type="button" onClick={onClose}>Cancel</button><button className="primary">Save</button></footer>
       </form>
+    </Dialog>
+  );
+}
+
+function NetworkDialog({ onClose }: { onClose: () => void }) {
+  const [found, setFound] = useState<Finding[] | null>(null);
+  const [error, setError] = useState("");
+  const [undo, setUndo] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const check = useCallback(() => api.diagnose().then(setFound, (e) => setError(String(e))), []);
+  useEffect(() => { check(); }, [check]);
+  const apply = async (fix: string, undoing: boolean) => {
+    setBusy(true); setError("");
+    try {
+      const back = await api.fix(fix);
+      setUndo(undoing ? null : back);
+      await check();
+    } catch (e) { setError(String(e)); }
+    setBusy(false);
+  };
+  return (
+    <Dialog title="Check my network" onClose={onClose}>
+      {!found && !error && <p>Checking. This takes a few seconds.</p>}
+      {found?.map((f) => (
+        <div key={f.title} className={`finding ${f.good ? "" : "problem"}`}>
+          <strong><span>{f.good ? "OK" : "Slow"}</span> {f.title}</strong>
+          {f.detail && <p>{f.detail}</p>}
+          {f.fix && <button disabled={busy} onClick={() => apply(f.fix!, false)}>Fix, with administrator permission</button>}
+        </div>
+      ))}
+      {error && <p className="error" role="alert">{error}</p>}
+      <footer>
+        {undo && <button disabled={busy} onClick={() => apply(undo, true)}>Undo the change</button>}
+        <button className="primary" onClick={onClose}>Close</button>
+      </footer>
     </Dialog>
   );
 }

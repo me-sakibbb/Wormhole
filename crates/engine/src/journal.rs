@@ -18,6 +18,9 @@ pub struct Journal {
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub done: Vec<(u64, u64)>,
+    /// Set once mirrors have contributed, because only this can prove their data.
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {

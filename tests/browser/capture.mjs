@@ -119,9 +119,19 @@ try {
   };
   const go = async (url) => { await cdp("Page.navigate", { url }, tab); await cdp("Page.bringToFront", {}, tab); await sleep(700); };
   const click = async (sel, modifiers = 0) => {
+    // Browsers drop simulated clicks while the screen is off or locked. Click again only if
+    // the page never saw the first one, so that no download can start twice.
+    const page = async (expression) => (await cdp("Runtime.evaluate", { returnByValue: true, expression }, tab)).result.value;
+    await page(`window.clicked = false; addEventListener("click", () => { window.clicked = true; }, { capture: true, once: true })`);
     const { result } = await cdp("Runtime.evaluate", { returnByValue: true, expression: `(()=>{const r=document.querySelector("${sel}").getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()` }, tab);
-    for (const type of ["mousePressed", "mouseReleased"])
-      await cdp("Input.dispatchMouseEvent", { type, x: result.value[0], y: result.value[1], button: "left", clickCount: 1, modifiers }, tab);
+    for (let i = 0; i < 10; i++) {
+      for (const type of ["mousePressed", "mouseReleased"])
+        await cdp("Input.dispatchMouseEvent", { type, x: result.value[0], y: result.value[1], button: "left", clickCount: 1, modifiers }, tab);
+      await sleep(300);
+      if (await page("window.clicked")) return;
+      await cdp("Page.bringToFront", {}, tab);
+    }
+    throw new Error(`the page never received the click on ${sel}`);
   };
   const report = (dir) => `ours=${names(ours)} theirs=${names(theirs)} logs=${logs.splice(0)}`;
 
@@ -139,7 +149,7 @@ try {
   check("Alt+click stays in the browser", await arrives(theirs, "alt.zip"), report());
   await sleep(4200);
   await click("#small");
-  await sleep(1500);
+  for (let i = 0; i < 40 && !names(theirs).includes("small.txt"); i++) await sleep(200);
   check("small file stays in the browser", names(theirs).includes("small.txt"), report());
   await click("#form button");
   check("form download stays in the browser", await arrives(theirs, "form.zip"), report());

@@ -6,7 +6,8 @@ use std::sync::Mutex;
 
 pub struct Store(Mutex<Connection>);
 
-type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>);
+/// Headers, wanted name, SHA-256 and mirrors.
+type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>);
 
 const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path";
 
@@ -64,6 +65,10 @@ impl Store {
              -- Whatever was running when the app closed carries on.
              UPDATE downloads SET state = 'queued' WHERE state = 'running';",
         )?;
+        // Added later; these fail harmlessly when the column is already there.
+        for add in ["downloads ADD COLUMN mirrors TEXT", "settings ADD COLUMN proxies BLOB"] {
+            let _ = db.execute(&format!("ALTER TABLE {add}"), []);
+        }
         Ok(Self(Mutex::new(db)))
     }
 
@@ -77,9 +82,9 @@ impl Store {
         let sealed = headers.and_then(|h| secret::protect(&h));
         let db = self.db();
         db.execute(
-            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-            params![n.url, name, dir.to_string_lossy(), state, category, n.name, n.sha256, sealed],
+            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![n.url, name, dir.to_string_lossy(), state, category, n.name, n.sha256, sealed, n.mirrors.join("\n")],
         )?;
         Ok(db.last_insert_rowid())
     }
@@ -108,12 +113,13 @@ impl Store {
     }
 
     pub fn request(&self, id: i64) -> Result<RequestParts> {
-        let q = "SELECT headers, wanted_name, sha256 FROM downloads WHERE id = ?1";
+        let q = "SELECT headers, wanted_name, sha256, mirrors FROM downloads WHERE id = ?1";
         self.db().query_row(q, [id], |r| {
             let sealed: Option<Vec<u8>> = r.get(0)?;
             let plain = sealed.and_then(|s| secret::unprotect(&s));
             let headers = plain.and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_default();
-            Ok((headers, r.get(1)?, r.get(2)?))
+            let mirrors: Option<String> = r.get(3)?;
+            Ok((headers, r.get(1)?, r.get(2)?, mirrors.unwrap_or_default().lines().map(String::from).collect()))
         })
     }
 
@@ -148,14 +154,23 @@ impl Store {
     }
 
     pub fn settings(&self) -> Option<Settings> {
-        let s: String = self.db().query_row("SELECT json FROM settings", [], |r| r.get(0)).ok()?;
-        serde_json::from_str(&s).ok()
+        let q = "SELECT json, proxies FROM settings";
+        let (json, sealed): (String, Option<Vec<u8>>) =
+            self.db().query_row(q, [], |r| Ok((r.get(0)?, r.get(1)?))).ok()?;
+        let mut s: Settings = serde_json::from_str(&json).ok()?;
+        if let Some(p) = sealed.and_then(|p| secret::unprotect(&p)) {
+            s.proxies = serde_json::from_slice(&p).unwrap_or_default();
+        }
+        Some(s)
     }
 
     pub fn save_settings(&self, s: &Settings) -> Result<()> {
-        let json = serde_json::to_string(s).expect("settings are plain data");
-        let q = "INSERT INTO settings (id, json) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET json = ?1";
-        self.db().execute(q, [json]).map(drop)
+        // Proxy addresses can contain passwords, so they are stored encrypted.
+        let proxies = serde_json::to_vec(&s.proxies).ok().and_then(|p| secret::protect(&p));
+        let json = serde_json::to_string(&Settings { proxies: vec![], ..s.clone() }).expect("settings are plain data");
+        let q = "INSERT INTO settings (id, json, proxies) VALUES (1, ?1, ?2)
+                 ON CONFLICT (id) DO UPDATE SET json = ?1, proxies = ?2";
+        self.db().execute(q, params![json, proxies]).map(drop)
     }
 
     /// Minutes since local midnight; SQLite already knows the time zone.

@@ -1,5 +1,5 @@
 use std::sync::atomic::Ordering::SeqCst;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
@@ -20,6 +20,7 @@ fn request(s: &Server, query: &str, dir: &TempDir) -> Request {
         name: None,
         sha256: None,
         existing: None,
+        mirrors: vec![],
     }
 }
 
@@ -27,9 +28,22 @@ fn options() -> Options {
     Options { remember_hosts: false, ..Default::default() }
 }
 
-async fn get(req: Request, opts: Options) -> Result<Outcome, Error> {
+/// Tests that judge speed run alone, because the others would slow them down.
+static QUIET: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+
+async fn run(req: Request, opts: Options) -> Result<Outcome, Error> {
     let run = download(req, opts, CancellationToken::new(), watch::Sender::new(Progress::default()));
     tokio::time::timeout(Duration::from_secs(90), run).await.expect("download hung")
+}
+
+async fn get(req: Request, opts: Options) -> Result<Outcome, Error> {
+    let _others_welcome = QUIET.read().await;
+    run(req, opts).await
+}
+
+async fn get_alone(req: Request, opts: Options) -> Result<Outcome, Error> {
+    let _alone = QUIET.write().await;
+    run(req, opts).await
 }
 
 fn check(o: &Outcome, size: u64, version: u64) {
@@ -44,8 +58,18 @@ fn check(o: &Outcome, size: u64, version: u64) {
 }
 
 async fn simple(query: &str, size: u64) -> (Server, Outcome) {
+    let _others_welcome = QUIET.read().await;
+    measured(query, size).await
+}
+
+async fn simple_alone(query: &str, size: u64) -> (Server, Outcome) {
+    let _alone = QUIET.write().await;
+    measured(query, size).await
+}
+
+async fn measured(query: &str, size: u64) -> (Server, Outcome) {
     let (s, d) = (server().await, TempDir::new().unwrap());
-    let o = get(request(&s, &format!("size={size}&{query}"), &d), options()).await.unwrap();
+    let o = run(request(&s, &format!("size={size}&{query}"), &d), options()).await.unwrap();
     check(&o, size, 0);
     (s, o)
 }
@@ -60,7 +84,7 @@ async fn plain_sizes() {
 #[tokio::test(flavor = "multi_thread")]
 async fn beats_a_per_connection_cap() {
     // One connection would need 40 s.
-    let (_, o) = simple("cap=1000000", 40_000_000).await;
+    let (_, o) = simple_alone("cap=1000000", 40_000_000).await;
     assert!(o.elapsed < Duration::from_secs(12), "{:?}", o.elapsed);
     assert!(o.peak_connections > 8);
 }
@@ -86,7 +110,7 @@ async fn works_without_ranges() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_connections_do_not_hold_up_the_end() {
-    let (_, o) = simple("cap=2000000&slow=5", 60 * MB).await;
+    let (_, o) = simple_alone("cap=2000000&slow=5", 60 * MB).await;
     assert!(o.elapsed < Duration::from_secs(12), "{:?}", o.elapsed);
 }
 
@@ -167,7 +191,7 @@ async fn speed_limit_is_respected() {
     let (s, d) = (server().await, TempDir::new().unwrap());
     let o = options();
     o.limiter.set(5_000_000);
-    let o = get(request(&s, "size=15000000", &d), o).await.unwrap();
+    let o = get_alone(request(&s, "size=15000000", &d), o).await.unwrap();
     // Only the lower bound shows the limit works; a busy PC can always be slower.
     assert!(o.elapsed.as_secs_f64() > 2.4, "{:?}", o.elapsed);
 }
@@ -175,10 +199,9 @@ async fn speed_limit_is_respected() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_full_line_keeps_connections_low() {
     let (s, d) = (server().await, TempDir::new().unwrap());
-    let t = Instant::now();
-    let o = get(request(&s, &format!("size={}&total=20000000", 160_000_000), &d), options()).await.unwrap();
+    let o = get_alone(request(&s, &format!("size={}&total=20000000", 160_000_000), &d), options()).await.unwrap();
     // 8 s is the theoretical best.
-    assert!(t.elapsed() < Duration::from_millis(9500), "{:?}", t.elapsed());
+    assert!(o.elapsed < Duration::from_millis(9500), "{:?}", o.elapsed);
     // 32 is normal. One noisy reading may double it once more, but never to the maximum.
     assert!(o.peak_connections <= 64, "{}", o.peak_connections);
 }
@@ -204,4 +227,134 @@ async fn one_connection_crosses_piece_boundaries_intact() {
         check(&o, size, 0);
         std::fs::remove_file(o.path).unwrap();
     }
+}
+
+fn sha(size: u64) -> String {
+    use sha2::Digest;
+    let mut data = vec![0; size as usize];
+    fill(&mut data, 0, 0);
+    wormhole_engine::hasher::hex(&sha2::Sha256::digest(&data))
+}
+
+fn bytes_from(o: &Outcome, what: &str) -> u64 {
+    o.routes.iter().filter(|r| r.label.contains(what)).map(|r| r.bytes).sum()
+}
+
+const SLOW: &str = "size=41943040&cap=1000000&maxconn=8";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn announced_mirrors_share_the_work() {
+    let (a, b, d) = (server().await, server().await, TempDir::new().unwrap());
+    let mut r = request(&a, &format!("{SLOW}&link={}", b.addr.port()), &d);
+    r.headers = vec![("Cookie".into(), "secret=1".into())];
+    let o = get_alone(r, options()).await.unwrap();
+    check(&o, 40 * MB, 0);
+    assert!(bytes_from(&o, "mirror 1") > 20 * MB, "{:?}", o.routes);
+    let heads = b.stats.heads.lock().unwrap();
+    assert!(heads.iter().all(|h| !h.contains("secret")), "cookies reached a mirror");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unproven_mirrors_are_not_used() {
+    // No checksum, and an ETag that differs, is missing, or a different length.
+    for query in ["size=41943040&change=0", "size=41943040&notag", "size=41943041"] {
+        let (a, b, d) = (server().await, server().await, TempDir::new().unwrap());
+        let mut r = request(&a, SLOW, &d);
+        r.mirrors = vec![format!("http://{}/m.bin?{query}", b.addr)];
+        let o = get(r, options()).await.unwrap();
+        check(&o, 40 * MB, 0);
+        assert_eq!(bytes_from(&o, "mirror"), 0, "{query}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_corrupt_mirror_is_caught_and_dropped() {
+    let (a, b, d) = (server().await, server().await, TempDir::new().unwrap());
+    let mut r = request(&a, "size=41943040&cap=2000000", &d);
+    r.mirrors = vec![format!("http://{}/m.bin?size=41943040&cap=8000000&data=5", b.addr)];
+    r.sha256 = Some(sha(40 * MB));
+    let o = get(r, options()).await.unwrap();
+    check(&o, 40 * MB, 0);
+    assert!(o.received > 50 * MB, "the mirror was never used, so this proved nothing");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn metalink_files_lead_to_the_real_file() {
+    let (a, b, d) = (server().await, server().await, TempDir::new().unwrap());
+    // The first address is dead.
+    let q = format!("ports=1,{},{}&size=41943040&with=cap.2000000&sha={}", a.addr.port(), b.addr.port(), sha(40 * MB));
+    let mut r = request(&a, "", &d);
+    r.url = format!("http://{}/x.meta4?{q}", a.addr);
+    let o = get_alone(r, options()).await.unwrap();
+    check(&o, 40 * MB, 0);
+    assert_eq!(o.path.file_name().unwrap(), "meta.bin");
+    assert!(bytes_from(&o, "mirror 1") > 5 * MB, "{:?}", o.routes);
+}
+
+/// A small proxy that speaks both CONNECT and SOCKS5, and demands a login.
+async fn proxy() -> u16 {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = l.local_addr().unwrap().port();
+    tokio::spawn(async move {
+        while let Ok((mut c, _)) = l.accept().await {
+            tokio::spawn(async move {
+                let first = c.read_u8().await?;
+                let target = if first == 5 {
+                    let mut two = [0; 2];
+                    c.read_exact(&mut two).await?;
+                    c.write_all(&[5, 2]).await?;
+                    let mut login = [0; 11];
+                    c.read_exact(&mut login).await?;
+                    assert_eq!(&login, b"\x01\x04user\x04p@ss");
+                    c.write_all(&[1, 0]).await?;
+                    let mut head = [0; 5];
+                    c.read_exact(&mut head).await?;
+                    let mut name = vec![0; head[4] as usize];
+                    c.read_exact(&mut name).await?;
+                    let port = c.read_u16().await?;
+                    c.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).await?;
+                    format!("{}:{port}", String::from_utf8(name).unwrap())
+                } else {
+                    let mut head = vec![first];
+                    while !head.ends_with(b"\r\n\r\n") {
+                        head.push(c.read_u8().await?);
+                    }
+                    let head = String::from_utf8(head).unwrap();
+                    assert!(head.contains("Proxy-Authorization: Basic dXNlcjpwQHNz\r\n"), "{head}");
+                    c.write_all(b"HTTP/1.1 200 OK\r\n\r\n").await?;
+                    head.split(' ').nth(1).unwrap().to_string()
+                };
+                let mut s = tokio::net::TcpStream::connect(target).await?;
+                tokio::io::copy_bidirectional(&mut c, &mut s).await
+            });
+        }
+    });
+    port
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn proxies_carry_part_of_the_file() {
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    let (port, second) = (proxy().await, proxy().await);
+    let mut o = options();
+    // The last one does not exist and must not get in the way.
+    for p in [format!("socks5://user:p%40ss@127.0.0.1:{port}"), format!("http://user:p%40ss@127.0.0.1:{second}"), "http://127.0.0.1:1".into()] {
+        o.proxies.push(std::sync::Arc::new(p.parse().unwrap()));
+    }
+    let o = get_alone(request(&s, "size=41943040&cap=300000", &d), o).await.unwrap();
+    check(&o, 40 * MB, 0);
+    assert!(bytes_from(&o, "through socks5") > MB && bytes_from(&o, "through http 127") > MB, "{:?}", o.routes);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_better_mirror_wins_over_busy_connections() {
+    let (a, b, d) = (server().await, server().await, TempDir::new().unwrap());
+    let mut r = request(&a, "size=62914560&cap=300000", &d);
+    r.mirrors = vec![format!("http://{}/m.bin?size=62914560&cap=1500000", b.addr)];
+    // No connections to spare, as when the best number is already known.
+    let o = get_alone(r, Options { start_connections: 32, max_connections: 32, max_chunk: MB, ..options() }).await.unwrap();
+    check(&o, 60 * MB, 0);
+    // About 18 MB if connections only moved between pieces, and far less if they never did.
+    assert!(bytes_from(&o, "mirror") > 25_000_000, "{:?}", o.routes);
 }

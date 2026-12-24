@@ -88,6 +88,19 @@ impl Controller {
         self.hold(now);
     }
 
+    /// `n` more ways to reach the file have opened, so what was learned may no longer hold.
+    /// Adds connections to try them with.
+    pub fn new_routes(&mut self, now: Instant, n: usize) {
+        if self.fixed {
+            return;
+        }
+        self.ceiling = self.max;
+        self.blocked_until = None;
+        self.previous = None;
+        self.phase = Phase::Ramp;
+        self.set(now, self.target + n.min(8));
+    }
+
     /// The server cannot serve ranges, so only one connection is useful.
     pub fn force_single(&mut self) {
         self.ceiling = 1;

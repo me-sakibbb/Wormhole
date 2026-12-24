@@ -17,7 +17,7 @@ async fn main() {
     while t.elapsed() < Duration::from_secs(secs) {
         let d = tempfile::tempdir().unwrap();
         let url = format!("http://{}/f.bin?size={size}&{query}", s.addr);
-        let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None };
+        let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![] };
         let opts = Options { remember_hosts: false, unbuffered: direct, ..Default::default() };
         let o = download(req, opts, Default::default(), tokio::sync::watch::Sender::new(Progress::default())).await.unwrap();
         let got = std::fs::read(&o.path).unwrap();

@@ -1,16 +1,18 @@
 //! The first request. Its reply describes the file and is also its first data.
-use crate::connection::{Conn, resolve, strip_credentials};
+use crate::connection::{Body, Conn, resolve, strip_credentials};
 use crate::error::{Error, Result};
 use crate::filename;
-use hyper::Response;
-use hyper::body::Incoming;
+use crate::route::{Protocol, Route, Via};
 use hyper::header::{self, HeaderMap};
 use std::net::SocketAddr;
+use std::sync::Arc;
 use url::Url;
 
 pub struct Probe {
     pub conn: Conn,
-    pub reply: Response<Incoming>,
+    pub body: Body,
+    /// Headers of the reply.
+    pub about: HeaderMap,
     /// After redirects.
     pub url: Url,
     pub headers: HeaderMap,
@@ -69,7 +71,8 @@ pub fn content_range(h: &HeaderMap) -> Option<(u64, u64, Option<u64>)> {
     Some((a.trim().parse().ok()?, end, total.trim().parse().ok()))
 }
 
-pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64) -> Result<Probe> {
+/// Proxies are only used here if the site cannot be reached directly.
+pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64, proxies: &[Arc<Url>]) -> Result<Probe> {
     let mut url = start.clone();
     let mut headers = headers.clone();
     let mut range = Some((offset, None));
@@ -77,11 +80,23 @@ pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64) -> Result<Prob
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Error::Url(format!("unsupported address type: {}", url.scheme())));
         }
-        let addrs = resolve(&url).await?;
-        let mut conn = Conn::open_any(&url, &addrs).await?;
+        let found = resolve(&url).await;
+        let addrs = found.as_deref().unwrap_or_default().to_vec();
+        let route = |addr, via| Route { source: 0, addr, via, protocol: Protocol::H1 };
+        let direct = match found {
+            Ok(a) => Conn::open_any(&url, a.into_iter().map(|a| route(a, Via::Direct)).collect()).await,
+            Err(e) => Err(e),
+        };
+        let mut conn = match direct {
+            Err(_) if !proxies.is_empty() => {
+                let via = proxies.iter().map(|p| route(([0; 4], 0).into(), Via::Proxy(p.clone())));
+                Conn::open_any(&url, via.collect()).await?
+            }
+            other => other?,
+        };
         let reply = conn.get(&url, &headers, range).await?;
-        let status = reply.status().as_u16();
-        let h = reply.headers();
+        let status = reply.status.as_u16();
+        let h = &reply.headers;
         match status {
             301 | 302 | 303 | 307 | 308 => {
                 let to = text(h, header::LOCATION).ok_or_else(|| Error::Protocol("redirect without address".into()))?;
@@ -111,7 +126,8 @@ pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64) -> Result<Prob
                 let kind = text(h, header::CONTENT_TYPE);
                 let name = filename::from_response(disposition.as_deref(), &url, kind.as_deref());
                 let ranges = status == 206 && len.is_some();
-                return Ok(Probe { conn, reply, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
+                let (body, about) = (reply.body, reply.headers);
+                return Ok(Probe { conn, body, about, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
             }
             s => return Err(Error::Status(s)),
         }

@@ -128,3 +128,27 @@ async fn captures_only_the_file_the_browser_saw() {
     assert_eq!(m.list().unwrap().len(), 1, "rejected captures must leave no trace");
     assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 1);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn mirrors_and_proxies_survive_a_restart() {
+    let rig = Rig::new().await;
+    let m = rig.open();
+    let bad = Settings { proxies: vec!["ftp://x".into()], ..m.settings() };
+    assert!(m.set_settings(bad).is_err());
+    m.set_settings(Settings { proxies: vec![" socks5://user:hunter2@127.0.0.1:1 ".into()], ..m.settings() }).unwrap();
+    let mirror = format!("http://{}/m.bin?size=41943040", rig.server.addr);
+    let new = NewDownload { mirrors: vec![mirror], paused: true, ..rig.new_download("a.bin", "size=41943040&cap=1000000") };
+    let id = m.add(new).unwrap();
+    m.shutdown().await;
+    drop(m);
+    for file in std::fs::read_dir(rig.data.path()).unwrap().flatten() {
+        let raw = std::fs::read(file.path()).unwrap();
+        assert!(!raw.windows(7).any(|w| w == b"hunter2"), "password in plain text in {:?}", file.path());
+    }
+    let m = rig.open();
+    assert_eq!(m.settings().proxies, ["socks5://user:hunter2@127.0.0.1:1"]);
+    m.resume(id).unwrap();
+    wait(&m, id, State::Done).await;
+    let heads = rig.server.stats.heads.lock().unwrap();
+    assert!(heads.iter().any(|h| h.contains("/m.bin")), "the mirror was forgotten");
+}

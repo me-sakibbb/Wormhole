@@ -15,7 +15,9 @@ struct Cli {
 #[derive(Subcommand)]
 enum Command {
     /// Download a file. Run it again to resume.
-    Get(Get),
+    Get(Box<Get>),
+    /// List the networks that --bond can use
+    Networks,
 }
 
 #[derive(Args)]
@@ -39,6 +41,24 @@ struct Get {
     /// Connections to begin with
     #[arg(short = 's', long, default_value_t = 16, value_parser = clap::value_parser!(u16).range(1..=256))]
     start: u16,
+    /// Another address of the same file; needs --sha256 or matching ETags
+    #[arg(short, long = "mirror")]
+    mirrors: Vec<String>,
+    /// Also download through this proxy, "http://..." or "socks5://..."
+    #[arg(long = "proxy")]
+    proxies: Vec<url::Url>,
+    /// Use every connected network at once, including metered ones
+    #[arg(long)]
+    bond: bool,
+    /// Ask public DNS services for more of the site's servers
+    #[arg(long)]
+    edges: bool,
+    /// Try HTTP/2 and HTTP/3 as well
+    #[arg(long)]
+    race: bool,
+    /// Show how much each route contributed
+    #[arg(short, long)]
+    verbose: bool,
     /// Print only the result
     #[arg(short, long)]
     quiet: bool,
@@ -53,6 +73,8 @@ struct Get {
     no_hedge: bool,
     #[arg(long, help_heading = "Benchmarking")]
     no_recycle: bool,
+    #[arg(long, help_heading = "Benchmarking")]
+    no_mirrors: bool,
     /// Use only the first server address
     #[arg(long, help_heading = "Benchmarking")]
     one_address: bool,
@@ -75,7 +97,15 @@ fn mb(bytes: u64) -> f64 {
 
 #[tokio::main]
 async fn main() {
-    let Command::Get(a) = Cli::parse().command;
+    let a = match Cli::parse().command {
+        Command::Get(a) => a,
+        Command::Networks => {
+            for n in wormhole_engine::nic::list() {
+                println!("{} | IPv4 {:?} | IPv6 {:?}", n.name, n.v4, n.v6);
+            }
+            return;
+        }
+    };
     let headers = a.headers.iter().filter_map(|h| h.split_once(':')).map(|(k, v)| (k.trim().into(), v.trim().into()));
     let req = Request {
         url: a.url.clone(),
@@ -84,12 +114,18 @@ async fn main() {
         name: a.output.clone(),
         sha256: a.sha256.clone(),
         existing: None,
+        mirrors: a.mirrors.clone(),
     };
     let opts = Options {
         start_connections: a.start.into(),
         max_connections: a.max.max(a.start).into(),
         adaptive: !a.fixed,
         all_addresses: !a.one_address,
+        edges: a.edges,
+        mirrors: !a.no_mirrors,
+        race_protocols: a.race,
+        bond: a.bond,
+        proxies: a.proxies.iter().cloned().map(Into::into).collect(),
         steal: !a.no_steal,
         hedge: !a.no_hedge,
         recycle: !a.no_recycle,
@@ -125,6 +161,11 @@ async fn main() {
                 (o.received as f64 / (o.bytes - o.resumed_from.min(o.bytes)).max(1) as f64 - 1.0).max(0.0) * 100.0,
                 if o.resumed_from > 0 { format!(" | resumed from {:.1} MB", mb(o.resumed_from)) } else { String::new() },
             );
+            if a.verbose {
+                for r in &o.routes {
+                    println!("    {:7.1} MB, {:6.2} MB/s per connection: {}", mb(r.bytes), mb(r.speed), r.label);
+                }
+            }
         }
         Err(e) => {
             eprintln!("\r{e}\x1b[K");

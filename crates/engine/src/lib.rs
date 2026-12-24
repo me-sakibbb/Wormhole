@@ -2,19 +2,23 @@
 pub mod connection;
 pub mod controller;
 mod download;
+pub mod edges;
 pub mod error;
 pub mod filename;
 pub mod hasher;
 pub mod hosts;
 pub mod journal;
 pub mod limiter;
+pub mod mirrors;
+pub mod nic;
 pub mod platform;
 pub mod probe;
 pub mod rangeset;
+pub mod route;
 pub mod sched;
 pub mod writer;
 
-pub use download::{Outcome, Piece, Progress, download};
+pub use download::{Outcome, Piece, Progress, RouteUse, download};
 pub use error::{Error, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -30,6 +34,8 @@ pub struct Request {
     pub sha256: Option<String>,
     /// An earlier download of the same address, copied if the server's file is unchanged.
     pub existing: Option<Existing>,
+    /// Other addresses of the same file. Used only if a checksum or strong ETag proves it.
+    pub mirrors: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +54,16 @@ pub struct Options {
     pub adaptive: bool,
     /// Use every address the server name resolves to.
     pub all_addresses: bool,
+    /// Ask public DNS services for more of the site's servers (https only).
+    pub edges: bool,
+    /// Use mirrors announced by the server.
+    pub mirrors: bool,
+    /// Try HTTP/2, and HTTP/3 where the server offers it, against HTTP/1.1.
+    pub race_protocols: bool,
+    /// Also send through every other connected network adapter.
+    pub bond: bool,
+    /// `http://` or `socks5://` proxies to use as extra routes.
+    pub proxies: Vec<Arc<url::Url>>,
     pub steal: bool,
     pub hedge: bool,
     pub recycle: bool,
@@ -72,6 +88,11 @@ impl Default for Options {
             max_connections: 128,
             adaptive: true,
             all_addresses: true,
+            edges: false,
+            mirrors: true,
+            race_protocols: false,
+            bond: false,
+            proxies: vec![],
             steal: true,
             hedge: true,
             recycle: true,

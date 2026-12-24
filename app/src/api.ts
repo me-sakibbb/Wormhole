@@ -8,12 +8,15 @@ export interface Item {
 export interface Live {
   id: number; name: string; total: number | null; done: number; received: number; connections: number;
   pieces: [start: number, pos: number, end: number, speed: number][];
+  routes: [label: string, bytes: number, speed: number][];
 }
 export interface Settings {
   folder: string; sort_into_folders: boolean; max_connections: number; parallel: number;
   parallel_per_server: number; speed_limit: number; watch_clipboard: boolean; schedule: [number, number] | null;
+  bond: boolean; edges: boolean; race_protocols: boolean; proxies: string[];
 }
-export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string }
+export interface Finding { good: boolean; title: string; detail: string; fix: string | null }
+export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[] }
 
 export const api = {
   list: () => invoke<Item[]>("list"),
@@ -24,6 +27,8 @@ export const api = {
   remove: (id: number, deleteFile: boolean) => invoke("remove", { id, deleteFile }),
   settings: () => invoke<Settings>("settings"),
   saveSettings: (settings: Settings) => invoke("save_settings", { settings }),
+  diagnose: () => invoke<Finding[]>("diagnose_network"),
+  fix: (fix: string) => invoke<string | null>("fix_network", { fix }),
   extensionFolder: () => invoke("extension_folder"),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),
 };

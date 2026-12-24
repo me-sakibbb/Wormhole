@@ -7,6 +7,9 @@
 //!   slow=N       every Nth connection runs at a tenth of the cap
 //!   expire=N     403 after N requests, until the path is requested via /fresh
 //!   redirect     302 to the real file   notag       send no ETag
+//!   data=N       contents of version N, without admitting it in the ETag
+//!   link=PORT    announce a mirror on that port in a Link header
+//! Paths ending in .meta4 return a Metalink file: ports=A,B  size=N  sha=HEX
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::SeqCst};
@@ -106,6 +109,21 @@ async fn serve(mut tcp: TcpStream, stats: &Stats, total: &Mutex<(Instant, f64)>,
             tcp.write_all(r.as_bytes()).await?;
             continue;
         }
+        if path.ends_with(".meta4") {
+            let get = |k: &str| q.get(k).copied().unwrap_or_default();
+            let urls: String = get("ports")
+                .split(',')
+                .map(|p| format!("<url>http://127.0.0.1:{p}/m.bin?size={}&amp;{}</url>", get("size"), get("with").replace('.', "=")))
+                .collect();
+            let body = format!(
+                r#"<metalink xmlns="urn:ietf:params:xml:ns:metalink"><file name="meta.bin"><size>{}</size><hash type="sha-256">{}</hash>{urls}</file></metalink>"#,
+                get("size"),
+                get("sha")
+            );
+            let r = format!("HTTP/1.1 200 OK\r\nContent-Type: application/metalink4+xml\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+            tcp.write_all(r.as_bytes()).await?;
+            continue;
+        }
         let active = stats.active.fetch_add(1, SeqCst) + 1;
         let _guard = Active(stats);
         let refusal = if num("maxconn").is_some_and(|m| active as u64 > m) {
@@ -145,7 +163,11 @@ async fn serve(mut tcp: TcpStream, stats: &Stats, total: &Mutex<(Instant, f64)>,
         let chunked = q.contains_key("chunked");
         let length = if chunked { "Transfer-Encoding: chunked".into() } else { format!("Content-Length: {}", to - from) };
         let tag = if q.contains_key("notag") { String::new() } else { format!("ETag: \"v{version}\"\r\n") };
-        tcp.write_all(format!("HTTP/1.1 {status}\r\n{length}\r\n{tag}\r\n").as_bytes()).await?;
+        let link = num("link").map_or(String::new(), |p| {
+            format!("Link: <http://127.0.0.1:{p}/m.bin?size={size}&cap=4000000>; rel=duplicate\r\n")
+        });
+        let version = num("data").unwrap_or(version);
+        tcp.write_all(format!("HTTP/1.1 {status}\r\n{length}\r\n{tag}{link}\r\n").as_bytes()).await?;
 
         let mut cap = num("cap").unwrap_or(u64::MAX);
         if num("slow").is_some_and(|n| (id as u64).is_multiple_of(n)) {
