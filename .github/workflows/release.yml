@@ -38,7 +38,7 @@ jobs:
         run: |
           $setup = Get-Item target/release/bundle/nsis/*-setup.exe
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
-          "$hash  $($setup.Name)" | Set-Content SHA256SUMS.txt
+          "$hash  $($setup.Name)" | ForEach-Object { "$_`n" } | Set-Content SHA256SUMS.txt -NoNewline
           $notes = @"
           Download **$($setup.Name)** below and run it. Needs 64-bit Windows 10 or 11.
 
