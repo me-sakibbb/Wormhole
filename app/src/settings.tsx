@@ -9,15 +9,15 @@ import { setTheme, theme, type Theme } from "./theme";
 const clock = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 const minutes = (t: string) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
 
-function Group({ title, children }: { title: string; children: ReactNode }) {
+export function Group({ title, children }: { title: string; children: ReactNode }) {
   return <section className="group"><h2>{title}</h2><div className="card">{children}</div></section>;
 }
 
-function Setting({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
+export function Setting({ label, hint, children }: { label: string; hint?: ReactNode; children: ReactNode }) {
   return <label className="setting"><span>{label}{hint && <small>{hint}</small>}</span>{children}</label>;
 }
 
-function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
+export function Toggle({ label, hint, on, onChange }: { label: string; hint?: string; on: boolean; onChange: (on: boolean) => void }) {
   return <Setting label={label} hint={hint}><input type="checkbox" role="switch" checked={on} onChange={(e) => onChange(e.target.checked)} /></Setting>;
 }
 
@@ -35,15 +35,10 @@ function NumberField({ value, min, max, step, onChange }: { value: number; min: 
     onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") commit(); }} />;
 }
 
-export function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved: (s: Settings) => void }) {
+/** Settings that are saved with every change, and put back if that fails. */
+export function useSettings(initial: Settings, onSaved: (s: Settings) => void) {
   const [s, setS] = useState(initial);
-  const [proxies, setProxies] = useState(initial.proxies.join("\n"));
-  const [languages, setLanguages] = useState(initial.subtitles.join(", "));
-  const [look, setLook] = useState<Theme>(theme());
   const [error, setError] = useState("");
-  const [version, setVersion] = useState("");
-  useEffect(() => { getVersion().then(setVersion).catch(() => {}); }, []);
-  const about = (page: "source" | "licenses") => { api.about(page).catch((e) => setError(String(e))); };
   const latest = useRef(initial);
   const set = async (p: Partial<Settings>) => {
     const before = latest.current, next = { ...before, ...p };
@@ -56,14 +51,91 @@ export function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved:
       setError(String(e));
     }
   };
+  return { s, set, latest, error, setError };
+}
+
+/** Parts of the settings that the setup guide shows too. */
+interface Part { s: Settings; set: (p: Partial<Settings>) => void }
+
+export function SavingSettings({ s, set }: Part) {
+  return <>
+    <div className="setting tall"><span>Download folder</span><Folder value={s.folder} onChange={(folder) => set({ folder })} /></div>
+    <Toggle label="Sort into folders by type" hint="Video, Music, Documents, Programs, Compressed, Images and Other, inside the download folder." on={s.sort_into_folders} onChange={(v) => set({ sort_into_folders: v })} />
+    <Toggle label="Offer to download links I copy" hint="Opens the download form when you copy a link to a file." on={s.watch_clipboard} onChange={(v) => set({ watch_clipboard: v })} />
+  </>;
+}
+
+export function VideoSettings({ s, set }: Part) {
+  const [languages, setLanguages] = useState(s.subtitles.join(", "));
+  return <>
+    <Setting label="Video quality">
+      <select value={s.max_height} onChange={(e) => set({ max_height: Number(e.target.value) })}>
+        <option value={0}>Best available</option>
+        {[2160, 1440, 1080, 720, 480].map((h) => <option key={h} value={h}>Up to {h}p</option>)}
+      </select></Setting>
+    <Setting label="Subtitles" hint="Languages to save with every video that has them, such as en, bn. Write auto:en for automatic ones.">
+      <input value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="None" spellCheck={false}
+        onBlur={() => { const list = languages.split(/[\s,]+/).filter(Boolean); if (list.join() !== s.subtitles.join()) set({ subtitles: list }); }} /></Setting>
+    <VideoTools />
+  </>;
+}
+
+export function ExtraSpeed({ s, set }: Part) {
+  return <>
+    <Toggle label="Use all networks at once" hint="Adds their speeds together. Only helps while this PC is on two networks, such as cable and Wi-Fi. This can use up mobile data." on={s.bond} onChange={(bond) => set({ bond })} />
+    <Toggle label="Look for faster servers through public DNS" hint="Tells Cloudflare, Google, Quad9 and OpenDNS which sites you download from." on={s.edges} onChange={(edges) => set({ edges })} />
+    <Toggle label="Also try HTTP/2 and HTTP/3" hint="Made no difference in tests, but may help on some networks." on={s.race_protocols} onChange={(race_protocols) => set({ race_protocols })} />
+  </>;
+}
+
+export function ThemeSetting() {
+  const [look, setLook] = useState<Theme>(theme());
+  return <div className="setting"><Choice label="Theme" value={look} options={[["system", "Same as Windows"], ["light", "Light"], ["dark", "Dark"]]}
+    onChange={(t) => { setLook(t); setTheme(t); }} /></div>;
+}
+
+/** How to add the extension. No program can open a browser's own pages, so their addresses are copied. */
+export function BrowserSetup() {
+  const [browser, setBrowser] = useState<"chrome" | "edge">("chrome");
+  const [seen, setSeen] = useState(false);
+  const [copied, setCopied] = useState("");
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const stop = listen("browser", () => setSeen(true));
+    api.browserSeen().then((yes) => { if (yes) setSeen(true); }).catch(() => {});
+    return () => { stop.then((s) => s()); };
+  }, []);
+  const fail = (e: unknown) => setError(String(e));
+  const copy = (what: string, text: Promise<string>) => { text.then((t) => navigator.clipboard.writeText(t)).then(() => { setCopied(what); setError(""); }, fail); };
+  const page = `${browser}://extensions`;
+  return (
+    <div className="steps">
+      <Choice label="Send downloads to Wormhole from" value={browser} onChange={(b) => { setBrowser(b); setCopied(""); }} options={[["chrome", "Chrome"], ["edge", "Edge"]]} />
+      <ol>
+        <li>Paste <code>{page}</code> into the address bar. <button type="button" className="text-link" onClick={() => copy("page", Promise.resolve(page))}>{copied === "page" ? "Copied" : "Copy"}</button></li>
+        <li>Turn on Developer mode{browser === "chrome" ? ", at the top right" : ", at the left"}.</li>
+        <li>Choose "Load unpacked", paste the extension folder and select it. <button type="button" className="text-link" onClick={() => copy("folder", api.extensionPath())}>{copied === "folder" ? "Copied" : "Copy folder"}</button></li>
+      </ol>
+      {seen ? <p className="good" role="status"><Icon name="finished" />Your browser is connected.</p>
+        : <p className="hint" role="status">Not connected yet. If the extension is already there, press its button in the browser to check.</p>}
+      <button type="button" onClick={() => api.extensionFolder().catch(fail)}><Icon name="folder" />Open extension folder</button>
+      {error && <Problem>{error}</Problem>}
+    </div>
+  );
+}
+
+export function SettingsPage({ initial, onSaved, onGuide }: { initial: Settings; onSaved: (s: Settings) => void; onGuide: () => void }) {
+  const { s, set, error, setError } = useSettings(initial, onSaved);
+  const [proxies, setProxies] = useState(initial.proxies.join("\n"));
+  const [version, setVersion] = useState("");
+  useEffect(() => { getVersion().then(setVersion).catch(() => {}); }, []);
+  const about = (page: "source" | "licenses") => { api.about(page).catch((e) => setError(String(e))); };
   return (
     <div className="page">
-      <header className="page-head"><h1>Settings</h1><p>Changes are saved as you make them.</p></header>
+      <header className="page-head"><h1>Settings</h1><p>Changes are saved as you make them. <button className="text-link" onClick={onGuide}>Open the setup guide</button></p></header>
       {error && <Problem>Not saved. {error}</Problem>}
       <Group title="Saving files">
-        <div className="setting tall"><span>Download folder</span><Folder value={s.folder} onChange={(folder) => set({ folder })} /></div>
-        <Toggle label="Sort into folders by type" hint="For example Video, Music and Documents." on={s.sort_into_folders} onChange={(v) => set({ sort_into_folders: v })} />
-        <Toggle label="Offer to download links I copy" hint="Opens the download form when you copy a link to a file." on={s.watch_clipboard} onChange={(v) => set({ watch_clipboard: v })} />
+        <SavingSettings s={s} set={set} />
       </Group>
       <Group title="Speed">
         <Toggle label="Limit download speed" hint="Leaves room for calls, games and other people." on={s.speed_limit > 0} onChange={(v) => set({ speed_limit: v ? 5e6 : 0 })} />
@@ -81,36 +153,13 @@ export function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved:
         </span></div>}
       </Group>
       <Group title="Videos and torrents">
-        <Setting label="Video quality">
-          <select value={s.max_height} onChange={(e) => set({ max_height: Number(e.target.value) })}>
-            <option value={0}>Best available</option>
-            {[2160, 1440, 1080, 720, 480].map((h) => <option key={h} value={h}>Up to {h}p</option>)}
-          </select></Setting>
-        <Setting label="Subtitles" hint="Languages to save with every video that has them, such as en, bn. Write auto:en for automatic ones.">
-          <input value={languages} onChange={(e) => setLanguages(e.target.value)} placeholder="None" spellCheck={false}
-            onBlur={() => { const list = languages.split(/[\s,]+/).filter(Boolean); if (list.join() !== s.subtitles.join()) set({ subtitles: list }); }} /></Setting>
-        <VideoTools />
+        <VideoSettings s={s} set={set} />
         <p className="note">While a torrent downloads, parts of it are also sent to other people. This stops when it is finished.</p>
       </Group>
-      <Group title="Browser">
-        <div className="steps">
-          <p>Send downloads from Chrome or Edge to Wormhole:</p>
-          <ol>
-            <li>Open <code>chrome://extensions</code> or <code>edge://extensions</code>.</li>
-            <li>Turn on Developer mode.</li>
-            <li>Choose "Load unpacked" and select the extension folder.</li>
-          </ol>
-          <button type="button" onClick={() => api.extensionFolder().catch((e) => setError(String(e)))}><Icon name="folder" />Open extension folder</button>
-        </div>
-      </Group>
-      <Group title="Appearance">
-        <div className="setting"><Choice label="Theme" value={look} options={[["system", "Same as Windows"], ["light", "Light"], ["dark", "Dark"]]}
-          onChange={(t) => { setLook(t); setTheme(t); }} /></div>
-      </Group>
+      <Group title="Browser"><BrowserSetup /></Group>
+      <Group title="Appearance"><ThemeSetting /></Group>
       <Group title="Extra speed">
-        <Toggle label="Use all networks at once" hint="Adds the speed of Wi-Fi, cable and phone tethering together. This can use up mobile data." on={s.bond} onChange={(bond) => set({ bond })} />
-        <Toggle label="Look for faster servers through public DNS" hint="Tells Cloudflare, Google, Quad9 and OpenDNS which sites you download from." on={s.edges} onChange={(edges) => set({ edges })} />
-        <Toggle label="Also try HTTP/2 and HTTP/3" hint="Made no difference in tests, but may help on some networks." on={s.race_protocols} onChange={(race_protocols) => set({ race_protocols })} />
+        <ExtraSpeed s={s} set={set} />
         <label className="setting tall"><span>Proxies<small>Also download through these, one per line.</small></span>
           <textarea rows={2} value={proxies} onChange={(e) => setProxies(e.target.value)} placeholder="socks5://host:port" spellCheck={false}
             onBlur={() => { const list = proxies.split("\n").map((p) => p.trim()).filter(Boolean); if (list.join("\n") !== s.proxies.join("\n")) set({ proxies: list }); }} /></label>
@@ -135,7 +184,12 @@ function VideoTools() {
   const [error, setError] = useState("");
   useEffect(() => {
     api.tools().then(setTools, (e) => setError(String(e)));
-    const stop = listen<[number, number | null]>("tools", (e) => setBusy(`${size(e.payload[0])} of ${size(e.payload[1])}`));
+    const stop = listen<[number, number | null] | null>("tools", ({ payload: p }) => {
+      if (p) return setBusy(`${size(p[0])} of ${size(p[1])}`);
+      // It may have been started on a page that is gone now.
+      setBusy("");
+      api.tools().then(setTools, () => {});
+    });
     return () => { stop.then((s) => s()); };
   }, []);
   const missing = tools ? [!tools.ytdlp && "yt-dlp", !tools.deno && "Deno", !tools.ffmpeg && "ffmpeg"].filter(Boolean) : [];

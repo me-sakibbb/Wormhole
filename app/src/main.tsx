@@ -7,6 +7,7 @@ import { api, day, duration, size, type Active, type Item, type Settings } from 
 import { Details, HISTORY } from "./details";
 import { NetworkPage, SettingsPage } from "./settings";
 import { setTheme, theme } from "./theme";
+import { Tour } from "./tour";
 import { Dialog, Icon, IconButton, Menu, pickFolder, type Command, type IconName } from "./ui";
 import "./style.css";
 
@@ -58,6 +59,9 @@ function App() {
   const [adding, setAdding] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [removing, setRemoving] = useState<Item | null>(null);
+  /** Opened again from the settings. The first time, it opens by itself. */
+  const [guide, setGuide] = useState(false);
+  const touring = !!settings && (guide || !settings.toured);
   const [clearing, setClearing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
@@ -177,7 +181,7 @@ function App() {
       </nav>
       <main>
         {current === "Network check" && <NetworkPage />}
-        {current === "Settings" && settings && <SettingsPage initial={settings} onSaved={setSettings} />}
+        {current === "Settings" && settings && <SettingsPage key={String(touring)} initial={settings} onSaved={setSettings} onGuide={() => setGuide(true)} />}
         {!page && <>
           <header className="bar">
             <div className="title"><h1>{current === "All" ? "Downloads" : current}</h1>
@@ -213,7 +217,8 @@ function App() {
         commands={[main(item), showFolder(item), changeFolder(item), remove(item)]} />}
       {menu && menuItem && <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)}
         commands={[main(menuItem), null, showFolder(menuItem), changeFolder(menuItem), { label: "Copy link", icon: "copy", run: () => copy(menuItem) }, null, remove(menuItem)]} />}
-      {adding !== null && <AddDialog key={adding} url={adding} folder={settings?.sort_into_folders ? `${settings.folder}, sorted by type` : settings?.folder ?? "Default folder"} onClose={(added) => {
+      {touring && <Tour initial={settings} onSaved={setSettings} onClose={() => setGuide(false)} />}
+      {adding !== null && !touring && <AddDialog key={adding} url={adding} folder={settings?.sort_into_folders ? `${settings.folder}, sorted by type` : settings?.folder ?? "Default folder"} onClose={(added) => {
         setAdding(null);
         if (!added.length) return;
         if (page) setView("All");

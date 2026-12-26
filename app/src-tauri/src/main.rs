@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -14,6 +15,15 @@ use wormhole_core::{Event, Item, Kind, Live, Manager, NewDownload, Settings, Spe
 use wormhole_ipc::{Body, Message, Reply};
 
 type Res<T> = Result<T, String>;
+
+/// Whether the browser extension has been in touch since the app started.
+#[derive(Default)]
+struct BrowserSeen(AtomicBool);
+
+#[tauri::command]
+fn browser_seen(seen: State<BrowserSeen>) -> bool {
+    seen.0.load(Relaxed)
+}
 
 #[tauri::command]
 fn list(m: State<Manager>) -> Res<Vec<Item>> {
@@ -155,6 +165,9 @@ fn kind(name: Option<&str>) -> Option<Kind> {
 
 /// Requests from the browser extension.
 async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
+    if !app.state::<BrowserSeen>().0.swap(true, Relaxed) {
+        let _ = app.emit("browser", ());
+    }
     let mut menu = None;
     let result = match msg.body {
         Body::Ping => Ok(()),
@@ -201,18 +214,21 @@ fn tools(m: State<Manager>) -> Tools {
     m.tools()
 }
 
-/// Reports progress through "tools" events: bytes so far and in total.
+/// Reports progress through "tools" events: bytes so far and in total, and nothing at the end.
 #[tauri::command]
 async fn install_tools(app: AppHandle, m: State<'_, Manager>) -> Res<Tools> {
     let (tx, mut rx) = tokio::sync::watch::channel(wormhole_engine::Progress::default());
+    let handle = app.clone();
     let watch = tauri::async_runtime::spawn(async move {
         while rx.changed().await.is_ok() {
             let now = { let p = rx.borrow_and_update(); (p.done, p.total) };
-            let _ = app.emit("tools", now);
+            let _ = app.emit("tools", Some(now));
         }
     });
     let result = m.install_tools(tx).await;
     watch.abort();
+    let _ = watch.await; // So that no late figure follows the end.
+    let _ = handle.emit("tools", None::<()>);
     result.map(|_| m.tools())
 }
 
@@ -233,9 +249,15 @@ async fn add_torrent(app: AppHandle, m: State<'_, Manager>, dir: Option<std::pat
 }
 
 #[tauri::command]
-fn extension_folder(app: AppHandle) -> Res<()> {
+fn extension_path(app: AppHandle) -> Res<String> {
     let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("extension");
-    app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+    // Browsers do not understand the \\?\ that Tauri puts in front.
+    Ok(dir.to_string_lossy().trim_start_matches(r"\\?\").to_string())
+}
+
+#[tauri::command]
+fn extension_folder(app: AppHandle) -> Res<()> {
+    app.opener().open_path(extension_path(app.clone())?, None::<&str>).map_err(|e| e.to_string())
 }
 
 /// The page can name one of these, but never an address or path of its own.
@@ -265,7 +287,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, speeds, add, video_menu, pause, resume, remove, settings, save_settings, open, extension_folder,
+            list, live, speeds, add, video_menu, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
             diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about
         ])
         .setup(|app| {
@@ -276,6 +298,7 @@ fn main() {
             };
             let m = Manager::open(&data)?;
             app.manage(m.clone());
+            app.manage(BrowserSeen::default());
 
             let host = std::env::current_exe()?.with_file_name("wormhole-host.exe");
             if host.exists()

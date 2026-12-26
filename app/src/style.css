@@ -220,6 +220,13 @@ footer .start { margin-right: auto; }
 .toast { position: fixed; z-index: 9; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; max-width: min(560px, 90vw); padding: 6px 6px 6px 16px; border-radius: 8px; background: var(--raised); border: 1px solid var(--line); box-shadow: 0 8px 24px rgb(0 0 0 / .22); user-select: text; overflow-wrap: anywhere; }
 .toast.bad { color: var(--bad); }
 
+/* Setup guide */
+dialog:has(.tour) { width: min(640px, 92vw); }
+.tour { display: grid; gap: 16px; align-content: start; min-height: min(380px, 50vh); padding-bottom: 16px; }
+.tour > p:first-child { color: var(--dim); }
+.ways { padding-left: 20px; display: grid; gap: 8px; }
+dialog:has(.tour) footer { align-items: center; }
+
 /* Less room */
 @container (max-width: 700px) {
   .search { flex-basis: 150px; }

@@ -195,7 +195,9 @@ async function fromButton(m, { tab, frameId, url }) {
 
 // --- Menus and messages ----------------------------------------------------------------
 
-chrome.runtime.onInstalled.addListener(async () => {
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
+  // Lets the setup guide in the app show that the browser is connected.
+  if (reason === "install") send({ type: "ping" });
   chrome.contextMenus.removeAll(() => {
     chrome.contextMenus.create({ id: "link", title: "Download with Wormhole", contexts: ["link", "image", "video", "audio"] });
     chrome.contextMenus.create({ id: "all", title: "Choose from all links on this page", contexts: ["page", "selection"] });

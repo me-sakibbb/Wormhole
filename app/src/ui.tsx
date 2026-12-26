@@ -1,6 +1,6 @@
 /** Building blocks shared by all screens. */
 import { open as pick } from "@tauri-apps/plugin-dialog";
-import { useEffect, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 /** Characters in the icon font that comes with Windows. */
 const ICONS = {
@@ -102,11 +102,12 @@ export function Folder({ value, empty, onChange }: { value: string; empty?: stri
 export function Choice<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: [value: T, label: string][]; onChange: (v: T) => void;
 }) {
+  const group = useId(); // The same choice can be on the page and in a dialog above it.
   return (
     <fieldset className="choice">
       <legend>{label}</legend>
       <div>{options.map(([v, text]) => (
-        <label key={v}><input type="radio" name={label} checked={v === value} onChange={() => onChange(v)} /><span>{text}</span></label>
+        <label key={v}><input type="radio" name={group} checked={v === value} onChange={() => onChange(v)} /><span>{text}</span></label>
       ))}</div>
     </fieldset>
   );

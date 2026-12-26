@@ -61,7 +61,7 @@ When your own internet connection is the limit, no download manager can go faste
 ## Install
 1. [Download the installer](https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe) and run it.
 2. The installer is not signed, so Windows may show "Windows protected your PC". Choose "More info", then "Run anyway". Each [release](https://github.com/me-sakibbb/Wormhole/releases) lists the SHA-256 of its installer, so that you can check your copy.
-3. In Wormhole, open Settings, then "Browser", and follow the steps to connect Chrome or Edge.
+3. A short guide opens the first time. It covers the theme, the download folder, sorting by type, connecting Chrome or Edge, video tools and extra speed. You can skip it, and open it again from the top of Settings.
 
 To update, quit Wormhole from its icon beside the clock and run the new installer. Then press the reload button of the extension on the browser's extensions page.
 
@@ -97,7 +97,7 @@ Wormhole can fetch one file over several routes at once and gives most of the wo
 |---|---|---|
 | Every address of the server | On | |
 | Mirrors | On | From Metalink files, `Link: rel=duplicate` headers, or added by hand. Used only if a checksum or strong ETag proves the file is identical |
-| All networks at once | Off | Can use up mobile data |
+| All networks at once | Off | Only helps while the PC is on two networks. Can use up mobile data |
 | Public DNS lookup for more servers | Off | Tells four DNS services which sites you use |
 | HTTP/2 and HTTP/3 | Off | No measurable gain in tests |
 | Your own proxies | Off | HTTP and SOCKS5 |

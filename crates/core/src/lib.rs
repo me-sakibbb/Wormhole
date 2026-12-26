@@ -126,6 +126,8 @@ pub struct Settings {
     pub max_height: u32,
     /// Languages of subtitles to save with every video that has them.
     pub subtitles: Vec<String>,
+    /// The setup guide was finished or skipped.
+    pub toured: bool,
 }
 
 impl Default for Settings {
@@ -147,6 +149,7 @@ impl Default for Settings {
             proxies: vec![],
             max_height: 0,
             subtitles: vec![],
+            toured: false,
         }
     }
 }

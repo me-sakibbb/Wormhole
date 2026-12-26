@@ -60,12 +60,14 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - Unfinished streams and torrents live in a `*.whwork` folder next to the target (`engine/src/work.rs`).
 
 ## Interface
-- `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `video.tsx` (quality and subtitles; `extension/button.js` has its own copy of this menu), `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
+- `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `tour.tsx` (setup guide; it shows the same components as the settings page), `video.tsx` (quality and subtitles; `extension/button.js` has its own copy of this menu), `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
 - The user wants no gradients, no emojis and no generic decoration. Everything is black, white and grey with one accent, a muted "dusty orange": main button, progress bar, current page and arriving data. Received parts of the file map use the text colour. The user finds bright orange too much.
 - Icons are characters of the icon font that comes with Windows, listed in `ui.tsx`.
 - `extension/button.js` (the button on videos) runs inside websites: `fromButton` in `background.js` must check everything it sends. Its styles are set inline with `!important`; an `all: initial !important` in `:host` once wiped its position.
 - The speed graph is recorded by the core (`core/src/speeds.rs`), not by the window, and saved each time a download stops. It leaves out pauses and always has at most 240 values. The live "last minute" graph is separate and lives in `main.tsx`.
 - "About" in Settings shows the author, license and warranty notice that NOTICE requires. Keep it.
+- The setup guide opens while `Settings::toured` is false. The settings page is rebuilt when the guide closes, because it keeps its own copy of the settings and would write old values back.
+- No program can open `chrome://extensions`, so the guide copies the address. The extension pings once when installed, which makes the guide say "connected" (`BrowserSeen`).
 - Settings save on every change. Dialogs focus their first field, or else the harmless button, which must come first in the footer.
 
 ## Tests
@@ -74,6 +76,7 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - Tests in `downloads.rs` that judge speed use `get_alone` or `simple_alone`, because parallel tests slow them down.
 - GitHub's test PC is slow. Wait for a state or an amount of data in tests, not for a fixed time. To imitate it: `start /affinity 3 <test.exe>`, several times.
 - Only one app can run at a time, so the browser tests fail while the user's own copy is open. A build with another identifier avoids that: `pnpm tauri build --no-bundle --config '{"identifier":"app.wormhole.test"}'` with its own `CARGO_TARGET_DIR`.
+- To look at or click through the window itself, add `"additionalBrowserArgs": "--remote-debugging-port=9347"` to the window in such a test configuration. The WebView2 environment variable for this is ignored.
 - Set `WORMHOLE_DATA` when running the app in a test, so that it leaves the real download list alone. `WORMHOLE_PIPE` separates the pipe name.
 - Running the app registers the native messaging host under HKCU for Chrome and Edge. `capture.mjs` restores the old value; anything else that starts the app must clean up itself.
 - The extension ID `fmadlehgpjklofhbimecedencjgdfcip` is fixed by the key in the manifest and must match `crates/ipc`.

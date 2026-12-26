@@ -18,6 +18,8 @@ export interface Settings {
   folder: string; sort_into_folders: boolean; max_connections: number; parallel: number;
   parallel_per_server: number; speed_limit: number; watch_clipboard: boolean; schedule: [number, number] | null;
   bond: boolean; edges: boolean; race_protocols: boolean; proxies: string[]; max_height: number; subtitles: string[];
+  /** The setup guide was finished or skipped. */
+  toured: boolean;
 }
 export interface Tools { ytdlp: string | null; deno: string | null; ffmpeg: string | null }
 export interface Finding { good: boolean; title: string; detail: string; fix: string | null }
@@ -54,6 +56,8 @@ export const api = {
   installTools: () => invoke<Tools>("install_tools"),
   addTorrent: (dir: string | null) => invoke<boolean>("add_torrent", { dir }),
   extensionFolder: () => invoke("extension_folder"),
+  extensionPath: () => invoke<string>("extension_path"),
+  browserSeen: () => invoke<boolean>("browser_seen"),
   about: (page: "source" | "licenses") => invoke("about", { page }),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),
 };
