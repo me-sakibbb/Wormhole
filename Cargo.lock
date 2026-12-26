@@ -6807,7 +6807,7 @@ dependencies = [
 
 [[package]]
 name = "wormhole-app"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6827,7 +6827,7 @@ dependencies = [
 
 [[package]]
 name = "wormhole-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "clap",
  "tokio",
@@ -6840,7 +6840,7 @@ dependencies = [
 
 [[package]]
 name = "wormhole-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "rusqlite",
  "serde",
@@ -6858,7 +6858,7 @@ dependencies = [
 
 [[package]]
 name = "wormhole-engine"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "crossbeam-channel",
@@ -6888,7 +6888,7 @@ dependencies = [
 
 [[package]]
 name = "wormhole-host"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde_json",
  "wormhole-ipc",
@@ -6896,7 +6896,7 @@ dependencies = [
 
 [[package]]
 name = "wormhole-ipc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -6906,7 +6906,7 @@ dependencies = [
 
 [[package]]
 name = "wormhole-media"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "aes",
  "bytes",
@@ -6927,14 +6927,14 @@ dependencies = [
 
 [[package]]
 name = "wormhole-testserver"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "wormhole-torrent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bytes",
  "hyper",

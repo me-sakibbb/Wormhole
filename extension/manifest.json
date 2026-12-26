@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Wormhole",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Sends downloads to the Wormhole download manager.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA1b3VsgJ/VD68CE2jVqR8bAaIwxIr49By+/FFCFhQuQFKOOtfgoWaCz5h6qM8qEiHks6iHbGmOtIuO6I+hjGAlcSItQVoaepnFwEfNurEj41XdFcMAprDyJO8heS0lXJ/zPh61KhWeNZ9n+0Z/h5WEJKAtK/lCI1bVAIgv2Tqd2vL1nWtjRLpoIN3LY79LXyuXo+0DALdhjwjHKVPNjbYe0BhdIa3tZQn9kbldLL9KanN/x9kasFMmw1s4xnYvfh5zoWCpehKZT5L+tkvJjnsUCwlyC/HSiRj/Gkc9l62o8RR3WZUMecMN3IrryrHsze7z5HAH27Mk6retXj3w2AG6QIDAQAB",
   "minimum_chrome_version": "116",
