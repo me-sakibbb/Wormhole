@@ -63,7 +63,7 @@ $("videos").replaceChildren(...videos.map((v) => {
 }));
 $("none").hidden = videos.length > 0;
 $("page").disabled = !site;
-$("page").onclick = () => chrome.runtime.sendMessage({ type: "page", url: tab.url }).then(done);
+$("page").onclick = () => chrome.runtime.sendMessage({ type: "page", url: tab.url, incognito: tab.incognito }).then(done);
 
 const reply = await chrome.runtime.sendMessage({ type: "ping" });
 $("status").hidden = !!reply?.ok;

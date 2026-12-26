@@ -18,13 +18,17 @@ if (!exe) { console.log(`${which}: not installed`); process.exit(2); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const root = mkdtempSync(join(tmpdir(), "wh-e2e-"));
 const [profile, data, ours, theirs] = ["profile", "data", "wormhole", "browser"].map((d) => { const p = join(root, d); mkdirSync(p); return p; });
-const env = { ...process.env, WORMHOLE_DATA: data, WORMHOLE_PIPE: `-test-${process.pid}` };
+// The user's own yt-dlp, which the test app would not find in its empty folder.
+const tools = `${process.env.LOCALAPPDATA}/Wormhole/tools`;
+const ytdlp = [...(existsSync(tools) ? readdirSync(tools).map((d) => join(tools, d)) : []), ...process.env.PATH.split(";")].find((d) => existsSync(join(d, "yt-dlp.exe")));
+const env = { ...process.env, PATH: `${process.env.PATH};${ytdlp ?? ""}`, WORMHOLE_DATA: data, WORMHOLE_PIPE: `-test-${process.pid}` };
 
 // --- A site that behaves like real ones -------------------------------------------------
 const file = randomBytes(6_000_000);
 const hash = (b) => createHash("sha256").update(b).digest("hex");
 let used = 0;
 const seen = [];
+const members = []; // Whether each request for the members' video had the login.
 const site = createServer((q, r) => {
   const path = q.url.split("?")[0];
   seen.push(`${q.method} ${path} ${q.headers.range ?? ""}`);
@@ -46,6 +50,9 @@ const site = createServer((q, r) => {
       <a id=once href=/once.zip>d</a> <a id=alt href=/alt.zip>e</a> <a id=small href=/small>f</a><form id=form method=post action=/form.zip><button>g</button></form>`);
     case "/film": return page(`<title>My film</title><script>fetch("/hls/out.m3u8")</script>`);
     case "/clip.mp4": try { return r.writeHead(200, { "Content-Type": "video/mp4" }).end(readFileSync(join(root, "clip.mp4"))); } catch { return r.writeHead(404).end(); }
+    case "/members.mp4":
+      members.push(/session=ok/.test(q.headers.cookie ?? ""));
+      return members.at(-1) ? r.writeHead(200, { "Content-Type": "video/mp4" }).end(readFileSync(join(root, "clip.mp4"))) : r.writeHead(403).end();
     case "/watch": return page(`<title>A clip</title><body style="margin:60px"><video muted autoplay width=640 height=360 src=/clip.mp4></video>`);
     // As real players do: the picture comes from memory, after a main playlist and one inside it.
     case "/player": return page(`<title>Blob film</title><body style="margin:60px"><video muted width=640 height=360></video><script>(async () => {
@@ -197,6 +204,29 @@ try {
     writeFileSync(join(root, "hls", "main.m3u8"), "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English\",LANGUAGE=\"en\",URI=\"en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180,SUBTITLES=\"s\"\nout.m3u8\n");
     writeFileSync(join(root, "hls", "en.m3u8"), "#EXTM3U\n#EXTINF:8,\nen.vtt\n#EXT-X-ENDLIST\n");
     writeFileSync(join(root, "hls", "en.vtt"), "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n");
+    if (ytdlp) {
+      const { targetId } = await cdp("Target.createTarget", { url: `chrome-extension://${ext.id}/links.html?tab=0`, background: true });
+      const own = await attach({ targetId });
+      await sleep(500);
+      const sendPage = async (incognito) => (await cdp("Runtime.evaluate", { expression: `chrome.runtime.sendMessage({ type: "page", url: "${base}/members.mp4", incognito: ${incognito} }).then((r) => r.ok)`, awaitPromise: true, returnByValue: true }, own)).result.value;
+      const ended = async (n) => { for (let i = 0; i < 200; i++) { const h = history().filter((d) => /members/.test(d.name)); if (h.length === n && h.every((d) => /done|failed/.test(d.state))) return h; await sleep(200); } return history(); };
+      const sent = await sendPage(true);
+      const [refused] = await ended(1);
+      check("a private window's login is not used", sent && refused.state === "failed" && /log in there/.test(refused.error) && !members.includes(true), JSON.stringify([refused, members]));
+      members.length = 0;
+      await sendPage(false);
+      const all = await ended(2);
+      const video = all.find((d) => d.state === "done");
+      check("a video page that needs a login works", !!video && hash(readFileSync(video.path)) === hash(readFileSync(join(root, "clip.mp4"))), JSON.stringify([all, members]));
+      check("the login is used only after a refusal", members[0] === false && members.includes(true), JSON.stringify(members));
+      const db = new DatabaseSync(join(data, "wormhole.db"), { readOnly: true });
+      check("the login is forgotten afterwards", db.prepare("SELECT count(*) AS n FROM downloads WHERE cookies IS NOT NULL").get().n === 0);
+      db.close();
+      const left = join(tmpdir(), "wormhole-login");
+      check("no login file is left behind", !existsSync(left) || readdirSync(left).length === 0);
+      await cdp("Target.closeTarget", { targetId });
+    } else console.log(`${which}: skipped the login check, because yt-dlp is not installed`);
+
     /** Clicks the button; its insides are hidden from the page, so by position. */
     const press = async (path) => {
       await go(base + path);

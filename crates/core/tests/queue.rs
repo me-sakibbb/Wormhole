@@ -1,7 +1,7 @@
 use std::sync::atomic::Ordering::SeqCst;
 use std::time::Duration;
 use tempfile::TempDir;
-use wormhole_core::{Manager, NewDownload, Pick, Settings, State, Stopping};
+use wormhole_core::{Cookie, Kind, Manager, NewDownload, Pick, Settings, State, Stopping};
 use wormhole_engine::Options;
 use wormhole_testserver::{Server, start};
 
@@ -127,11 +127,15 @@ async fn cookies_are_encrypted_then_forgotten() {
     let mut n = r.new_download("a.bin", "size=1000");
     n.headers = vec![("Cookie".into(), "token=supersecret".into())];
     n.paused = true;
+    let cookie = Cookie { domain: "127.0.0.1".into(), name: "session".into(), value: "supersecret".into(), ..Default::default() };
+    let page = NewDownload { kind: Some(Kind::Video), cookies: vec![cookie], ..n.clone() };
+    let page = m.add(page).unwrap();
     let id = m.add(n).unwrap();
     for f in std::fs::read_dir(r.data.path()).unwrap().flatten() {
         let raw = std::fs::read(f.path()).unwrap();
         assert!(!raw.windows(11).any(|w| w == b"supersecret"), "{:?}", f.path());
     }
+    m.remove(page, false).unwrap();
     m.resume(id).unwrap();
     wait(&m, id, State::Done).await;
     assert!(r.server.stats.heads.lock().unwrap()[0].contains("supersecret"));
@@ -275,7 +279,7 @@ async fn subtitles_are_remembered_and_stay_with_their_video() {
     let id = m.add(NewDownload { url: url.clone(), pick: Some(pick), ..Default::default() }).unwrap();
     wait(&m, id, State::Done).await;
     assert_eq!(m.settings().subtitles, ["en"]);
-    assert_eq!(m.video_menu(&url, &[], None).await.unwrap().unwrap().chosen, ["en-GB"]);
+    assert_eq!(m.video_menu(&url, &[], &[], None).await.unwrap().unwrap().chosen, ["en-GB"]);
     assert!(rig.files.path().join("film.en-GB.srt").exists());
 
     // Another film.mp4 is already there, so both files get a new name.

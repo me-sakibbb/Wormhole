@@ -52,6 +52,9 @@ pub struct Link {
     pub url: String,
     #[serde(default)]
     pub headers: Vec<(String, String)>,
+    /// The login for a video page, as the browser describes it.
+    #[serde(default)]
+    pub cookies: serde_json::Value,
     /// "file", "stream", "video" or "torrent"; worked out from the address if missing.
     pub kind: Option<String>,
     pub name: Option<String>,

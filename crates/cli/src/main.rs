@@ -205,6 +205,7 @@ async fn main() {
     let job = Job {
         url: req.url.clone(),
         headers: req.headers.clone(),
+        cookies: vec![],
         dir: req.dir.clone(),
         name: req.name.clone(),
         choice: Choice { max_height: a.height, audio_only: a.audio, subtitles: a.subtitles.clone() },

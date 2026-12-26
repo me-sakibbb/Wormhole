@@ -54,6 +54,7 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - A yt-dlp look-up made for the menu is kept for the download (`LOOKUPS` in `ytdlp.rs`). yt-dlp lists formats from worst to best, and `pick` relies on it. YouTube's links only start working some seconds after the look-up (`available_at`).
 - Subtitles never fail a video; problems end up in `Outcome::note`. HLS subtitle parts can follow each other without a line break. YouTube's automatic WebVTT repeats every line, so SRT is preferred.
 - Always tell ffmpeg the input format (`mux.rs`). If it guesses, a hostile stream can make it open local files.
+- Logins for video pages: the extension sends whole cookies (`cookiesFor`), because yt-dlp needs their domains. `describe` in `ytdlp.rs` asks without them first. `login.rs` writes only the page's own cookies to a short-lived file, never to the command line. Private windows send none.
 - YouTube slows requests above 10 MiB to about 0.4 MB/s, so `http_chunk_size` from yt-dlp must reach `max_chunk`, and `bounded_start` must limit the first request too (median 4.1 s instead of 7.3 s).
 - librqbit has no web seeds. `webseed.rs` poses as local peers, and librqbit still checks every piece.
 - librqbit stays because it beat libtorrent once its peer limit was raised to 500; its default of 128 was slower.

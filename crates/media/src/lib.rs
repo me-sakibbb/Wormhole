@@ -3,6 +3,7 @@
 //! Tracks are collected in a work folder next to the final file, then joined by ffmpeg.
 mod dash;
 mod hls;
+mod login;
 mod mux;
 mod segments;
 mod subs;
@@ -10,6 +11,7 @@ pub mod tools;
 mod ytdlp;
 
 use hyper::header::HeaderMap;
+pub use login::Cookie;
 use segments::Input;
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -179,10 +181,10 @@ impl Menu {
 }
 
 /// Lists what there is to choose. For web pages the look-up is kept for the download itself.
-pub async fn menu(url: &str, headers: &[(String, String)], kind: Kind, tools: &tools::Found) -> Result<Menu> {
+pub async fn menu(url: &str, headers: &[(String, String)], cookies: &[Cookie], kind: Kind, tools: &tools::Found) -> Result<Menu> {
     let parsed = Url::parse(url).map_err(|e| Error::Url(e.to_string()))?;
     if kind == Kind::Video {
-        return ytdlp::menu(url, tools).await;
+        return ytdlp::menu(url, cookies, tools).await;
     }
     let (text, base) = playlist(&parsed, &parsed, &header_map(headers)).await?;
     let text = text.trim_start_matches('\u{feff}');
@@ -204,6 +206,8 @@ fn choose<T>(all: &[T], max_height: u32, rank: impl Fn(&T) -> (u32, u64)) -> Opt
 pub struct Job {
     pub url: String,
     pub headers: Vec<(String, String)>,
+    /// The user's login for a web page. Used only if the site refuses without it.
+    pub cookies: Vec<Cookie>,
     pub dir: PathBuf,
     /// Without an extension, because that depends on the contents.
     pub name: Option<String>,
@@ -516,7 +520,7 @@ pub async fn video(job: Job, opts: Options, cancel: CancellationToken, progress:
         }
     }
     // Some sites only answer yt-dlp itself.
-    let file = ytdlp::download(&work.job, &work.folder, &work.name, &work.cancel, &work.progress).await?;
+    let file = ytdlp::download(&work.job, found.login, &work.folder, &work.name, &work.cancel, &work.progress).await?;
     let texts = match texts {
         Some(t) => t,
         None => work.subtitles(&found.subs, &page, &found.headers).await,

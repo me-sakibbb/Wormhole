@@ -18,7 +18,7 @@ use wormhole_engine::limiter::Limiter;
 use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename};
 
 use wormhole_media::tools;
-pub use wormhole_media::{Choice, Kind, tools::Found as Tools};
+pub use wormhole_media::{Choice, Cookie, Kind, tools::Found as Tools};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -89,6 +89,8 @@ pub struct VideoMenu {
 pub struct NewDownload {
     pub url: String,
     pub headers: Vec<(String, String)>,
+    /// The login for a video page; dropped for everything else.
+    pub cookies: Vec<Cookie>,
     pub dir: Option<PathBuf>,
     pub name: Option<String>,
     pub sha256: Option<String>,
@@ -339,13 +341,13 @@ impl Manager {
     }
 
     /// Lists the qualities and subtitles of a video. None if the address is not a video.
-    pub async fn video_menu(&self, url: &str, headers: &[(String, String)], kind: Option<Kind>) -> Result<Option<VideoMenu>> {
+    pub async fn video_menu(&self, url: &str, headers: &[(String, String)], cookies: &[Cookie], kind: Option<Kind>) -> Result<Option<VideoMenu>> {
         let parsed = url::Url::parse(url.trim()).map_err(|_| "That is not a valid address.".to_string())?;
         let kind = kind.unwrap_or_else(|| Kind::of(&parsed));
         if !matches!(kind, Kind::Stream | Kind::Video) || !matches!(parsed.scheme(), "http" | "https") {
             return Ok(None);
         }
-        let menu = wormhole_media::menu(url.trim(), headers, kind, &self.tools()).await.map_err(|e| e.to_string())?;
+        let menu = wormhole_media::menu(url.trim(), headers, cookies, kind, &self.tools()).await.map_err(|e| e.to_string())?;
         let s = self.settings();
         Ok(Some(VideoMenu { chosen: menu.matching(&s.subtitles), menu, max_height: s.max_height }))
     }
@@ -365,6 +367,9 @@ impl Manager {
             return Err(format!("Addresses starting with \"{}:\" are not supported.", url.scheme()));
         }
         let kind = *new.kind.get_or_insert_with(|| Kind::of(&url));
+        if kind != Kind::Video {
+            new.cookies.clear();
+        }
         let guess = match (&new.name, kind) {
             (Some(n), _) => filename::sanitise(&n.replace(['/', '\\'], "_")),
             (None, Kind::Stream) => wormhole_media::title(&url),
@@ -665,7 +670,7 @@ impl Manager {
         max: usize,
         fail_fast: bool,
     ) {
-        let (headers, name, sha256, mirrors) = self.0.store.request(item.id).unwrap_or_default();
+        let (headers, name, sha256, mirrors, cookies) = self.0.store.request(item.id).unwrap_or_default();
         if item.kind == Kind::Video && tools::stale(&self.0.tools) {
             // Video sites change often, and old versions stop working. Offline, try anyway.
             let update = tools::install(&self.0.tools, true, cancel.clone(), watch::Sender::new(Progress::default()));
@@ -699,7 +704,7 @@ impl Manager {
                 let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: None };
                 download(req, opts, cancel, tx).await
             } else {
-                let job = wormhole_media::Job { url, headers, dir, name, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
+                let job = wormhole_media::Job { url, headers, cookies, dir, name, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
                 match item.kind {
                     Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
                     _ => wormhole_media::stream(job, opts, cancel, tx).await,

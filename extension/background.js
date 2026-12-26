@@ -80,6 +80,14 @@ async function headersFor(url, referrer) {
   return headers;
 }
 
+/** The user's login for a video page. The app uses it only if the site refuses without it. */
+async function cookiesFor(url, incognito) {
+  // Private windows have their own login, which must not be stored.
+  if (incognito || !/^https?:/.test(url)) return [];
+  const all = await chrome.cookies.getAll({ url }).catch(() => []);
+  return all.map(({ domain, path, name, value, secure, expirationDate }) => ({ domain, path, name, value, secure, expirationDate }));
+}
+
 // --- Taking over downloads ------------------------------------------------------------
 
 let bypassUntil = 0;
@@ -186,7 +194,7 @@ async function fromButton(m, { tab, frameId, url }) {
     if (kind === "stream") return videoLink({ tabId: tab.id, url: wanted, title: tab.title });
     if (!/^https?:/.test(wanted ?? "")) throw new Error("that is not a web address");
     if (kind === "file") return { url: wanted, kind, headers: await headersFor(wanted, sender) };
-    if (kind === "video" && origin(wanted) === origin(sender)) return { url: wanted, kind };
+    if (kind === "video" && origin(wanted) === origin(sender)) return { url: wanted, kind, cookies: await cookiesFor(wanted, tab.incognito) };
     throw new Error("unknown request");
   };
   if (m.type === "options") return send({ type: "options", link: await link() }, LONG_WAIT);
@@ -212,8 +220,10 @@ function flash(text) {
   setTimeout(() => chrome.action.setBadgeText({ text: "" }), 3000);
 }
 
-async function addLinks(urls, page) {
-  const links = await Promise.all(urls.map(async (url) => ({ url, headers: await headersFor(url, page) })));
+async function addLinks(urls, page, incognito) {
+  // Messages have a size limit, which the cookies of very many links would exceed.
+  const few = urls.length <= 20;
+  const links = await Promise.all(urls.map(async (url) => ({ url, headers: await headersFor(url, page), cookies: few ? await cookiesFor(url, incognito) : [] })));
   const reply = await send({ type: "add", links });
   flash(reply.ok ? "✓" : "!");
   return reply;
@@ -222,7 +232,7 @@ async function addLinks(urls, page) {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "link") {
     const url = info.mediaType ? info.srcUrl : info.linkUrl;
-    if (/^(https?|magnet):/.test(url ?? "")) addLinks([url], info.pageUrl); else flash("!");
+    if (/^(https?|magnet):/.test(url ?? "")) addLinks([url], info.pageUrl, tab?.incognito); else flash("!");
   } else if (info.menuItemId === "all") {
     chrome.tabs.create({ url: `links.html?tab=${tab.id}`, index: tab.index + 1 });
   }
@@ -239,6 +249,6 @@ chrome.runtime.onMessage.addListener((m, sender, respond) => {
   if (!sender.url?.startsWith(chrome.runtime.getURL(""))) return;
   if (m.type === "ping" || m.type === "show") { send({ type: m.type }).then(respond); return true; }
   if (m.type === "video") { addVideo(m).then(respond); return true; }
-  if (m.type === "page") { send({ type: "add", links: [{ url: m.url, kind: "video" }] }).then(respond); return true; }
-  if (m.type === "add") { addLinks(m.urls, m.page).then(respond); return true; }
+  if (m.type === "page") { cookiesFor(m.url, m.incognito).then((cookies) => send({ type: "add", links: [{ url: m.url, kind: "video", cookies }] })).then(respond); return true; }
+  if (m.type === "add") { addLinks(m.urls, m.page, sender.tab?.incognito).then(respond); return true; }
 });

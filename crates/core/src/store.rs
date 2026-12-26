@@ -1,6 +1,6 @@
 //! SQLite storage.
 use crate::speeds::Speeds;
-use crate::{Choice, Item, Kind, NewDownload, Settings, State, secret};
+use crate::{Choice, Cookie, Item, Kind, NewDownload, Settings, State, secret};
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -8,10 +8,20 @@ use wormhole_engine::Outcome;
 
 pub struct Store(Mutex<Connection>);
 
-/// Headers, wanted name, SHA-256 and mirrors.
-type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>);
+/// Headers, wanted name, SHA-256, mirrors and cookies.
+type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>, Vec<Cookie>);
 
 const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice";
+
+fn seal<T: serde::Serialize>(all: &[T]) -> Option<Vec<u8>> {
+    let plain = serde_json::to_vec(all).ok().filter(|_| !all.is_empty())?;
+    secret::protect(&plain)
+}
+
+fn unseal<T: serde::de::DeserializeOwned>(sealed: Option<Vec<u8>>) -> Vec<T> {
+    let plain = sealed.and_then(|s| secret::unprotect(&s));
+    plain.and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_default()
+}
 
 fn state_name(s: State) -> &'static str {
     match s {
@@ -90,7 +100,7 @@ impl Store {
              UPDATE downloads SET state = 'queued' WHERE state = 'running';",
         )?;
         // Added later; these fail harmlessly when the column is already there.
-        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "settings ADD COLUMN proxies BLOB"] {
+        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "downloads ADD COLUMN cookies BLOB", "settings ADD COLUMN proxies BLOB"] {
             let _ = db.execute(&format!("ALTER TABLE {add}"), []);
         }
         Ok(Self(Mutex::new(db)))
@@ -102,12 +112,10 @@ impl Store {
 
     pub fn insert(&self, n: &NewDownload, name: &str, dir: &Path, category: &str, choice: Option<&Choice>) -> Result<i64> {
         let state = state_name(if n.paused { State::Paused } else { State::Queued });
-        let headers = serde_json::to_vec(&n.headers).ok().filter(|_| !n.headers.is_empty());
-        let sealed = headers.and_then(|h| secret::protect(&h));
         let db = self.db();
         db.execute(
-            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors, kind, choice)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors, kind, choice, cookies)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 n.url,
                 name,
@@ -116,10 +124,11 @@ impl Store {
                 category,
                 n.name,
                 n.sha256,
-                sealed,
+                seal(&n.headers),
                 n.mirrors.join("\n"),
                 kind_name(n.kind.unwrap_or_default()),
-                choice.and_then(|c| serde_json::to_string(c).ok())
+                choice.and_then(|c| serde_json::to_string(c).ok()),
+                seal(&n.cookies)
             ],
         )?;
         Ok(db.last_insert_rowid())
@@ -149,13 +158,10 @@ impl Store {
     }
 
     pub fn request(&self, id: i64) -> Result<RequestParts> {
-        let q = "SELECT headers, wanted_name, sha256, mirrors FROM downloads WHERE id = ?1";
+        let q = "SELECT headers, wanted_name, sha256, mirrors, cookies FROM downloads WHERE id = ?1";
         self.db().query_row(q, [id], |r| {
-            let sealed: Option<Vec<u8>> = r.get(0)?;
-            let plain = sealed.and_then(|s| secret::unprotect(&s));
-            let headers = plain.and_then(|p| serde_json::from_slice(&p).ok()).unwrap_or_default();
             let mirrors: Option<String> = r.get(3)?;
-            Ok((headers, r.get(1)?, r.get(2)?, mirrors.unwrap_or_default().lines().map(String::from).collect()))
+            Ok((unseal(r.get(0)?), r.get(1)?, r.get(2)?, mirrors.unwrap_or_default().lines().map(String::from).collect(), unseal(r.get(4)?)))
         })
     }
 
@@ -181,7 +187,7 @@ impl Store {
     pub fn complete(&self, id: i64, name: &str, category: &str, o: &Outcome) -> Result<()> {
         // The login details are no longer needed.
         let q = "UPDATE downloads SET state = 'done', error = NULL, name = ?2, category = ?3, path = ?4,
-                 total = ?5, done = ?5, etag = ?6, finished = unixepoch(), headers = NULL WHERE id = ?1";
+                 total = ?5, done = ?5, etag = ?6, finished = unixepoch(), headers = NULL, cookies = NULL WHERE id = ?1";
         self.db().execute(q, params![id, name, category, o.path.to_string_lossy(), o.bytes as i64, o.etag])?;
         self.set_extra(id, &o.extra)
     }

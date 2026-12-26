@@ -49,7 +49,7 @@ async fn add(m: State<'_, Manager>, download: NewDownload) -> Res<i64> {
 /// Lists the qualities and subtitles of a video; nothing for other addresses.
 #[tauri::command]
 async fn video_menu(m: State<'_, Manager>, url: String, kind: Option<Kind>) -> Res<Option<VideoMenu>> {
-    m.video_menu(&url, &[], kind).await
+    m.video_menu(&url, &[], &[], kind).await
 }
 
 #[tauri::command]
@@ -163,6 +163,10 @@ fn kind(name: Option<&str>) -> Option<Kind> {
     }
 }
 
+fn cookies(all: serde_json::Value) -> Vec<wormhole_core::Cookie> {
+    serde_json::from_value(all).unwrap_or_default()
+}
+
 /// Requests from the browser extension.
 async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
     if !app.state::<BrowserSeen>().0.swap(true, Relaxed) {
@@ -185,14 +189,14 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
                 let kind = kind(l.kind.as_deref());
                 let pick = l.pick.and_then(|p| serde_json::from_value(p).ok());
                 // One bad link must not stop the rest.
-                match m.add(NewDownload { url: l.url, headers: l.headers, name: l.name, kind, pick, ..Default::default() }) {
+                match m.add(NewDownload { url: l.url, headers: l.headers, cookies: cookies(l.cookies), name: l.name, kind, pick, ..Default::default() }) {
                     Ok(id) => show_started(&app, id),
                     Err(e) => result = Err(e),
                 }
             }
             result
         }
-        Body::Options { link } => m.video_menu(&link.url, &link.headers, kind(link.kind.as_deref())).await.map(|found| {
+        Body::Options { link } => m.video_menu(&link.url, &link.headers, &cookies(link.cookies), kind(link.kind.as_deref())).await.map(|found| {
             menu = found.and_then(|f| serde_json::to_value(f).ok());
         }),
     };
