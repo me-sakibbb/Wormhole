@@ -1,5 +1,5 @@
 {
- "about": {"date": "2026-12-27", "versions": {"Wormhole": "0.1.0", "Free Download Manager": "6.37.0", "aria2": "1.37.0", "JDownloader": "2 (revision 50639)", "IDM": "6.43"}, "connections": {"Wormhole": 128, "Free Download Manager": 15, "aria2": 16, "JDownloader": 20, "IDM": 32}, "note": "null: not finished within 90 seconds"},
+ "about": {"date": "2026-12-27", "versions": {"Wormhole": "0.1.0", "Free Download Manager": "6.37.0", "aria2": "1.37.0", "JDownloader": "2 (revision 50639)", "IDM": "6.43"}, "connections": {"Wormhole": 128, "Free Download Manager": 15, "aria2": 16, "JDownloader": 20, "IDM": 32}, "note": "null: not finished within 90 seconds. The row where your own connection is the limit was measured again later that day with Wormhole 0.2.0"},
  "seconds": {
   "The site limits each connection": {
    "Wormhole": [1.932, 1.936, 1.906, 1.938, 1.941],
@@ -44,11 +44,11 @@
    "IDM": [10.727, 10.777, 10.593, 10.66, 10.832]
   },
   "Your own connection is the limit (100 Mbit/s)": {
-   "Wormhole": [8.427, 8.574, 8.443, 8.316, 8.356],
-   "Free Download Manager": [9.294, 9.242, 9.238, 9.458, 9.424],
-   "aria2": [8.149, 8.494, 8.119, 8.312, 8.327],
-   "JDownloader": [8.315, 8.346, 8.339, 8.317, 8.316],
-   "IDM": [11.99, 12.431, 12.235, null, 12.081]
+   "Wormhole": [8.072, 8.04, 8.072, 8.056, 8.071],
+   "Free Download Manager": [9.333, 9.413, 9.264, 9.126, 9.128],
+   "aria2": [8.417, 8.358, 8.12, 8.406, 8.387],
+   "JDownloader": [8.252, 8.288, 8.235, 8.256, 8.253],
+   "IDM": [12.481, 12.489, 12.198, 12.007, 12.267]
   }
  }
 }

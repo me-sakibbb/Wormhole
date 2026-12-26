@@ -105,20 +105,20 @@
 <text x="850.0" y="559.5" fill="#a3a3a3">42.0 s</text>
 <path stroke="#363636" d="M575.5 448V566"/>
 <text x="24" y="612" font-weight="600" fill="#ececec">Your own connection is the limit (100 Mbit/s)</text>
-<text x="106" y="643.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M116 632h177.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-177.9z"/>
-<text x="305.9" y="643.5" fill="#a3a3a3">8.3 s</text>
+<text x="106" y="643.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
+<path fill="#d98d6b" d="M116 632h171.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-171.0z"/>
+<text x="299.0" y="643.5" font-weight="600" fill="#ececec">8.1 s</text>
 <text x="106" y="667.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
-<path fill="#6b6b6b" d="M116 656h178.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-178.0z"/>
-<text x="306.0" y="667.5" fill="#a3a3a3">8.3 s</text>
-<text x="106" y="691.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M116 680h180.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-180.4z"/>
-<text x="308.4" y="691.5" font-weight="600" fill="#ececec">8.4 s</text>
+<path fill="#6b6b6b" d="M116 656h175.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-175.0z"/>
+<text x="303.0" y="667.5" fill="#a3a3a3">8.3 s</text>
+<text x="106" y="691.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M116 680h177.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-177.9z"/>
+<text x="305.9" y="691.5" fill="#a3a3a3">8.4 s</text>
 <text x="106" y="715.5" text-anchor="end" fill="#a3a3a3">FDM</text>
-<path fill="#6b6b6b" d="M116 704h199.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-199.3z"/>
-<text x="327.3" y="715.5" fill="#a3a3a3">9.3 s</text>
+<path fill="#6b6b6b" d="M116 704h196.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-196.9z"/>
+<text x="324.9" y="715.5" fill="#a3a3a3">9.3 s</text>
 <text x="106" y="739.5" text-anchor="end" fill="#a3a3a3">IDM</text>
 <path fill="#6b6b6b" d="M116 728h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
-<text x="390.0" y="739.5" fill="#a3a3a3">12.2 s</text>
+<text x="390.0" y="739.5" fill="#a3a3a3">12.3 s</text>
 <path stroke="#363636" d="M115.5 628V746"/>
 </svg>
