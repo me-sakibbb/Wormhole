@@ -294,7 +294,7 @@ impl Job {
             Some(t) => t.clone(),
             None => {
                 let name = self.req.name.as_deref().map_or(p.name.clone(), filename::sanitise);
-                filename::unique(&self.req.dir, &name)
+                filename::claim(&self.req.dir, &name)?
             }
         };
         self.target = Some(target.clone());
@@ -306,10 +306,10 @@ impl Job {
             && fs::metadata(&old.path).is_ok_and(|m| m.is_file() && m.len() == len)
         {
             let (from, part) = (old.path.clone(), with_suffix(&target, PART));
-            let (expected, folder, url) = (self.sha.clone(), self.req.dir.clone(), p.url.clone());
+            let (expected, url) = (self.sha.clone(), p.url.clone());
             let copy = move || -> Result<PathBuf> {
                 fs::copy(from, &part)?;
-                finish(&part, &target, &folder, len, expected, None, &url)
+                finish(&part, &target, len, expected, None, &url)
             };
             let path = tokio::task::spawn_blocking(copy).await.map_err(|e| Error::Network(e.to_string()))??;
             self.copied = true;
@@ -319,6 +319,10 @@ impl Job {
         if let (Some(len), Some(free)) = (p.len, writer::free_space(&self.req.dir)) {
             let need = len - done.total();
             if need > free {
+                if saved.is_none() {
+                    let _ = fs::remove_file(with_suffix(&target, PART));
+                    self.target = None;
+                }
                 return Err(Error::NoSpace { need, free });
             }
         }
@@ -338,8 +342,7 @@ impl Job {
             }
         };
         let (expected, digest) = (self.sha.clone(), self.digest.take());
-        let folder = self.req.dir.clone();
-        let path = tokio::task::spawn_blocking(move || finish(&part, &target, &folder, bytes, expected, digest, &url))
+        let path = tokio::task::spawn_blocking(move || finish(&part, &target, bytes, expected, digest, &url))
             .await
             .map_err(|e| Error::Network(e.to_string()))??;
         Ok((path, bytes))
@@ -562,6 +565,11 @@ impl Job {
         if resumable && result.is_err() {
             journal.done = done.to_vec();
             journal.save(target)?;
+            // The last report may be a moment old.
+            self.progress.send_modify(|p| {
+                p.done = done.total();
+                p.received = self.received;
+            });
         }
         result?;
         if o.remember_hosts
@@ -592,7 +600,6 @@ impl Job {
 fn finish(
     part: &Path,
     target: &Path,
-    dir: &Path,
     bytes: u64,
     sha256: Option<String>,
     digest: Option<String>,
@@ -614,12 +621,7 @@ fn finish(
     }
     platform::set_sparse(&f, false);
     drop(f);
-    let path = if target.exists() {
-        filename::unique(dir, &target.file_name().unwrap_or_default().to_string_lossy())
-    } else {
-        target.to_path_buf()
-    };
-    platform::rename(part, &path)?;
+    let path = filename::settle(part, target)?;
     Journal::remove(target);
     platform::mark_of_the_web(&path, url);
     Ok(path)

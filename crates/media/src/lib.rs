@@ -377,8 +377,7 @@ impl Work {
     /// Moves the finished file into place and clears up.
     fn finish(self, file: &Path, fetched: segments::Fetched, mut texts: Texts) -> Result<Outcome> {
         let ext = file.extension().unwrap_or_default().to_string_lossy();
-        let path = filename::unique(&self.job.dir, &filename::sanitise(&format!("{}.{ext}", self.name)));
-        platform::rename(file, &path)?;
+        let path = filename::place(file, &self.job.dir, &filename::sanitise(&format!("{}.{ext}", self.name)))?;
         if let Ok(url) = Url::parse(&self.job.url) {
             platform::mark_of_the_web(&path, &url);
         }
@@ -386,9 +385,10 @@ impl Work {
         let stem = path.file_stem().unwrap_or_default().to_string_lossy();
         for (language, text) in texts.good {
             // Players look for the video's name followed by the language.
-            let to = filename::unique(&self.job.dir, &format!("{stem}.{language}.srt"));
-            match fs::write(&to, text) {
-                Ok(()) => extra.push(to),
+            let written = self.folder.join("subtitles.srt");
+            let placed = fs::write(&written, text).and_then(|()| filename::place(&written, &self.job.dir, &format!("{stem}.{language}.srt")));
+            match placed {
+                Ok(to) => extra.push(to),
                 Err(_) => texts.failed.push(language),
             }
         }

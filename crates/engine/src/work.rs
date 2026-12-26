@@ -39,11 +39,14 @@ impl Work {
         let name = filename::sanitise(&name.replace(['/', '\\'], "_"));
         let mut folder = dir.join(format!("{name}.{EXT}"));
         let mut n = 1;
-        while folder.exists() {
+        // Creating it is the check, so that two downloads cannot get the same folder.
+        while let Err(e) = fs::create_dir(&folder) {
+            if e.kind() != std::io::ErrorKind::AlreadyExists {
+                return Err(e.into());
+            }
             folder = dir.join(format!("{name} ({n}).{EXT}"));
             n += 1;
         }
-        fs::create_dir(&folder)?;
         let about = About { url: url.into(), name: name.clone() };
         fs::write(folder.join("about.json"), serde_json::to_vec(&about).expect("plain data"))?;
         Ok(Self { folder, name })

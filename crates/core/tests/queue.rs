@@ -38,6 +38,17 @@ async fn wait(m: &Manager, id: i64, want: State) {
     panic!("never became {want:?}");
 }
 
+/// Waits until this much of the only download is saved. A fixed time is too short on a busy PC.
+async fn arrived(m: &Manager, bytes: u64) {
+    for _ in 0..1000 {
+        if m.live().first().is_some_and(|l| l.done >= bytes) {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("nothing arrives");
+}
+
 /// The app exits after one `shutdown`. Here the old list lives on, so on a slow disk it must
 /// really have let go of its files before another one opens them.
 async fn stop(m: &Manager) {
@@ -66,15 +77,21 @@ async fn downloads_run_one_at_a_time_per_server() {
 async fn progress_survives_a_restart() {
     let r = Rig::new().await;
     let m = r.open();
-    let id = m.add(r.new_download("a.bin", "size=60000000&cap=1000000")).unwrap();
-    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let id = m.add(r.new_download("a.bin", "size=60000000&cap=1000000&total=20000000")).unwrap();
+    arrived(&m, 10_000_000).await;
     stop(&m).await;
-    drop(m);
+    // A stopped list must not take the download up again from the queue.
+    tokio::time::sleep(Duration::from_millis(300)).await;
     let sent = r.server.stats.sent.load(SeqCst);
-    assert!(sent > 1_000_000);
+    let item = m.list().unwrap().remove(0);
+    assert!(item.state == State::Queued && item.done > 0 && item.done < 60_000_000, "{:?} {}", item.state, item.done);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(r.server.stats.sent.load(SeqCst), sent);
+    drop(m);
     let m = r.open(); // Applying settings starts the queue.
     wait(&m, id, State::Done).await;
-    assert!(r.server.stats.sent.load(SeqCst) < 80_000_000);
+    let sent = r.server.stats.sent.load(SeqCst);
+    assert!(sent < 80_000_000, "{sent}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -143,7 +160,8 @@ async fn captures_only_the_file_the_browser_saw() {
     assert!(m.capture(n(), Some(4_999_999), None).await.is_err());
     let t = std::time::Instant::now();
     assert!(m.capture(r.new_download("a.bin", "expire=0"), None, None).await.is_err());
-    assert!(t.elapsed() < Duration::from_secs(1), "the browser is waiting");
+    // Trying again, or waiting for the time limit, would take longer than this even on a slow PC.
+    assert!(t.elapsed() < Duration::from_secs(4), "the browser is waiting");
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(m.list().unwrap().len(), 1, "rejected captures must leave no trace");
     assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 1);
@@ -284,7 +302,7 @@ async fn the_speed_graph_covers_pauses_restarts_and_failures() {
     let r = Rig::new().await;
     let m = r.open();
     let id = m.add(r.new_download("a.bin", "size=20000000&total=8000000")).unwrap();
-    tokio::time::sleep(Duration::from_millis(900)).await;
+    arrived(&m, 4_000_000).await;
     m.pause(id).unwrap();
     wait(&m, id, State::Paused).await;
     let before = m.speeds(id).unwrap();

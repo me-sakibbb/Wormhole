@@ -8,6 +8,7 @@ mod store;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
 pub use speeds::SpeedGraph;
 use store::Store;
@@ -187,6 +188,8 @@ struct Inner {
     store: Store,
     settings: Mutex<Settings>,
     running: Mutex<HashMap<i64, Running>>,
+    /// Set by `shutdown`, or a download that has just stopped would start again from the queue.
+    closing: AtomicBool,
     limiter: Arc<Limiter>,
     events: broadcast::Sender<Event>,
     options: Options,
@@ -255,6 +258,7 @@ impl Manager {
             store,
             settings: Mutex::new(settings),
             running: Mutex::default(),
+            closing: AtomicBool::new(false),
             limiter,
             events: broadcast::channel(256).0,
             options,
@@ -508,13 +512,17 @@ impl Manager {
         Ok(())
     }
 
-    /// Stops everything, keeping progress for the next start.
+    /// Stops everything for good, keeping progress for the next start of the app.
     pub async fn shutdown(&self) {
-        for r in self.0.running.lock().unwrap().values_mut() {
-            if r.then == State::Running {
-                r.then = State::Queued;
+        {
+            let mut running = self.0.running.lock().unwrap();
+            self.0.closing.store(true, Relaxed);
+            for r in running.values_mut() {
+                if r.then == State::Running {
+                    r.then = State::Queued;
+                }
+                r.cancel.cancel();
             }
-            r.cancel.cancel();
         }
         for _ in 0..100 {
             if self.0.running.lock().unwrap().is_empty() {
@@ -582,7 +590,7 @@ impl Manager {
     fn start(&self, item: Item, max: usize, fail_fast: bool) -> Option<watch::Receiver<Progress>> {
         let mut running = self.0.running.lock().unwrap();
         // Read again under the lock, so two calls cannot start one item twice.
-        if running.contains_key(&item.id) || self.0.store.state(item.id) != Some(State::Queued) {
+        if self.0.closing.load(Relaxed) || running.contains_key(&item.id) || self.0.store.state(item.id) != Some(State::Queued) {
             return None;
         }
         let (tx, progress) = watch::channel(Progress::default());

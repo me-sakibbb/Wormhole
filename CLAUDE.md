@@ -38,6 +38,8 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - Cookies and login headers never go to another origin: not on redirects, and not to mirrors.
 - A new folder for a running download is stored as `move_to`; the file moves only after it is finished (`core/src/relocate.rs`). `dir` must keep naming the folder with the partial data, or resuming fails.
 - A refused connection limits its own route first, and the whole download only if no other route has room.
+- Pick final names only through `filename::claim`, `place` and `settle`. Checking for a free name and taking it in two steps once let two downloads of the same name overwrite each other. `Work::open` does the same for folders.
+- `Manager::shutdown` is final (`closing`): without it, a stopped download started again from the queue while the app was closing.
 - Some sites (freeconvert) refuse a link for good after a few requests. `hosts.rs` remembers the whole site for 30 days in `limited.json`, because each file has another server name, and such sites get one connection and no extra routes. Hosts shared by unrelated sites belong in its `SHARED` list. Video tracks are exempt.
 
 ## Media and torrents
@@ -64,6 +66,7 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - The stream tests need ffmpeg on PATH and silently pass without it.
 - `crates/testserver` misbehaves according to the query string; the options are listed at the top of its `lib.rs`.
 - Tests in `downloads.rs` that judge speed use `get_alone` or `simple_alone`, because parallel tests slow them down.
+- GitHub's test PC is slow. Wait for a state or an amount of data in tests, not for a fixed time. To imitate it: `start /affinity 3 <test.exe>`, several times.
 - Only one app can run at a time, so the browser tests fail while the user's own copy is open. A build with another identifier avoids that: `pnpm tauri build --no-bundle --config '{"identifier":"app.wormhole.test"}'` with its own `CARGO_TARGET_DIR`.
 - Set `WORMHOLE_DATA` when running the app in a test, so that it leaves the real download list alone. `WORMHOLE_PIPE` separates the pipe name.
 - Running the app registers the native messaging host under HKCU for Chrome and Edge. `capture.mjs` restores the old value; anything else that starts the app must clean up itself.

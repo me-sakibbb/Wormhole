@@ -1,6 +1,9 @@
 //! Works out a safe Windows file name for a download.
+use crate::journal::{PART, with_suffix};
 use percent_encoding::percent_decode_str;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::{fs, io};
 use url::Url;
 
 pub fn from_response(disposition: Option<&str>, url: &Url, content_type: Option<&str>) -> String {
@@ -100,15 +103,51 @@ pub fn sanitise(name: &str) -> String {
     clean
 }
 
+/// Held from choosing a free name until something exists under it. Otherwise two downloads
+/// with the same name could take it at once, and one would overwrite the other.
+static NAMES: Mutex<()> = Mutex::new(());
+
+fn names() -> MutexGuard<'static, ()> {
+    NAMES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Reserves a free name for a new download by creating its empty part file.
+pub fn claim(dir: &Path, name: &str) -> io::Result<PathBuf> {
+    let _names = names();
+    let path = unique(dir, name);
+    fs::File::create_new(with_suffix(&path, PART))?;
+    Ok(path)
+}
+
+/// Moves a finished file or folder into `dir` under a free name.
+pub fn place(from: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
+    let _names = names();
+    let path = unique(dir, name);
+    crate::platform::rename(from, &path)?;
+    Ok(path)
+}
+
+/// Gives a finished part file the name it has claimed, or another if that was taken meanwhile.
+pub fn settle(part: &Path, target: &Path) -> io::Result<PathBuf> {
+    let _names = names();
+    let path = if target.exists() {
+        unique(target.parent().unwrap_or(Path::new("")), &target.file_name().unwrap_or_default().to_string_lossy())
+    } else {
+        target.to_path_buf()
+    };
+    crate::platform::rename(part, &path)?;
+    Ok(path)
+}
+
 /// Adds " (1)", " (2)"... until neither the file nor a partial download exists.
-pub fn unique(dir: &Path, name: &str) -> PathBuf {
+fn unique(dir: &Path, name: &str) -> PathBuf {
     let (stem, ext) = match name.rfind('.') {
         Some(i) if i > 0 => name.split_at(i),
         _ => (name, ""),
     };
     let mut path = dir.join(name);
     let mut n = 1;
-    while path.exists() || crate::journal::with_suffix(&path, crate::journal::PART).exists() {
+    while path.exists() || with_suffix(&path, PART).exists() {
         path = dir.join(format!("{stem} ({n}){ext}"));
         n += 1;
     }
@@ -128,6 +167,30 @@ mod tests {
         assert_eq!(d("attachment; filename=x.txt; filename*=UTF-8''%e2%82%ac.txt"), "€.txt");
         let root = Url::parse("https://a.test/").unwrap();
         assert_eq!(from_response(None, &root, Some("application/pdf")), "download.pdf");
+    }
+
+    #[test]
+    fn simultaneous_downloads_never_share_a_name() {
+        let d = tempfile::tempdir().unwrap();
+        let (dir, start) = (d.path(), std::sync::Barrier::new(16));
+        std::thread::scope(|s| {
+            for i in 0..16 {
+                let start = &start;
+                s.spawn(move || {
+                    let work = dir.join(format!("{i}.work"));
+                    fs::write(&work, "x").unwrap();
+                    start.wait();
+                    if i % 2 == 0 {
+                        place(&work, dir, "film.mp4").unwrap();
+                    } else {
+                        let target = claim(dir, "film.mp4").unwrap();
+                        settle(&with_suffix(&target, PART), &target).unwrap();
+                        fs::remove_file(work).unwrap();
+                    }
+                });
+            }
+        });
+        assert_eq!(fs::read_dir(dir).unwrap().count(), 16);
     }
 
     #[test]

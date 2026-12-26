@@ -235,13 +235,12 @@ impl Engine {
         closed?;
 
         let from = if single { only_file(&data)? } else { data };
-        let path = filename::unique(&job.dir, &work.name);
-        let to = path.clone();
-        tokio::task::spawn_blocking(move || {
-            platform::rename(&from, &to)?;
-            mark(&to, &url);
+        let dir = job.dir.clone();
+        let path = tokio::task::spawn_blocking(move || {
+            let path = filename::place(&from, &dir, &work.name)?;
+            mark(&path, &url);
             work.remove();
-            Ok::<_, std::io::Error>(())
+            Ok::<_, std::io::Error>(path)
         })
         .await
         .map_err(library)??;
