@@ -14,9 +14,11 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 | CLI, test server and other binaries | `cargo build --release --workspace --bins` |
 | Browser tests | `node tests/browser/capture.mjs chrome\|edge target/release` |
 | Corruption stress | `cargo build --release -p wormhole-engine --example stress`, then `target/release/examples/stress.exe <seconds> direct\|cached "<query>"` |
-| Benchmarks | `python scripts/bench.py capped\|raw\|crash\|ablate\|recycle\|disk\|web` |
+| Benchmarks | `python scripts/bench.py capped\|line\|raw\|crash\|ablate\|recycle\|disk\|web` |
 
 - `scripts/compare.py` measures IDM, FDM, JDownloader and aria2 against Wormhole; `compare_chart.py docs/benchmarks.json` draws the README graph. JDownloader slows down for an address that once answered 429, so that test must come last.
+- `bench.py line` imitates a user whose own line is the limit, and shows the bytes wasted. `--old <wormhole.exe>` compares with an earlier build, here and in `capped`. In the test server, `rtt=80` adds distance and slow start.
+- Do not build while something is being timed, and build before starting the stress example: a running .exe cannot be replaced, so the old one gets tested.
 - `pnpm tauri build` does not rebuild the CLI. Build the release binaries too before benchmarking, or old code gets measured.
 - The browser tests also need the release app and host, so build the installer first.
 
@@ -34,6 +36,9 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - Once any byte of a reply is dropped, that reply cannot be used again: everything after it would land in the wrong place. Extend the piece before dropping data (`Ctx::receive`). Breaking this once corrupted files.
 - Pausing gives queued writes one second (`Writer::hurry`) and drops the rest: a slow disk once needed 21 s, and the button seemed dead. Dropped data is never marked as done. `Item::stopping` shows the click at once.
 - The journal is saved only after the data is flushed, so it never claims bytes that a crash could lose.
+- On a full line (`Sched::set_line`), every byte sent twice or dropped costs time, and idle connections cost nothing. So there is no hedging, recycling or moving then, and stealing only while the total speed sags. Each cut lowers the useful speed for a moment; without the pause after it (`last_cut`), one cut led to the next.
+- The first reply is open-ended and must be cut once. On a full line that happens early, while its connection has little data under way.
+- `lines.json` remembers the speed of the user's line, because short downloads end before the controller knows it. Sites limited to one connection must not use it: cutting costs them requests.
 - We compare ETag, Last-Modified and length on every reply ourselves, and do not send `If-Range`.
 - Mirror data needs a known SHA-256 or an equal strong ETag. The checksum is stored in the journal so that the check survives a restart.
 - Cookies and login headers never go to another origin: not on redirects, and not to mirrors.

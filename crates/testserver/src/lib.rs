@@ -10,6 +10,11 @@
 //!   redirect     302 to the real file   notag       send no ETag
 //!   data=N       contents of version N, without admitting it in the ETag
 //!   link=PORT    announce a mirror on that port in a Link header
+//!   rtt=MS       imitate distance: a new connection costs two round trips, a request one, and
+//!                replies start slowly, doubling per round trip. A cut reply still uses `total`
+//!                for what was under way.
+//! /stats returns JSON: bytes sent, connections, and seconds since the first connection and
+//! since the last data.
 //! `start_dir` serves real files instead; its query applies to every request.
 //! Paths ending in .meta4 return a Metalink file: ports=A,B  size=N  sha=HEX
 use std::collections::HashMap;
@@ -29,6 +34,8 @@ pub struct Stats {
     pub peak: AtomicUsize,
     pub refused: AtomicUsize,
     pub sent: AtomicU64,
+    /// When the first connection arrived and when data was last sent.
+    pub times: Mutex<Option<(Instant, Instant)>>,
     /// Requests per path, for `uses`.
     pub uses: Mutex<HashMap<String, u64>>,
     /// Raw request heads, for checking headers.
@@ -54,6 +61,46 @@ pub fn fill(buf: &mut [u8], offset: u64, version: u64) {
         buf[i..i + n].copy_from_slice(&word(at / 8)[skip..skip + n]);
         i += n;
         at += n as u64;
+    }
+}
+
+/// Books `n` bytes on the shared line and returns how long they have to wait. Windows wakes
+/// sleepers late, so the line may catch up a little; otherwise a lone connection would lose time.
+fn book(line: &Mutex<(Instant, f64)>, n: usize, rate: u64) -> Duration {
+    let mut t = line.lock().unwrap();
+    let now = Instant::now();
+    t.0 = t.0.max(now.checked_sub(Duration::from_millis(50)).unwrap_or(now));
+    t.0 += Duration::from_secs_f64(n as f64 / rate as f64);
+    t.0.saturating_duration_since(now)
+}
+
+/// Even a sleep of no length lasts until the next timer tick, some 15 ms on Windows.
+async fn rest(d: Duration) {
+    if !d.is_zero() {
+        tokio::time::sleep(d).await;
+    }
+}
+
+/// Slow start: how much a connection may send per round trip.
+struct Window {
+    size: usize,
+    sent: usize,
+    since: Instant,
+}
+
+impl Window {
+    /// Waits for the next round trip if this one's share is used up, and returns what is left.
+    async fn room(&mut self, rtt: Duration) -> usize {
+        if self.sent >= self.size {
+            let took = self.since.elapsed();
+            rest(rtt.saturating_sub(took)).await;
+            // A round that took much longer than the distance was held up by the line.
+            if took < rtt * 2 {
+                self.size = (self.size * 2).min(16 << 20);
+            }
+            (self.sent, self.since) = (0, Instant::now());
+        }
+        self.size - self.sent
     }
 }
 
@@ -86,6 +133,7 @@ async fn run(addr: &str, site: Option<Site>) -> std::io::Result<Server> {
         while let Ok((tcp, _)) = listener.accept().await {
             let (stats, total, site) = (shared.clone(), total.clone(), site.clone());
             let id = stats.connections.fetch_add(1, SeqCst) + 1;
+            stats.times.lock().unwrap().get_or_insert((Instant::now(), Instant::now()));
             tokio::spawn(async move {
                 let _ = serve(tcp, &stats, &total, id, site).await;
             });
@@ -103,6 +151,9 @@ async fn serve(
 ) -> std::io::Result<()> {
     tcp.set_nodelay(true)?;
     let mut inbox = Vec::new();
+    let accepted = Instant::now();
+    let mut fresh = true;
+    let mut window = Window { size: 14_600, sent: 0, since: Instant::now() };
     loop {
         let head_end = loop {
             if let Some(i) = inbox.windows(4).position(|w| w == b"\r\n\r\n") {
@@ -116,6 +167,13 @@ async fn serve(
         inbox.drain(..head_end);
         stats.heads.lock().unwrap().push(head.clone());
         let target = head.split(' ').nth(1).unwrap_or("/").to_string();
+        if target == "/stats" {
+            let (sent, n) = (stats.sent.load(SeqCst), stats.connections.load(SeqCst));
+            let (begun, last) = stats.times.lock().unwrap().map_or((0.0, 0.0), |(a, b)| (a.elapsed().as_secs_f64(), b.elapsed().as_secs_f64()));
+            let body = format!(r#"{{"sent": {sent}, "connections": {n}, "begun": {begun}, "last": {last}}}"#);
+            tcp.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n{body}", body.len()).as_bytes()).await?;
+            continue;
+        }
         let (path, query) = target.split_once('?').unwrap_or((&target, ""));
         let joined = site.as_ref().map(|s| format!("{}&{query}", s.0.1));
         let query = joined.as_deref().unwrap_or(query);
@@ -133,6 +191,14 @@ async fn serve(
         let num = |k: &str| q.get(k).and_then(|v| v.parse::<u64>().ok());
         let count = stats.requests.fetch_add(1, SeqCst) as u64 + 1;
 
+        let rtt = num("rtt").map(Duration::from_millis);
+        if let Some(rtt) = rtt {
+            if std::mem::take(&mut fresh) {
+                tokio::time::sleep((rtt * 2).saturating_sub(accepted.elapsed())).await;
+            }
+            tokio::time::sleep(rtt).await;
+            (window.sent, window.since) = (0, Instant::now());
+        }
         if let Some(ms) = num("latency") {
             tokio::time::sleep(Duration::from_millis(ms)).await;
         }
@@ -222,32 +288,38 @@ async fn serve(
             if reset.is_some_and(|r| from >= r) {
                 return Ok(());
             }
-            let n = block.min(to - from) as usize;
+            let mut n = block.min(to - from) as usize;
+            if let Some(rtt) = rtt {
+                // Small blocks, because each connection's block waits in the line's queue.
+                n = n.min(32 << 10).min(window.room(rtt).await);
+            }
             match &file {
                 Some(f) => buf[..n].copy_from_slice(&f[from as usize..][..n]),
                 None => fill(&mut buf[..n], from, version),
             }
             if let Some(rate) = num("total") {
-                let wait = {
-                    let mut t = total.lock().unwrap();
-                    let now = Instant::now();
-                    if t.0 < now {
-                        t.0 = now;
-                    }
-                    t.0 += Duration::from_secs_f64(n as f64 / rate as f64);
-                    t.0 - now
-                };
-                tokio::time::sleep(wait).await;
+                let wait = book(total, n, rate);
+                rest(wait).await;
             }
             if chunked {
                 tcp.write_all(format!("{n:x}\r\n").as_bytes()).await?;
             }
-            tcp.write_all(&buf[..n]).await?;
+            if let Err(e) = tcp.write_all(&buf[..n]).await {
+                if let (Some(_), Some(rate)) = (rtt, num("total")) {
+                    book(total, window.sent, rate);
+                    stats.sent.fetch_add(window.sent as u64, SeqCst);
+                }
+                return Err(e);
+            }
+            window.sent += n;
             if chunked {
                 tcp.write_all(b"\r\n").await?;
             }
             from += n as u64;
             stats.sent.fetch_add(n as u64, SeqCst);
+            if let Some(t) = stats.times.lock().unwrap().as_mut() {
+                t.1 = Instant::now();
+            }
             if cap != u64::MAX {
                 let due = Duration::from_secs_f64((from - first) as f64 / cap as f64);
                 tokio::time::sleep(due.saturating_sub(begun.elapsed())).await;

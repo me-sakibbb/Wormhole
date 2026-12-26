@@ -52,6 +52,7 @@ When your own internet connection is the limit, no download manager can go faste
 - Each figure is the median of 5 runs. The programs took turns, and the contents of every finished file were checked.
 - Each program was set to its own maximum of connections per file: aria2 16, FDM 15, JDownloader 20, IDM 32. Wormhole ran with its normal settings, from the command line.
 - The server ran on the same PC and imitated these limits, so that all programs met the same conditions. These are not measurements of real websites, where results vary.
+- In the last row, the test server wrongly slowed down programs while they used only one connection. IDM starts that way, so its 12.2 s is probably too high. The server has been corrected since, but the row has not been measured again.
 - IDM did not finish 2 of its 35 downloads within 90 s. We do not know why, and left them out of its medians.
 - JDownloader deliberately waits between connections once a site has refused some, which explains its time with at most 6 connections.
 

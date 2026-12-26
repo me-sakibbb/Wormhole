@@ -3,6 +3,7 @@ use crate::connection::{Body, Conn, resolve, strip_credentials};
 use crate::error::{Error, Result};
 use crate::filename;
 use crate::route::{Protocol, Route, Via};
+use crate::warm::{Ahead, Spares};
 use hyper::header::{self, HeaderMap};
 use std::net::SocketAddr;
 use std::sync::Arc;
@@ -11,6 +12,8 @@ use url::Url;
 pub struct Probe {
     pub conn: Conn,
     pub body: Body,
+    /// More connections to the same server.
+    pub spares: Spares,
     /// Headers of the reply.
     pub about: HeaderMap,
     /// After redirects.
@@ -88,7 +91,7 @@ async fn connect(url: &Url, found: Result<Vec<SocketAddr>>, proxies: &[Arc<Url>]
 
 /// Proxies are only used here if the site cannot be reached directly.
 pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64, proxies: &[Arc<Url>]) -> Result<Probe> {
-    probe_part(start, headers, offset, None, proxies, false).await
+    probe_part(start, headers, offset, None, proxies, false, None).await
 }
 
 /// Like `probe`, but the reply holds at most `most` bytes, if the server supports ranges.
@@ -100,28 +103,34 @@ pub async fn probe_part(
     most: Option<u64>,
     proxies: &[Arc<Url>],
     warm: bool,
+    ahead: Option<Ahead>,
 ) -> Result<Probe> {
     let mut url = start.clone();
     let mut headers = headers.clone();
     let mut range = Some((offset, most.map(|m| offset + m)));
-    for _ in 0..12 {
+    for hop in 0..12 {
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Error::Url(format!("unsupported address type: {}", url.scheme())));
         }
         let found = resolve(&url).await;
         let addrs = found.as_deref().unwrap_or_default().to_vec();
         let waiting = if warm { crate::warm::take(&url).await } else { None };
+        let more = |conn: &Conn| ahead.map(|a| Spares::open(&url, &conn.route, a, hop > 0)).unwrap_or_default();
         // The server may close a waiting connection just as it is used; then connect as usual.
         let early = match waiting {
-            Some(mut conn) => conn.get(&url, &headers, range).await.ok().map(|reply| (conn, reply)),
+            Some(mut conn) => {
+                let spares = more(&conn);
+                conn.get(&url, &headers, range).await.ok().map(|reply| (conn, reply, spares))
+            }
             None => None,
         };
-        let (conn, reply) = match early {
+        let (conn, reply, spares) = match early {
             Some(e) => e,
             None => {
                 let mut conn = connect(&url, found, proxies).await?;
+                let spares = more(&conn);
                 let reply = conn.get(&url, &headers, range).await?;
-                (conn, reply)
+                (conn, reply, spares)
             }
         };
         let status = reply.status.as_u16();
@@ -156,7 +165,7 @@ pub async fn probe_part(
                 let name = filename::from_response(disposition.as_deref(), &url, kind.as_deref());
                 let ranges = status == 206 && len.is_some();
                 let (body, about) = (reply.body, reply.headers);
-                return Ok(Probe { conn, body, about, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
+                return Ok(Probe { conn, body, spares, about, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
             }
             s => return Err(Error::Status(s)),
         }

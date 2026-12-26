@@ -10,6 +10,7 @@ use crate::probe::{Probe, Tag, content_range, probe, probe_part, text};
 use crate::rangeset::RangeSet;
 use crate::route::{Lease, Protocol, Route, RouteId, Routes, Via};
 use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
+use crate::warm::{Ahead, Spares};
 use crate::writer::{self, BUF, Writer};
 use crate::{Options, Request, edges, filename, hosts, mirrors, nic};
 use hyper::header::{self, HeaderMap};
@@ -221,8 +222,10 @@ impl Job {
     }
 
     async fn probe(&self, offset: u64) -> Result<Probe> {
+        let o = &self.opts;
+        let ahead = o.preconnect.then_some(Ahead { start: o.start_connections, remember: o.remember_hosts && o.adaptive });
         tokio::select! {
-            p = probe_part(&self.url, &self.headers, offset, self.first_part(), &self.opts.proxies, self.opts.warm) => p,
+            p = probe_part(&self.url, &self.headers, offset, self.first_part(), &o.proxies, o.warm, ahead) => p,
             _ = self.cancel.cancelled() => Err(Error::Cancelled),
         }
     }
@@ -355,7 +358,7 @@ impl Job {
         let host = p.url.host_str().unwrap_or_default().to_string();
         let resumable = p.ranges;
         let mime = p.mime.clone();
-        let tuning = Tuning { steal: o.steal, hedge: o.hedge, recycle: o.recycle, max_chunk: o.max_chunk };
+        let tuning = Tuning { steal: o.steal, hedge: o.hedge, recycle: o.recycle, thrifty: o.thrifty, max_chunk: o.max_chunk };
         let sched = Arc::new(Sched::new(len, done, tuning));
         let memory = o.memory.max(2 * o.max_connections * BUF);
         let part = with_suffix(target, PART);
@@ -405,6 +408,7 @@ impl Job {
             failures: AtomicUsize::new(0),
             refused: Mutex::new(None),
             cut_off: Mutex::new(None),
+            spares: Mutex::new(if resumable && !single { p.spares } else { Spares::default() }),
             no_ranges: AtomicBool::new(false),
             first_alive: AtomicBool::new(true),
         });
@@ -443,6 +447,15 @@ impl Job {
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_tick = Instant::now();
         let mut last_save = Instant::now();
+        // What earlier downloads learned about the user's line, so that short ones benefit too.
+        let line = (o.remember_hosts && o.thrifty && o.adaptive && resumable && !single && o.max_connections > 1 && first.via == Via::Direct)
+            .then(|| hosts::line_to(first.addr))
+            .flatten();
+        let mut expected = line.as_deref().and_then(hosts::recall_line);
+        // When the line was first found to be full, and the bytes received by then.
+        let mut filled: Option<(Instant, u64)> = None;
+        // Totals of the last half second, for the current speed.
+        let mut recent = std::collections::VecDeque::from([(last_tick, 0u64)]);
         let mut routes = 1;
         let mut saving: Option<tokio::task::JoinHandle<std::io::Result<()>>> = None;
         let result = loop {
@@ -492,6 +505,27 @@ impl Job {
             }
             let received = ctx.received.load(Relaxed);
             ctl.tick(now, received, reading);
+            recent.push_back((now, received));
+            while recent.len() > 2 && now - recent[1].0 >= Duration::from_millis(500) {
+                recent.pop_front();
+            }
+            let (since, before) = recent[0];
+            let rate = (received - before) as f64 / (now - since).as_secs_f64().max(0.001);
+            if expected.is_some_and(|e| rate > e * 1.15) {
+                expected = None; // The line has become faster, or it is another one.
+            }
+            match ctl.line_rate() {
+                Some(full) => {
+                    filled.get_or_insert((now, received));
+                    sched.set_line(Some(full), rate);
+                }
+                None => {
+                    filled = None;
+                    // Once reached, it stays the measure for whether the line is still full.
+                    let reached = sched.line_full() || expected.is_some_and(|e| rate > e * 0.9);
+                    sched.set_line(expected.filter(|_| reached), rate);
+                }
+            }
             ctx.target.store(ctl.target(), Relaxed);
             if resumable {
                 while ctx.live.load(Relaxed) < ctl.target() {
@@ -526,6 +560,12 @@ impl Job {
                 saving = Some(tokio::task::spawn_blocking(move || j.save(&t)));
             }
         };
+
+        if let (Some(line), Some((since, before)), 0) = (&line, filled, o.limiter.rate())
+            && since.elapsed() > Duration::from_secs(2)
+        {
+            hosts::remember_line(line, (ctx.received.load(Relaxed) - before) as f64 / since.elapsed().as_secs_f64());
+        }
 
         // Let connections hand over what they hold, then empty the write queue. A slow disk can
         // need half a minute for that, which is too long for someone who pressed Pause.
@@ -653,6 +693,8 @@ struct Ctx {
     refused: Mutex<Option<(Instant, Duration, usize, RouteId)>>,
     /// Since when the server has refused every request for this link.
     cut_off: Mutex<Option<Instant>>,
+    /// Opened during the first request.
+    spares: Mutex<Spares>,
     no_ranges: AtomicBool,
     first_alive: AtomicBool,
 }
@@ -687,8 +729,17 @@ impl Ctx {
 
     async fn open(&self, lease: &Lease) -> Option<Result<Conn>> {
         let source = self.sources.read().unwrap()[lease.route.source].clone();
+        let spare = self.spares.lock().unwrap().take(&lease.route);
+        let open = async {
+            if let Some(s) = spare
+                && let Some(conn) = s.ready().await
+            {
+                return Ok(conn);
+            }
+            Conn::open(&source.url, lease.route.clone()).await
+        };
         tokio::select! {
-            r = Conn::open(&source.url, lease.route.clone()) => Some(r),
+            r = open => Some(r),
             _ = self.stop.cancelled() => None,
         }
     }
@@ -770,7 +821,7 @@ impl Ctx {
                 // Report early, so that good routes gain connections during long pieces.
                 self.routes.sample(route, seg.speed() as f64, std::mem::take(&mut fresh));
                 measured = Instant::now();
-                move_on = !open_ended && seg.left() > 2 * seg.speed() && self.routes.leave_now(route);
+                move_on = !open_ended && seg.left() > 2 * seg.speed() && !self.sched.line_full() && self.routes.leave_now(route);
             }
             self.received.fetch_add(data.len() as u64, Relaxed);
             self.failures.store(0, Relaxed);
@@ -1005,7 +1056,10 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         }
         let Some(seg) = ctx.sched.next(speed, ctx.target.load(Relaxed)) else {
             idle = conn.map(|c| (c, lease));
-            ctx.pause(Duration::from_millis(40)).await;
+            tokio::select! {
+                _ = ctx.sched.returned.notified() => {}
+                _ = ctx.pause(Duration::from_millis(40)) => {}
+            }
             continue;
         };
         let mut c = match conn {

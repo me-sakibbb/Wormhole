@@ -229,7 +229,7 @@ mod tests {
             let dir = tempfile::TempDir::new().unwrap();
             let (path, len) = (dir.path().join("a"), 64 * BUF as u64);
             prepare(&path, Some(len)).unwrap();
-            let tuning = Tuning { steal: false, hedge: false, recycle: false, max_chunk: len };
+            let tuning = Tuning { steal: false, hedge: false, recycle: false, thrifty: false, max_chunk: len };
             let sched = Arc::new(Sched::new(len, Default::default(), tuning));
             let w = Writer::new(&path, sched.clone(), 1, len as usize, true).unwrap();
             for i in 0..64 {

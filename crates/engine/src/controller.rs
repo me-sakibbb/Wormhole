@@ -29,6 +29,8 @@ pub struct Controller {
     blocked_until: Option<Instant>,
     /// How long to wait before testing a learned limit again.
     retest: Duration,
+    /// Total speed at which more connections stopped helping.
+    line: Option<f64>,
 }
 
 impl Controller {
@@ -47,6 +49,7 @@ impl Controller {
             try_up: true,
             blocked_until: None,
             retest: Duration::from_secs(5),
+            line: None,
         }
     }
 
@@ -56,6 +59,12 @@ impl Controller {
 
     pub fn ceiling(&self) -> usize {
         self.ceiling
+    }
+
+    /// The speed of the line, once more connections have brought no gain. Unknown if the
+    /// search ended for another reason, such as a refusal.
+    pub fn line_rate(&self) -> Option<f64> {
+        self.line
     }
 
     /// The level worth remembering, given what was `known` before. Short downloads end
@@ -85,6 +94,7 @@ impl Controller {
         self.blocked_until = Some(now + wait.max(self.retest));
         self.retest = (self.retest * 2).min(Duration::from_secs(120));
         self.target = self.target.min(self.ceiling);
+        self.line = None;
         self.hold(now);
     }
 
@@ -98,6 +108,7 @@ impl Controller {
         self.blocked_until = None;
         self.previous = None;
         self.phase = Phase::Ramp;
+        self.line = None;
         self.set(now, self.target + n.min(8));
     }
 
@@ -156,6 +167,7 @@ impl Controller {
                     let next = self.target * 2;
                     self.set(now, next);
                 } else {
+                    self.line = (gain < GOOD_GAIN).then_some(rate);
                     self.try_up = false;
                     if gain < KEEP_GAIN && let Some((n, _)) = self.previous {
                         self.set(now, n);
@@ -179,6 +191,8 @@ impl Controller {
             Phase::Trial { base, base_rate } => {
                 let gain = rate / base_rate.max(1.0);
                 let keep = if self.target > base { gain > 1.05 } else { gain > 0.99 };
+                let up = self.target > base;
+                self.line = if up && keep { None } else { Some(if keep { rate } else { base_rate }) };
                 if keep {
                     // Keep going the same way soon, while conditions are changing.
                     self.try_up = self.target > base;
@@ -223,6 +237,25 @@ mod tests {
     fn stops_near_the_knee() {
         let n = simulate(8, 60, |n| (n as f64 * 1e6).min(30e6));
         assert!((26..=64).contains(&n), "settled at {n}");
+    }
+
+    #[test]
+    fn knows_a_full_line_from_other_limits() {
+        let run = |max, rate: fn(usize) -> f64| {
+            let t0 = Instant::now();
+            let (mut c, mut bytes) = (Controller::new(t0, 16, max, false), 0.0);
+            for i in 1..80 {
+                bytes += rate(c.target()) / 10.0;
+                c.tick(t0 + Duration::from_millis(100 * i), bytes as u64, c.target());
+            }
+            c.line_rate()
+        };
+        assert!(run(128, |_| 1e8).is_some_and(|r| (r / 1e8 - 1.0).abs() < 0.1));
+        assert_eq!(run(32, |n| n as f64 * 1e6), None, "our own maximum is not the line's");
+        let mut c = Controller::new(Instant::now(), 32, 128, false);
+        c.line = Some(1.0);
+        c.limit_hit(Instant::now(), 6, Duration::ZERO);
+        assert_eq!(c.line_rate(), None);
     }
 
     #[test]

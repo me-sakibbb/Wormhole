@@ -1,8 +1,8 @@
 """Compares Wormhole with other tools against the local test server.
 
-usage: bench.py capped|raw|crash|ablate|disk|web [--aria2 PATH] [--runs N]
+usage: bench.py capped|line|raw|crash|ablate|disk|web [--aria2 PATH] [--old PATH] [--runs N]
 """
-import argparse, hashlib, os, random, shutil, statistics, subprocess, sys, tempfile, threading, time
+import argparse, hashlib, json, os, random, shutil, statistics, subprocess, sys, tempfile, threading, time, urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -26,6 +26,8 @@ def tools(a):
         "wormhole": lambda u, d: [WH, "get", u, "-d", d, "-q", "--no-memory", *a.extra.split()],
         "curl": lambda u, d: ["curl.exe", "-s", "-o", f"{d}/f", u],
     }
+    if a.old:
+        t["old wormhole"] = lambda u, d: [a.old, "get", u, "-d", d, "-q", "--no-memory"]
     if a.aria2:
         t["aria2 x16"] = lambda u, d: [a.aria2, "-q", "-x16", "-s16", "-k1M", "--file-allocation=none", "-d", d, "-o", "f", u]
     return t
@@ -69,6 +71,64 @@ def capped(a):
             # One connection at a fixed rate always takes 40 s here, so curl is left out.
             t = {n: c for n, c in tools(a).items() if n != "curl"}
             alternate(t, f"{s.base}/f.bin?size={size}&{q}", size, a.runs, label)
+
+
+LINES = {
+    "100 MB, 100 Mbit/s": (100, "total=12500000"),
+    "100 MB, far away": (100, "total=12500000&rtt=80"),
+    "20 MB": (20, "total=12500000"),
+    "20 MB, far away": (20, "total=12500000&rtt=80"),
+    "1 GB, 1 Gbit/s": (1000, "total=125000000"),
+    "1 GB, 100 Mbit/s": (1000, "total=12500000"),
+}
+
+
+def line(a):
+    """The user's own connection is the limit. Shows what each program wastes of it.
+    "floor" is eight curls that discard the data: as fast as this server can be."""
+
+    def floor(url, size):
+        step = size // 8
+        ps = [subprocess.Popen(["curl.exe", "-s", "-o", "NUL", "-r", f"{i * step}-{size - 1 if i == 7 else (i + 1) * step - 1}", url]) for i in range(8)]
+        return all([p.wait() == 0 for p in ps])
+
+    def get(cmd):
+        def run(url, size):
+            d = tempfile.mkdtemp(prefix="whbench")
+            r = subprocess.run(cmd(url, d), capture_output=True)
+            run.folder = d
+            return r.returncode == 0
+
+        return run
+
+    kinds = {"floor": floor} | {n: get(c) for n, c in tools(a).items() if n != "curl"}
+    if a.ablate:
+        kinds |= {" ".join(f): get(variant(*f)) for f in ([x] for x in a.ablate)}
+    for label, (mb, q) in LINES.items():
+        if a.only not in label:
+            continue
+        size, rows = mb * 1_000_000, {n: [] for n in kinds}
+        for i in range(a.runs):
+            order = list(kinds.items())
+            for name, run in order[i % len(order):] + order[: i % len(order)]:
+                with Server() as s:
+                    t = time.perf_counter()
+                    ok = run(f"{s.base}/f.bin?size={size}&{q}", size)
+                    t, end = time.perf_counter() - t, time.perf_counter()
+                    x = json.load(urllib.request.urlopen(f"{s.base}/stats"))
+                    asked = time.perf_counter() - end
+                if name != "floor":
+                    shutil.rmtree(run.folder, ignore_errors=True)
+                if ok:
+                    rows[name].append((t, (x["sent"] - size) / 1e6, t + asked - x["begun"], x["last"] - asked, x["connections"]))
+        print(label)
+        for name, rs in rows.items():
+            if not rs:
+                print(f"  {name:16} FAILED")
+                continue
+            m = [statistics.median(c) for c in zip(*rs)]
+            print(f"  {name:16} {m[0]:7.3f} s median (min {min(r[0] for r in rs):.3f}, max {max(r[0] for r in rs):.3f}, {len(rs)}/{a.runs} ok)"
+                  f"  wasted {m[1]:5.2f} MB  before connecting {m[2]:.3f} s  after the last byte {m[3]:.3f} s  {m[4]:.0f} connections", flush=True)
 
 
 def raw(a):
@@ -183,8 +243,11 @@ def crash(a):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["capped", "raw", "crash", "ablate", "recycle", "disk", "web"])
+    ap.add_argument("mode", choices=["capped", "line", "raw", "crash", "ablate", "recycle", "disk", "web"])
     ap.add_argument("--aria2")
+    ap.add_argument("--old", help="an earlier wormhole.exe to compare with")
+    ap.add_argument("--only", default="", help="for line: cases whose name contains this")
+    ap.add_argument("--ablate", nargs="*", default=[], type=lambda f: "--" + f, help="for line: also run with these switches, without the dashes")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--url", action="append", default=[])
     ap.add_argument("--extra", default="", help="extra options for Wormhole")

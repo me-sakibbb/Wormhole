@@ -92,6 +92,10 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     no_recycle: bool,
     #[arg(long, help_heading = "Benchmarking")]
+    no_thrifty: bool,
+    #[arg(long, help_heading = "Benchmarking")]
+    no_preconnect: bool,
+    #[arg(long, help_heading = "Benchmarking")]
     no_mirrors: bool,
     /// Take torrents from peers only
     #[arg(long, help_heading = "Benchmarking")]
@@ -174,9 +178,11 @@ async fn main() {
         steal: !a.no_steal,
         hedge: !a.no_hedge,
         recycle: !a.no_recycle,
+        thrifty: !a.no_thrifty,
         max_chunk: a.max_chunk.max(1) << 20,
         bounded_start: a.bounded_start,
         warm: a.warm,
+        preconnect: !a.no_preconnect,
         writer_threads: a.writers,
         unbuffered: !a.buffered,
         remember_hosts: !a.no_memory,

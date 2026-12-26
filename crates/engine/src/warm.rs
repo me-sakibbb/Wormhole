@@ -9,6 +9,69 @@ use url::{Origin, Url};
 const KEEP: Duration = Duration::from_secs(50);
 const MOST: usize = 4;
 
+/// How many connections to open besides the first one.
+#[derive(Clone, Copy)]
+pub struct Ahead {
+    pub start: usize,
+    /// Consult what was learned about the server.
+    pub remember: bool,
+}
+
+/// Connections on their way before anyone knows whether the file needs them.
+#[derive(Default)]
+pub struct Spares {
+    route: Option<Route>,
+    opening: std::collections::VecDeque<tokio::task::JoinHandle<crate::Result<Conn>>>,
+}
+
+impl Spares {
+    /// `redirected`: this address came from a redirect, so it very likely serves the file itself.
+    pub(crate) fn open(url: &Url, route: &Route, ahead: Ahead, redirected: bool) -> Self {
+        let host = url.host_str().unwrap_or_default();
+        let known = ahead.remember.then(|| crate::hosts::recall(host)).flatten();
+        let n = if ahead.remember && crate::hosts::limits_links(host) {
+            1
+        } else if known.is_none() && !redirected {
+            // Perhaps only a redirect. A browser opens this many too.
+            ahead.start.min(6)
+        } else {
+            known.unwrap_or(ahead.start)
+        };
+        let one = |_| {
+            let (url, route) = (url.clone(), route.clone());
+            tokio::spawn(async move { Conn::open(&url, route).await })
+        };
+        Self { route: Some(route.clone()), opening: (1..n).map(one).collect() }
+    }
+
+    pub(crate) fn take(&mut self, route: &Route) -> Option<Opening> {
+        let same = self.route.as_ref() == Some(route);
+        same.then(|| self.opening.pop_front().map(Opening)).flatten()
+    }
+}
+
+impl Drop for Spares {
+    fn drop(&mut self) {
+        self.opening.iter().for_each(|h| h.abort());
+    }
+}
+
+pub(crate) struct Opening(tokio::task::JoinHandle<crate::Result<Conn>>);
+
+impl Opening {
+    /// The connection, if it opened and the server has not closed it since.
+    pub async fn ready(mut self) -> Option<Conn> {
+        let mut conn = (&mut self.0).await.ok()?.ok()?;
+        conn.reusable().await.then_some(conn)
+    }
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 struct Parked {
     origin: Origin,
     since: Instant,

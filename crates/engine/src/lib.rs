@@ -77,6 +77,8 @@ pub struct Options {
     pub steal: bool,
     pub hedge: bool,
     pub recycle: bool,
+    /// Avoid fetching anything twice while the user's own line is the limit.
+    pub thrifty: bool,
     /// Largest single range request.
     pub max_chunk: u64,
     /// Apply `max_chunk` to the very first request too, for sites that slow down large ones.
@@ -84,6 +86,8 @@ pub struct Options {
     pub bounded_start: bool,
     /// Start on a connection that `warm::warm` opened earlier, if there is one.
     pub warm: bool,
+    /// Open the other starting connections while the first request waits for its answer.
+    pub preconnect: bool,
     /// Bytes of RAM for data waiting to be written.
     pub memory: usize,
     pub writer_threads: usize,
@@ -111,9 +115,11 @@ impl Default for Options {
             steal: true,
             hedge: true,
             recycle: true,
+            thrifty: true,
             max_chunk: 256 << 20,
             bounded_start: false,
             warm: true,
+            preconnect: true,
             memory: 512 << 20,
             writer_threads: 4,
             unbuffered: true,

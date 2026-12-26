@@ -1,15 +1,24 @@
 //! Hands out pieces of the file and moves work from slow connections to free ones.
 use crate::rangeset::RangeSet;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 
 pub const MIN_CHUNK: u64 = 1 << 20;
 const ALIGN: u64 = 1 << 16;
 /// Below this a split costs more in round trips than it saves.
 const MIN_STEAL: u64 = 256 << 10;
+/// On a full line, small last pieces finish close together, so none has to be cut.
+const LAST_CHUNK: u64 = 256 << 10;
+
+/// Whether the user's own line is the limit. On a full line a byte sent twice, or sent
+/// and dropped, costs time, and idle connections cost nothing.
+const OPEN: u8 = 0;
+const FULL: u8 = 1;
+/// Full before, but the connections still busy cannot fill it; one more may help.
+const SAGGING: u8 = 2;
 
 /// A piece being downloaded by one connection.
 pub struct Seg {
@@ -25,6 +34,8 @@ pub struct Seg {
     last_move: Mutex<Instant>,
     /// Another connection is downloading the same bytes.
     twinned: AtomicBool,
+    /// The reply runs to the end of the file, so it is cut in any case and taking from it is free.
+    open_ended: bool,
 }
 
 impl Seg {
@@ -49,6 +60,7 @@ pub struct Tuning {
     pub steal: bool,
     pub hedge: bool,
     pub recycle: bool,
+    pub thrifty: bool,
     pub max_chunk: u64,
 }
 
@@ -63,6 +75,11 @@ pub struct Sched {
     len: u64,
     tuning: Tuning,
     inner: Mutex<Inner>,
+    line: AtomicU8,
+    /// When a reply was last cut on a full line.
+    last_cut: Mutex<Option<Instant>>,
+    /// Signals that work was put back.
+    pub returned: tokio::sync::Notify,
     pub finished: CancellationToken,
 }
 
@@ -78,11 +95,53 @@ impl Sched {
             len,
             tuning,
             inner: Mutex::new(Inner { pending, active: HashMap::new(), done, next_id: 0 }),
+            line: AtomicU8::new(OPEN),
+            last_cut: Mutex::default(),
+            returned: Default::default(),
             finished,
         }
     }
 
-    fn activate(inner: &mut Inner, start: u64, end: u64, twinned: bool) -> Arc<Seg> {
+    /// Reports the speed of the line, if it is known to be the limit, and the current total.
+    pub fn set_line(&self, full: Option<f64>, now: f64) {
+        // A cut wastes data, which lowers the speed for a while. Taking that for a sign that
+        // more cuts are needed would make it worse each time.
+        let settled = self.last_cut.lock().unwrap().is_none_or(|t| t.elapsed() > Duration::from_millis(800));
+        let state = match full.filter(|_| self.tuning.thrifty) {
+            None => OPEN,
+            Some(rate) if now < rate * 0.9 && settled => SAGGING,
+            Some(_) => FULL,
+        };
+        self.line.store(state, Relaxed);
+        if state != OPEN {
+            self.cut_open_ended();
+        }
+    }
+
+    /// The first reply has to be cut at some point, which wastes whatever is under way. That is
+    /// least while many connections share the line, so do it well before the end.
+    fn cut_open_ended(&self) {
+        let i = &mut *self.inner.lock().unwrap();
+        // With nothing left to hand out, `next` takes from it as needed.
+        if i.pending.is_empty() {
+            return;
+        }
+        let Some(s) = i.active.values().find(|s| s.open_ended && s.speed() > 0) else { return };
+        // Far enough ahead that the connection cannot get there meanwhile.
+        let (cut, end) = ((s.pos() + s.speed().max(MIN_CHUNK)).next_multiple_of(ALIGN), s.end());
+        if cut + MIN_CHUNK < end {
+            s.end.store(cut, Relaxed);
+            *self.last_cut.lock().unwrap() = Some(Instant::now());
+            i.pending.push((cut, end));
+            i.pending.sort_unstable_by(|a, b| b.cmp(a));
+        }
+    }
+
+    pub fn line_full(&self) -> bool {
+        self.line.load(Relaxed) != OPEN
+    }
+
+    fn activate(inner: &mut Inner, start: u64, end: u64, twinned: bool, open_ended: bool) -> Arc<Seg> {
         inner.next_id += 1;
         let now = Instant::now();
         let seg = Arc::new(Seg {
@@ -96,6 +155,7 @@ impl Sched {
             started: now,
             last_move: Mutex::new(now),
             twinned: AtomicBool::new(twinned),
+            open_ended,
         });
         inner.active.insert(seg.id, seg.clone());
         seg
@@ -110,7 +170,7 @@ impl Sched {
         if cut < e {
             i.pending.push((cut, e));
         }
-        Some(Self::activate(&mut i, s, cut, false))
+        Some(Self::activate(&mut i, s, cut, false, true))
     }
 
     /// Picks the most useful work for a free connection that runs at `speed`.
@@ -128,14 +188,23 @@ impl Sched {
             let left: u64 = e - s + i.pending.iter().map(|(a, b)| b - a).sum::<u64>();
             let share = left / (2 * target as u64).max(1);
             let chunk = if speed > 0 { (speed * 5).min(share) } else { share.min(16 << 20) };
-            let chunk = chunk.max(MIN_CHUNK).min(self.tuning.max_chunk.max(ALIGN));
+            let least = if self.line_full() {
+                LAST_CHUNK
+            } else if self.tuning.thrifty && i.active.values().all(|s| s.speed() == 0) {
+                // The start of a small file: equal parts for all who still wait for one, so that
+                // nobody has to begin by cutting another's.
+                (left / target.saturating_sub(i.active.len()).max(1) as u64).clamp(LAST_CHUNK, MIN_CHUNK)
+            } else {
+                MIN_CHUNK
+            };
+            let chunk = chunk.max(least).min(self.tuning.max_chunk.max(ALIGN));
             let mut cut = (s + chunk).next_multiple_of(ALIGN);
             if cut >= e || (e - cut < chunk / 2 && e - s <= self.tuning.max_chunk) {
                 cut = e;
             } else {
                 i.pending.push((cut, e));
             }
-            return Some(Self::activate(i, s, cut, false));
+            return Some(Self::activate(i, s, cut, false, false));
         }
 
         // Nothing unassigned: help whichever piece will finish last.
@@ -148,10 +217,15 @@ impl Sched {
             v => v.max(average / 20).max(1) as f64,
         };
         let eta = |s: &Seg| s.left() as f64 / pace(s);
+        let line = self.line.load(Relaxed);
+        let stalled = |s: &Seg| s.speed() <= average / 20 && s.started.elapsed().as_millis() >= 1500;
         let victim = i
             .active
             .values()
             .filter(|s| !s.twinned.load(Relaxed) && s.left() > 0)
+            .filter(|s| line != FULL || s.open_ended || stalled(s))
+            // Before anything is measured, there is no telling who needs help.
+            .filter(|s| !self.tuning.thrifty || !known.is_empty() || s.open_ended || stalled(s))
             .max_by(|a, b| eta(a).total_cmp(&eta(b)))?
             .clone();
         let (pos, end, left) = (victim.pos(), victim.end(), victim.left());
@@ -163,13 +237,19 @@ impl Sched {
             let keep = (left as f64 * (theirs / (theirs + mine)).clamp(0.05, 0.95)) as u64;
             let mid = (pos + keep).next_multiple_of(ALIGN);
             if mid < end {
+                if line == SAGGING {
+                    self.line.store(FULL, Relaxed);
+                    *self.last_cut.lock().unwrap() = Some(Instant::now());
+                }
                 victim.end.store(mid, Relaxed);
-                return Some(Self::activate(i, mid, end, false));
+                return Some(Self::activate(i, mid, end, false, false));
             }
         }
-        if self.tuning.hedge && time > 0.4 && victim.started.elapsed().as_millis() > 300 {
+        // A copy only helps if it arrives first; between equals it just takes speed away.
+        let worth = !self.tuning.thrifty || stalled(&victim) || (line == OPEN && mine >= 2.0 * pace(&victim));
+        if self.tuning.hedge && worth && time > 0.4 && victim.started.elapsed().as_millis() > 300 {
             victim.twinned.store(true, Relaxed);
-            return Some(Self::activate(i, pos, end, true));
+            return Some(Self::activate(i, pos, end, true, false));
         }
         None
     }
@@ -178,7 +258,7 @@ impl Sched {
     /// into the next unassigned piece without a new request.
     pub fn extend(&self, seg: &Seg, read_through: bool) -> bool {
         let mut i = self.inner.lock().unwrap();
-        if seg.twinned.load(Relaxed) {
+        if seg.twinned.load(Relaxed) || (self.line_full() && !read_through) {
             return false;
         }
         let pos = seg.pos();
@@ -200,6 +280,7 @@ impl Sched {
         if pos < end {
             i.pending.push((pos, end));
             i.pending.sort_unstable_by(|a, b| b.cmp(a));
+            self.returned.notify_one();
         } else if seg.twinned.load(Relaxed) {
             // Whoever finishes first stops the duplicate.
             for other in i.active.values() {
@@ -255,7 +336,7 @@ impl Sched {
             }
             speeds.push(new as u64);
         }
-        if !self.tuning.recycle || speeds.len() < 4 {
+        if !self.tuning.recycle || speeds.len() < 4 || self.line_full() {
             return;
         }
         speeds.sort_unstable();
@@ -276,7 +357,7 @@ mod tests {
     use super::*;
 
     fn sched(len: u64) -> Sched {
-        let t = Tuning { steal: true, hedge: true, recycle: true, max_chunk: 256 << 20 };
+        let t = Tuning { steal: true, hedge: true, recycle: true, thrifty: true, max_chunk: 256 << 20 };
         Sched::new(len, RangeSet::default(), t)
     }
 
@@ -306,6 +387,76 @@ mod tests {
         assert_eq!(slow.end(), got.start);
         assert_eq!(got.end(), 64 << 20);
         assert_eq!(slow.left(), 16 << 20);
+    }
+
+    /// A long piece with a bounded reply, and nothing left to hand out.
+    fn last_piece(speed: u64) -> (Sched, Arc<Seg>) {
+        let s = sched(16 << 20);
+        let first = s.first(1 << 20).unwrap();
+        let last = s.next(0, 1).unwrap();
+        first.advance(first.left());
+        s.release(&first);
+        last.speed.store(speed, Relaxed);
+        while s.inner.lock().unwrap().pending.pop().is_some() {}
+        (s, last)
+    }
+
+    #[test]
+    fn a_full_line_is_left_alone_until_it_sags() {
+        let (s, last) = last_piece(1 << 20);
+        let end = last.end();
+        s.set_line(Some(10e6), 9.9e6);
+        assert!(s.next(1 << 20, 2).is_none());
+        assert_eq!(last.end(), end);
+        s.set_line(Some(10e6), 5e6);
+        assert!(s.next(1 << 20, 2).is_some(), "too few connections to fill the line");
+        assert!(last.end() < end);
+        // One at a time, and the waste of that cut must not lead to the next.
+        s.set_line(Some(10e6), 5e6);
+        assert!(s.next(1 << 20, 3).is_none());
+    }
+
+    #[test]
+    fn a_stalled_connection_gets_help_even_on_a_full_line() {
+        let (s, last) = last_piece(0);
+        let end = last.end();
+        s.set_line(Some(10e6), 10e6);
+        assert!(s.next(1 << 20, 2).is_none());
+        std::thread::sleep(Duration::from_millis(1600));
+        assert_eq!(s.next(1 << 20, 2).unwrap().end(), end);
+    }
+
+    #[test]
+    fn equals_do_not_copy_each_other() {
+        let s = sched(500 << 10);
+        let a = s.first(500 << 10).unwrap();
+        a.speed.store(100_000, Relaxed);
+        std::thread::sleep(Duration::from_millis(320));
+        assert!(s.next(110_000, 2).is_none());
+        assert!(s.next(250_000, 2).is_some());
+    }
+
+    #[test]
+    fn a_full_line_ends_the_open_reply_early() {
+        let s = sched(100 << 20);
+        let first = s.first(25 << 20).unwrap();
+        first.advance(5 << 20);
+        first.speed.store(1 << 20, Relaxed);
+        s.set_line(Some(10e6), 10e6);
+        assert_eq!(first.end(), 6 << 20);
+        first.advance(first.left());
+        assert!(!s.extend(&first, false), "it would grow into one long piece again");
+        s.release(&first);
+        assert_eq!(s.next(0, 16).unwrap().start, 6 << 20);
+    }
+
+    #[test]
+    fn a_small_file_is_shared_out_equally() {
+        let s = sched(20 << 20);
+        let _first = s.first(5 << 20).unwrap();
+        let parts: Vec<u64> = (0..31).map(|_| s.next(0, 32).unwrap().left()).collect();
+        assert_eq!(parts.iter().sum::<u64>(), 15 << 20);
+        assert!(parts.iter().max().unwrap() < &(2 * parts.iter().min().unwrap()), "{parts:?}");
     }
 
     #[test]

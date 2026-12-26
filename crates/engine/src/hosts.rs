@@ -1,6 +1,7 @@
 //! Remembers how many connections worked best for each server, and which sites refuse a
 //! link after a few requests.
 use std::collections::BTreeMap;
+use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -46,6 +47,35 @@ pub fn remember(host: &str, connections: usize) {
     let mut all: BTreeMap<String, usize> = read("servers.json");
     if all.insert(host.into(), connections) != Some(connections) {
         write("servers.json", &all);
+    }
+}
+
+/// Identifies the user's own line on the way to a server. Servers at home are apart, because
+/// the internet connection does not limit them.
+pub fn line_to(addr: SocketAddr) -> Option<String> {
+    let place = if crate::edges::is_public(addr.ip()) { String::new() } else { format!(" to {}", addr.ip()) };
+    Some(match crate::nic::local_ip(addr)? {
+        IpAddr::V4(a) => format!("{a}{place}"),
+        // The second half changes daily for privacy.
+        IpAddr::V6(a) => format!("{:x?}{place}", &a.segments()[..4]),
+    })
+}
+
+/// The speed of this line in bytes per second, and when it was measured.
+type Lines = BTreeMap<String, (u64, u64)>;
+
+pub fn recall_line(line: &str) -> Option<f64> {
+    let _guard = LOCK.lock().unwrap();
+    read::<Lines>("lines.json").get(line).map(|l| l.0 as f64)
+}
+
+/// A slow server can look like a slow line, so the best figure of a day counts.
+pub fn remember_line(line: &str, rate: f64) {
+    let _guard = LOCK.lock().unwrap();
+    let mut all: Lines = read("lines.json");
+    if all.get(line).is_none_or(|&(best, at)| rate > best as f64 || now().saturating_sub(at) > 86400) {
+        all.insert(line.into(), (rate as u64, now()));
+        write("lines.json", &all);
     }
 }
 

@@ -205,6 +205,24 @@ async fn a_full_line_keeps_connections_low() {
     assert!(o.elapsed < Duration::from_millis(9500), "{:?}", o.elapsed);
     // 32 is normal. One noisy reading may double it once more, but never to the maximum.
     assert!(o.peak_connections <= 64, "{}", o.peak_connections);
+    // Whatever is sent twice or thrown away costs time here. Usually it is below 0.5%.
+    let wasted = s.stats.sent.load(SeqCst) - 160_000_000;
+    assert!(wasted < 3_200_000, "{wasted}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn connections_open_during_the_first_request() {
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    let _others_welcome = QUIET.read().await;
+    let download = run(request(&s, &format!("size={}&latency=1500", 20 * MB), &d), options());
+    let early = async {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        (s.stats.connections.load(SeqCst), s.stats.requests.load(SeqCst))
+    };
+    let (o, (connections, requests)) = tokio::join!(download, early);
+    check(&o.unwrap(), 20 * MB, 0);
+    // Like a browser, because the address might only be a redirect. Nothing is asked of them yet.
+    assert_eq!((connections, requests), (6, 1));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -382,7 +400,7 @@ async fn a_connection_opened_early_is_used() {
         let url = url::Url::parse(&r.url).unwrap();
         wormhole_engine::warm::warm(&url).await;
         wormhole_engine::warm::warm(&url).await; // Does not open a second one.
-        let o = get(r, Options { warm, ..options() }).await.unwrap();
+        let o = get(r, Options { warm, preconnect: false, ..options() }).await.unwrap();
         check(&o, 1000, 0);
         assert_eq!(s.stats.connections.load(SeqCst), if warm { 1 } else { 2 });
     }
