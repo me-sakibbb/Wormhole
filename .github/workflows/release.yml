@@ -36,7 +36,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $setup = Get-Item target/release/bundle/nsis/*-setup.exe
+          # The download button in the README needs a name that stays the same.
+          Copy-Item target/release/bundle/nsis/*-setup.exe Wormhole-setup.exe
+          $setup = Get-Item Wormhole-setup.exe
           $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
           "$hash  $($setup.Name)" | ForEach-Object { "$_`n" } | Set-Content SHA256SUMS.txt -NoNewline
           $notes = @"

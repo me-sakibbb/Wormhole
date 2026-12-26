@@ -1,8 +1,18 @@
-<img src="docs/logo.svg" width="96" alt="">
+<div align="center">
+
+<img src="docs/logo.svg" width="112" alt="">
 
 # Wormhole
 
-A fast, free and open-source download manager for Windows. It opens many connections per file and tunes itself while it runs.
+A fast, free and open-source download manager for Windows.<br>It opens many connections per file and tunes itself while it runs.
+
+<a href="https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe"><img src="docs/download.svg" width="340" alt="Download for Windows"></a>
+
+Windows 10 or 11, 64-bit · 8 MB · no administrator rights needed
+
+[See all releases](https://github.com/me-sakibbb/Wormhole/releases)
+
+</div>
 
 ![The download list, with the speed, file map and servers of one download beside it](docs/screenshot.png)
 
@@ -12,9 +22,26 @@ A fast, free and open-source download manager for Windows. It opens many connect
 - Shows the speed over the whole download, and which part of the file is arriving
 - No adverts, no account, no tracking
 
+## Benchmarks
+Time to download the same 100 MB file, shorter is better:
+
+| The server | Wormhole | aria2 | Wormhole needs |
+|---|---|---|---|
+| Limits each connection to 2.5 MB/s | **1.95 s** | 2.76 s | 29% less time |
+| Same, with 100 ms delay | **2.26 s** | 3.02 s | 25% less time |
+| Same, and connections keep breaking | **1.96 s** | 2.80 s | 30% less time |
+| Same, and 1 in 5 connections is very slow | **3.29 s** | 4.37 s | 25% less time |
+| Same, and allows only 6 connections | 7.21 s | 7.37 s | about the same |
+
+A single connection, as browsers normally use, would need 40 s on such a server.
+
+Measured on 26 December 2026 with Wormhole 0.1.0 and aria2 1.37.0 at its maximum of 16 connections per server. Each figure is the median of 5 runs, with the two programs taking turns. The server ran on the same PC (Ryzen 7 7730U, Windows 11) and imitated these limits, so that both met identical conditions. On the internet, your own connection and the site often set the limit, and then the difference between download managers is small.
+
+To repeat it, [build Wormhole](CONTRIBUTING.md) and run `python scripts/bench.py capped --aria2 path/to/aria2c.exe`.
+
 ## Install
-1. Download the installer from the [latest release](https://github.com/me-sakibbb/Wormhole/releases/latest) and run it. It needs 64-bit Windows 10 or 11, but no administrator rights.
-2. The installer is not signed, so Windows may show "Windows protected your PC". Choose "More info", then "Run anyway". Each release lists the SHA-256 of its installer, so that you can check your copy.
+1. [Download the installer](https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe) and run it.
+2. The installer is not signed, so Windows may show "Windows protected your PC". Choose "More info", then "Run anyway". Each [release](https://github.com/me-sakibbb/Wormhole/releases) lists the SHA-256 of its installer, so that you can check your copy.
 3. In Wormhole, open Settings, then "Browser", and follow the steps to connect Chrome or Edge.
 
 To update, quit Wormhole from its icon beside the clock and run the new installer. Then press the reload button of the extension on the browser's extensions page.

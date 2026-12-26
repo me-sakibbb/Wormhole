@@ -55,6 +55,7 @@ def report(rows, size):
 
 
 def capped(a):
+    """One tool at a time, in turns, so that they do not slow each other down."""
     size = 100_000_000
     scenarios = {
         "cap 2.5 MB/s each": "cap=2500000",
@@ -63,20 +64,11 @@ def capped(a):
         "cap + 1 in 5 very slow": "cap=2500000&slow=5",
         "limit of 6 connections": "cap=2500000&maxconn=6",
     }
-    rows, jobs = [], []
-
-    def job(name, cmd, label, q, runs):
-        with Server() as s:
-            rows.append((name, label, [once(cmd, f"{s.base}/f.bin?size={size}&{q}", size) for _ in range(runs)]))
-
-    for label, q in scenarios.items():
-        for name, cmd in tools(a).items():
-            if name == "curl" and label != "cap 2.5 MB/s each":
-                continue  # One connection at a fixed rate: one scenario says it all.
-            jobs.append(threading.Thread(target=job, args=(name, cmd, label, q, 1 if name == "curl" else a.runs)))
-    [j.start() for j in jobs]
-    [j.join() for j in jobs]
-    report(rows, size)
+    with Server() as s:
+        for label, q in scenarios.items():
+            # One connection at a fixed rate always takes 40 s here, so curl is left out.
+            t = {n: c for n, c in tools(a).items() if n != "curl"}
+            alternate(t, f"{s.base}/f.bin?size={size}&{q}", size, a.runs, label)
 
 
 def raw(a):
