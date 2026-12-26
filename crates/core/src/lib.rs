@@ -2,12 +2,14 @@
 pub mod diagnose;
 mod relocate;
 mod secret;
+mod speeds;
 mod store;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+pub use speeds::SpeedGraph;
 use store::Store;
 use tokio::sync::{broadcast, watch};
 use tokio_util::sync::CancellationToken;
@@ -541,6 +543,11 @@ impl Manager {
         live.collect()
     }
 
+    /// The speed over the whole download so far, saved whenever it stops.
+    pub fn speeds(&self, id: i64) -> Option<SpeedGraph> {
+        self.0.store.speeds(id)?.graph()
+    }
+
     fn set_state(&self, id: i64, s: State, error: Option<&str>) {
         if let Err(e) = self.0.store.set_state(id, s, error) {
             eprintln!("could not save state: {e}");
@@ -667,24 +674,32 @@ impl Manager {
             ..self.0.options.clone()
         };
         let (url, dir) = (item.url.clone(), item.dir.clone());
-        let result = if item.kind == Kind::Torrent {
-            let torrent = info_hash(&url).and_then(|h| std::fs::read(self.0.torrents.join(h)).ok());
-            let job = wormhole_torrent::Job { url, torrent, headers, dir, name, web_seeds: true };
-            let engine = self.0.torrent_engine.get_or_try_init(wormhole_torrent::Engine::start);
-            match engine.await {
-                Ok(e) => e.download(job, opts, cancel, tx).await,
-                Err(e) => Err(e),
-            }
-        } else if item.kind == Kind::File {
-            let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: None };
-            download(req, opts, cancel, tx).await
-        } else {
-            let job = wormhole_media::Job { url, headers, dir, name, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
-            match item.kind {
-                Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
-                _ => wormhole_media::stream(job, opts, cancel, tx).await,
+        let mut recorder = speeds::Recorder::new(self.0.store.speeds(item.id).unwrap_or_default(), tx.subscribe());
+        let work = async {
+            if item.kind == Kind::Torrent {
+                let torrent = info_hash(&url).and_then(|h| std::fs::read(self.0.torrents.join(h)).ok());
+                let job = wormhole_torrent::Job { url, torrent, headers, dir, name, web_seeds: true };
+                let engine = self.0.torrent_engine.get_or_try_init(wormhole_torrent::Engine::start);
+                match engine.await {
+                    Ok(e) => e.download(job, opts, cancel, tx).await,
+                    Err(e) => Err(e),
+                }
+            } else if item.kind == Kind::File {
+                let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: None };
+                download(req, opts, cancel, tx).await
+            } else {
+                let job = wormhole_media::Job { url, headers, dir, name, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
+                match item.kind {
+                    Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
+                    _ => wormhole_media::stream(job, opts, cancel, tx).await,
+                }
             }
         };
+        let result = tokio::select! { r = work => r, _ = recorder.follow() => unreachable!() };
+        let speeds = recorder.finish(result.as_ref().ok().map(|o| o.received));
+        if let Err(e) = self.0.store.set_speeds(item.id, &speeds) {
+            eprintln!("could not save the speed graph: {e}");
+        }
 
         let last = {
             let running = self.0.running.lock().unwrap();

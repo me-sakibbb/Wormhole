@@ -1,16 +1,28 @@
+<img src="docs/logo.svg" width="96" alt="">
+
 # Wormhole
 
-A download manager for Windows that opens many connections per file and tunes itself while it runs.
+A fast, free and open-source download manager for Windows. It opens many connections per file and tunes itself while it runs.
+
+![The download list, with the speed, file map and servers of one download beside it](docs/screenshot.png)
+
+- Downloads files, videos from web pages, HLS and DASH streams, and torrents
+- Takes over downloads from Chrome and Edge
+- Resumes after a pause, a lost connection or a crash
+- Shows the speed over the whole download, and which part of the file is arriving
+- No adverts, no account, no tracking
 
 ## Install
-1. Run `target/release/bundle/nsis/Wormhole_0.1.0_x64-setup.exe`. It is unsigned, so SmartScreen will ask for confirmation.
-2. In Wormhole, open Settings, then "Connect Chrome or Edge", and follow the steps there.
+1. Download the installer from the [latest release](https://github.com/me-sakibbb/Wormhole/releases/latest) and run it. It needs 64-bit Windows 10 or 11, but no administrator rights.
+2. The installer is not signed, so Windows may show "Windows protected your PC". Choose "More info", then "Run anyway". Each release lists the SHA-256 of its installer, so that you can check your copy.
+3. In Wormhole, open Settings, then "Browser", and follow the steps to connect Chrome or Edge.
 
-Hold Alt while clicking a link to leave that download to the browser.
+To update, quit Wormhole from its icon beside the clock and run the new installer. Then press the reload button of the extension on the browser's extensions page.
 
-When the browser hands over a download, the Wormhole window opens with it selected.
+## Browser downloads
+When the browser hands over a download, the Wormhole window opens with it selected. Hold Alt while clicking a link to leave that download to the browser.
 
-Videos show a "Download video" button while they start and while the pointer moves over them. It can be turned off in the extension's popup, for all sites or for one. After updating Wormhole, press the reload button of the extension on the browser's extensions page.
+Videos show a "Download video" button while they start and while the pointer moves over them. It can be turned off in the extension's popup, for all sites or for one.
 
 ## Videos and torrents
 | Type | How to start it | Notes |
@@ -29,6 +41,9 @@ Subtitles are saved as `.srt` files next to the video, and move with it. The lan
 ## Changing the folder
 Right-click a download, then choose "Change folder". It carries on undisturbed, and the file moves when it is complete. Finished files move at once.
 
+## Speed graph
+Click a download to see its speed. While it runs, the graph shows the last minute; afterwards it shows the whole download without pauses. Downloads made before this was added have no graph.
+
 ## Extra routes
 Wormhole can fetch one file over several routes at once and gives most of the work to the fastest.
 
@@ -43,12 +58,15 @@ Wormhole can fetch one file over several routes at once and gives most of the wo
 
 "Network check" looks for Windows settings that limit speed. It changes nothing without a click and administrator approval.
 
-## Build
-Needs Rust, the Microsoft C++ Build Tools, Node and pnpm.
+## Limits
+- Some sites allow only a few requests per link. The first download from such a site can fail; Wormhole then remembers the site and uses one connection there. Get a new link and try again.
+- Copy protection (DRM) is not removed, and checks against bots are not circumvented.
+- Only download what you are allowed to. Some sites forbid it in their terms.
 
-    cd app && pnpm install && pnpm tauri build
+## Contributing
+Bug reports, ideas and code are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test Wormhole. Please report security problems [privately](SECURITY.md).
 
-## Layout
+### Layout
 | Folder | Purpose |
 |---|---|
 | `crates/engine` | HTTP engine: connection tuning, scheduling, disk writes, resume |
@@ -61,8 +79,12 @@ Needs Rust, the Microsoft C++ Build Tools, Node and pnpm.
 | `app` | Desktop app (Tauri and React) |
 | `extension` | Chrome and Edge extension |
 
-## Test
+### Tests and benchmarks
     cargo test --workspace
     node tests/browser/capture.mjs chrome <folder with wormhole-app.exe and wormhole-host.exe>
-    target/release/wormhole networks
     python scripts/bench.py capped|raw|ablate|recycle|disk|crash [--aria2 path/to/aria2c.exe]
+
+## License
+Copyright © 2026 Sakib UL Hasan. Wormhole is free software under the [GNU General Public License, version 3](LICENSE). You may use, share and change it, also commercially, as long as you pass on the source code under the same license and keep the author credit described in [NOTICE](NOTICE). There is no warranty.
+
+The libraries it uses are listed in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

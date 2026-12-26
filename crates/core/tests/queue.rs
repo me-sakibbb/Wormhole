@@ -278,3 +278,33 @@ async fn subtitles_are_remembered_and_stay_with_their_video() {
     assert!(m.settings().subtitles.is_empty());
     assert_eq!(std::fs::read_dir(rig.files.path()).unwrap().count(), 3);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_speed_graph_covers_pauses_restarts_and_failures() {
+    let r = Rig::new().await;
+    let m = r.open();
+    let id = m.add(r.new_download("a.bin", "size=20000000&total=8000000")).unwrap();
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    m.pause(id).unwrap();
+    wait(&m, id, State::Paused).await;
+    let before = m.speeds(id).unwrap();
+    assert!(before.average > 0 && before.speeds.iter().any(|s| *s > 0));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    stop(&m).await;
+    drop(m);
+
+    let m = r.open();
+    assert_eq!(m.speeds(id).unwrap(), before);
+    m.resume(id).unwrap();
+    wait(&m, id, State::Done).await;
+    let after = m.speeds(id).unwrap();
+    assert!(after.seconds > before.seconds && after.speeds.len() > before.speeds.len());
+    // Everything received is in the graph, and a little may have been received twice.
+    let bytes = after.average as f64 * after.seconds;
+    assert!((19e6..26e6).contains(&bytes), "{bytes}");
+
+    let empty = wormhole_testserver::start_dir("127.0.0.1:0", TempDir::new().unwrap().path(), "").await.unwrap();
+    let id = m.add(NewDownload { url: format!("http://{}/gone.bin", empty.addr), ..Default::default() }).unwrap();
+    wait(&m, id, State::Failed).await;
+    assert_eq!(m.speeds(id), None);
+}

@@ -1,4 +1,5 @@
 //! SQLite storage.
+use crate::speeds::Speeds;
 use crate::{Choice, Item, Kind, NewDownload, Settings, State, secret};
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::{Path, PathBuf};
@@ -89,7 +90,7 @@ impl Store {
              UPDATE downloads SET state = 'queued' WHERE state = 'running';",
         )?;
         // Added later; these fail harmlessly when the column is already there.
-        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "settings ADD COLUMN proxies BLOB"] {
+        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "settings ADD COLUMN proxies BLOB"] {
             let _ = db.execute(&format!("ALTER TABLE {add}"), []);
         }
         Ok(Self(Mutex::new(db)))
@@ -195,6 +196,17 @@ impl Store {
     pub fn set_extra(&self, id: i64, files: &[PathBuf]) -> Result<()> {
         let json = serde_json::to_string(files).ok().filter(|_| !files.is_empty());
         self.db().execute("UPDATE downloads SET extra = ?2 WHERE id = ?1", params![id, json]).map(drop)
+    }
+
+    pub fn speeds(&self, id: i64) -> Option<Speeds> {
+        let q = "SELECT speeds FROM downloads WHERE id = ?1";
+        let json: Option<String> = self.db().query_row(q, [id], |r| r.get(0)).ok()?;
+        serde_json::from_str(&json?).ok()
+    }
+
+    pub fn set_speeds(&self, id: i64, speeds: &Speeds) -> Result<()> {
+        let json = serde_json::to_string(speeds).ok();
+        self.db().execute("UPDATE downloads SET speeds = ?2 WHERE id = ?1", params![id, json]).map(drop)
     }
 
     pub fn set_move(&self, id: i64, dir: &Path) -> Result<()> {

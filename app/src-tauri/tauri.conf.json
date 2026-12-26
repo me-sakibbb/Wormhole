@@ -16,8 +16,13 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "publisher": "Sakib UL Hasan",
+    "copyright": "Copyright (C) 2026 Sakib UL Hasan",
+    "homepage": "https://github.com/me-sakibbb/Wormhole",
+    "license": "GPL-3.0-only",
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
-    "resources": { "../../target/release/wormhole-host.exe": "wormhole-host.exe", "../../extension": "extension" },
+    "resources": { "../../target/release/wormhole-host.exe": "wormhole-host.exe", "../../extension": "extension",
+      "../../LICENSE": "licenses/LICENSE.txt", "../../NOTICE": "licenses/NOTICE.txt", "../../THIRD-PARTY-LICENSES.txt": "licenses/THIRD-PARTY-LICENSES.txt" },
     "windows": { "nsis": { "installMode": "currentUser" } }
   }
 }

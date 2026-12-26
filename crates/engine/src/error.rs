@@ -10,6 +10,8 @@ pub enum Error {
     Network(String),
     #[error("server answered HTTP {0}")]
     Status(u16),
+    #[error("This site allows only a few requests per link, and this link is used up. Get a new link and try again; Wormhole will use one connection for this site from now on.")]
+    LinkUsedUp,
     #[error("too many redirects")]
     Redirects,
     #[error("server sent an invalid reply: {0}")]

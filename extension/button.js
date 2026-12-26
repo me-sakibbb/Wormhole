@@ -63,18 +63,18 @@
 
   const STYLE = `
     * { box-sizing: border-box; }
-    .box { color-scheme: light dark; width: max-content; max-width: 320px; font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: light-dark(#1a1a1c, #f2f2f3);
-      background: light-dark(#fff, #262629); border: 1px solid light-dark(#c6c6cc, #4a4a50); border-radius: 8px; box-shadow: 0 2px 10px rgb(0 0 0 / .3); overflow: hidden; }
+    .box { color-scheme: light dark; width: max-content; max-width: 320px; font: 13px/1.4 "Segoe UI Variable Text", "Segoe UI", sans-serif; color: light-dark(#161616, #f5f5f5);
+      background: light-dark(#fff, #222222); border: 1px solid light-dark(#c6c6c6, #4a4a4a); border-radius: 8px; box-shadow: 0 2px 10px rgb(0 0 0 / .3); overflow: hidden; }
     .row { display: flex; }
     button { font: inherit; color: inherit; background: none; border: 0; margin: 0; min-height: 32px; padding: 5px 12px; text-align: left; cursor: pointer; }
     button:hover { background: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .08)); }
-    button:focus-visible { outline: 2px solid light-dark(#0b766c, #3ccbb8); outline-offset: -2px; }
+    button:focus-visible { outline: 2px solid light-dark(#96522f, #d98d6b); outline-offset: -2px; }
     .main { flex: 1; display: flex; align-items: center; gap: 8px; font-weight: 600; }
     .main:disabled { cursor: default; background: none; }
-    svg { flex: none; width: 16px; height: 16px; fill: none; stroke: light-dark(#0b766c, #3ccbb8); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-    .small { width: 32px; padding: 0; text-align: center; border-left: 1px solid light-dark(#e1e1e5, #333337); }
+    svg { flex: none; width: 16px; height: 16px; fill: none; stroke: light-dark(#96522f, #d98d6b); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .small { width: 32px; padding: 0; text-align: center; border-left: 1px solid light-dark(#dfdfdf, #323232); }
     .small svg { width: 10px; height: 10px; stroke: currentColor; vertical-align: middle; }
-    .menu { max-height: min(340px, 60vh); overflow-y: auto; border-top: 1px solid light-dark(#e1e1e5, #333337); }
+    .menu { max-height: min(340px, 60vh); overflow-y: auto; border-top: 1px solid light-dark(#dfdfdf, #323232); }
     .menu:empty { display: none; }
     .menu button { display: block; width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     form { margin: 0; width: 280px; padding: 10px 12px 12px; display: grid; gap: 10px; }
@@ -83,9 +83,9 @@
     .list { max-height: 116px; overflow-y: auto; }
     label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
     label:hover { background: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .08)); }
-    label small { margin-left: auto; font-size: 12px; color: light-dark(#5f5f66, #a3a3ab); }
-    input { margin: 0; flex: none; accent-color: light-dark(#0b766c, #3ccbb8); }
-    .menu .start { position: sticky; bottom: 0; text-align: center; font-weight: 600; border-radius: 6px; background: light-dark(#0b766c, #3ccbb8); color: light-dark(#fff, #06211d); }`;
+    label small { margin-left: auto; font-size: 12px; color: light-dark(#5e5e5e, #a3a3a3); }
+    input { margin: 0; flex: none; accent-color: light-dark(#96522f, #d98d6b); }
+    .menu .start { position: sticky; bottom: 0; text-align: center; font-weight: 600; border-radius: 6px; background: light-dark(#96522f, #d98d6b); color: light-dark(#fff, #1c0b05); }`;
 
   function make(tag, className, ...children) {
     const e = Object.assign(document.createElement(tag), { className });

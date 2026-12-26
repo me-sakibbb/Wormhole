@@ -30,6 +30,9 @@ const TICK: Duration = Duration::from_millis(100);
 /// Extra routes are not worth looking for below this size.
 const DISCOVER_FROM: u64 = 8 << 20;
 const SAVE_EVERY: Duration = Duration::from_secs(3);
+/// A link refused for good within this time has run out of requests. Later on, it has
+/// more likely expired, and fewer connections would not help.
+const USED_UP_WITHIN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
@@ -108,6 +111,8 @@ struct Job {
     trust_mirrors: bool,
     used_mirrors: bool,
     routes: Vec<RouteUse>,
+    /// The server that stopped answering this link after several requests.
+    used_up: Option<String>,
 }
 
 /// Downloads a file. Cancelling keeps the partial file, so calling again resumes it.
@@ -135,6 +140,7 @@ pub async fn download(
         trust_mirrors: true,
         used_mirrors: false,
         routes: vec![],
+        used_up: None,
         req,
         opts,
         url,
@@ -179,7 +185,7 @@ pub async fn download(
                 // Real progress earns a fresh set of retries.
                 failures = if job.received > before + BUF as u64 { 1 } else { failures + 1 };
                 if !e.is_transient() || failures > 5 || (job.opts.fail_fast && job.received == 0) {
-                    return Err(e);
+                    return Err(job.explain(e));
                 }
                 tokio::select! {
                     _ = tokio::time::sleep(Duration::from_millis(250 << failures)) => {}
@@ -191,6 +197,25 @@ pub async fn download(
 }
 
 impl Job {
+    /// Whether to look out for sites that limit the requests per link. Video tracks are
+    /// left out: their links expire, and are replaced without the user.
+    fn heeds_limits(&self) -> bool {
+        self.opts.remember_hosts && self.req.key.is_none()
+    }
+
+    /// Turns the final refusal of a used-up link into advice, and remembers the site.
+    fn explain(&self, e: Error) -> Error {
+        if !self.heeds_limits() || !matches!(e, Error::Status(403 | 410)) {
+            return e;
+        }
+        if let Some(host) = &self.used_up {
+            hosts::remember_limit(host);
+        } else if !self.url.host_str().is_some_and(hosts::limits_links) {
+            return e;
+        }
+        Error::LinkUsedUp
+    }
+
     fn first_part(&self) -> Option<u64> {
         self.opts.bounded_start.then_some(self.opts.max_chunk)
     }
@@ -336,9 +361,11 @@ impl Job {
         let known = o.remember_hosts.then(|| hosts::recall(&host)).flatten();
         let start = if o.adaptive { known.unwrap_or(o.start_connections) } else { o.start_connections };
         let mut ctl = Controller::new(Instant::now(), start, o.max_connections, !o.adaptive);
-        if !resumable {
+        let single = self.heeds_limits() && hosts::limits_links(&host);
+        if !resumable || single {
             ctl.force_single();
         }
+        self.used_up = None;
 
         let mut journal = Journal {
             version: 1,
@@ -374,12 +401,16 @@ impl Job {
             received: AtomicU64::new(0),
             failures: AtomicUsize::new(0),
             refused: Mutex::new(None),
+            cut_off: Mutex::new(None),
             no_ranges: AtomicBool::new(false),
             first_alive: AtomicBool::new(true),
         });
 
         let mut workers = JoinSet::new();
-        if resumable && len >= DISCOVER_FROM {
+        let began = Instant::now();
+        if single {
+            // Trying other routes would use up requests too.
+        } else if resumable && len >= DISCOVER_FROM {
             let plan = Discover {
                 addrs: p.addrs,
                 url: p.url,
@@ -516,6 +547,10 @@ impl Job {
         if self.used_mirrors {
             self.sha = ctx.sha.lock().unwrap().clone();
         }
+        let cut_off = ctx.cut_off.lock().unwrap().is_some_and(|t| t - began < USED_UP_WITHIN);
+        if cut_off && self.peak > 1 && matches!(result, Err(Error::Status(403 | 410))) {
+            self.used_up = Some(host.clone());
+        }
         let ctx = Arc::into_inner(ctx).expect("all workers have stopped");
         let closed = tokio::task::spawn_blocking(move || ctx.writer.close()).await;
         let result = result.and(closed.unwrap_or(Ok(())));
@@ -532,6 +567,7 @@ impl Job {
         if o.remember_hosts
             && o.adaptive
             && resumable
+            && !single
             && let Some(n) = ctl.best(known)
         {
             hosts::remember(&host, n);
@@ -613,6 +649,8 @@ struct Ctx {
     /// When the server first refused an extra connection, how long it asked us to
     /// wait, the most connections seen working since, and the route.
     refused: Mutex<Option<(Instant, Duration, usize, RouteId)>>,
+    /// Since when the server has refused every request for this link.
+    cut_off: Mutex<Option<Instant>>,
     no_ranges: AtomicBool,
     first_alive: AtomicBool,
 }
@@ -679,6 +717,9 @@ impl Ctx {
         }
         let n = self.failures.fetch_add(1, Relaxed) + 1;
         let status = matches!(error, Error::Status(_));
+        if matches!(error, Error::Status(403 | 410)) {
+            self.cut_off.lock().unwrap().get_or_insert_with(Instant::now);
+        }
         if self.reading.load(Relaxed) > 0 {
             // Others are fine, so this is probably a connection limit. Lost packets can
             // also break a single attempt, so those need to repeat.
@@ -1031,6 +1072,7 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         if mirror {
             ctx.used_mirrors.store(true, Relaxed);
         }
+        *ctx.cut_off.lock().unwrap() = None;
         ctx.routes.sample(lease.id, 0.0, 0); // It works, so more connections may use it.
         let mut body = reply.body;
         let end = ctx.receive(&seg, &mut body, false, lease.id).await;

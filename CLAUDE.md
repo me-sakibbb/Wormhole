@@ -19,6 +19,9 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 - `pnpm tauri build` does not rebuild the CLI. Build the release binaries too before benchmarking, or old code gets measured.
 - The browser tests also need the release app and host, so build the installer first.
 
+## Releases
+The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra term in NOTICE. A pushed `v*` tag builds the installer into a draft release (`.github/workflows/release.yml`). After changing dependencies, run `python scripts/licenses.py`. CONTRIBUTING.md has the steps.
+
 ## Rules
 - **A speed technique must earn its place.** Each has an `Options` field and a CLI switch, and is benchmarked both ways. If it shows no gain, it stays off by default.
 - **Correct bytes come before speed.** After changing `download.rs`, `sched.rs`, `writer.rs` or `route.rs`, run the stress example with `lie&cap=8000000`, `norange`, `chunked`, `reset=700001` and `maxconn=2`, plus `bench.py crash`.
@@ -35,6 +38,7 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 - Cookies and login headers never go to another origin: not on redirects, and not to mirrors.
 - A new folder for a running download is stored as `move_to`; the file moves only after it is finished (`core/src/relocate.rs`). `dir` must keep naming the folder with the partial data, or resuming fails.
 - A refused connection limits its own route first, and the whole download only if no other route has room.
+- Some sites (freeconvert) refuse a link for good after a few requests. `hosts.rs` remembers the whole site for 30 days in `limited.json`, because each file has another server name, and such sites get one connection and no extra routes. Hosts shared by unrelated sites belong in its `SHARED` list. Video tracks are exempt.
 
 ## Media and torrents
 - `crates/media/src/segments.rs` has its own fetcher for many small parts; `download.rs` handles whole files only.
@@ -49,9 +53,11 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 
 ## Interface
 - `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `video.tsx` (quality and subtitles; `extension/button.js` has its own copy of this menu), `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
-- The user wants no gradients, no emojis and no generic decoration. Teal is the only accent; amber marks data that is arriving.
+- The user wants no gradients, no emojis and no generic decoration. Everything is black, white and grey with one accent, a muted "dusty orange": main button, progress bar, current page and arriving data. Received parts of the file map use the text colour. The user finds bright orange too much.
 - Icons are characters of the icon font that comes with Windows, listed in `ui.tsx`.
 - `extension/button.js` (the button on videos) runs inside websites: `fromButton` in `background.js` must check everything it sends. Its styles are set inline with `!important`; an `all: initial !important` in `:host` once wiped its position.
+- The speed graph is recorded by the core (`core/src/speeds.rs`), not by the window, and saved each time a download stops. It leaves out pauses and always has at most 240 values. The live "last minute" graph is separate and lives in `main.tsx`.
+- "About" in Settings shows the author, license and warranty notice that NOTICE requires. Keep it.
 - Settings save on every change. Dialogs focus their first field, or else the harmless button, which must come first in the footer.
 
 ## Tests

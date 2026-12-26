@@ -5,6 +5,10 @@ members = ["crates/engine", "crates/media", "crates/torrent", "crates/core", "cr
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
+authors = ["Sakib UL Hasan"]
+license = "GPL-3.0-only"
+repository = "https://github.com/me-sakibbb/Wormhole"
+publish = false
 
 [workspace.dependencies]
 tokio = { version = "1.55", features = ["rt-multi-thread", "net", "time", "sync", "macros", "io-util", "signal"] }

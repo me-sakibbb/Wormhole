@@ -9,7 +9,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_opener::OpenerExt;
 use wormhole_core::diagnose::{self, Finding, Fix};
-use wormhole_core::{Event, Item, Kind, Live, Manager, NewDownload, Settings, Tools, VideoMenu, category};
+use wormhole_core::{Event, Item, Kind, Live, Manager, NewDownload, Settings, SpeedGraph, Tools, VideoMenu, category};
 
 use wormhole_ipc::{Body, Message, Reply};
 
@@ -23,6 +23,11 @@ fn list(m: State<Manager>) -> Res<Vec<Item>> {
 #[tauri::command]
 fn live(m: State<Manager>) -> Vec<Live> {
     m.live()
+}
+
+#[tauri::command]
+fn speeds(m: State<Manager>, id: i64) -> Option<SpeedGraph> {
+    m.speeds(id)
 }
 
 // Commands that start downloads are async so that they run inside the Tokio runtime.
@@ -233,6 +238,20 @@ fn extension_folder(app: AppHandle) -> Res<()> {
     app.opener().open_path(dir.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
 }
 
+/// The page can name one of these, but never an address or path of its own.
+#[tauri::command]
+fn about(app: AppHandle, page: &str) -> Res<()> {
+    let result = match page {
+        "source" => app.opener().open_url(env!("CARGO_PKG_REPOSITORY"), None::<&str>),
+        "licenses" => {
+            let dir = app.path().resource_dir().map_err(|e| e.to_string())?.join("licenses");
+            app.opener().open_path(dir.to_string_lossy(), None::<&str>)
+        }
+        _ => return Err("There is no such page.".into()),
+    };
+    result.map_err(|e| e.to_string())
+}
+
 fn main() {
     wormhole_engine::platform::raise_priority();
     tauri::Builder::default()
@@ -246,8 +265,8 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, add, video_menu, pause, resume, remove, settings, save_settings, open, extension_folder,
-            diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links
+            list, live, speeds, add, video_menu, pause, resume, remove, settings, save_settings, open, extension_folder,
+            diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about
         ])
         .setup(|app| {
             // Overridable so that tests never touch the real list.

@@ -1,0 +1,25 @@
+Wormhole
+Copyright (C) 2026 Sakib UL Hasan
+https://github.com/me-sakibbb/Wormhole
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of version 3 of the GNU General Public License as published by the
+Free Software Foundation. The full text is in the file LICENSE.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+Additional term under section 7(b) of the GNU General Public License, version 3
+-------------------------------------------------------------------------------
+If you convey this program or a work based on it, you must preserve the
+following author attribution, both in this file and in the Appropriate Legal
+Notices displayed by the work (in Wormhole: Settings, "About"):
+
+    Based on Wormhole by Sakib UL Hasan
+    https://github.com/me-sakibbb/Wormhole
+
+Wormhole itself shows this as "Made by Sakib UL Hasan" with a link.
+
+Libraries by other authors keep their own licenses, which are collected in
+THIRD-PARTY-LICENSES.txt.

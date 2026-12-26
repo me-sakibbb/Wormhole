@@ -15,8 +15,13 @@ const CATEGORIES = ["Video", "Music", "Documents", "Programs", "Compressed", "Im
 type View = "All" | "In progress" | "Finished" | "Failed" | (typeof CATEGORIES)[number] | "Network check" | "Settings";
 const VIEW_ICONS: Partial<Record<View, IconName>> = { All: "all", "In progress": "active", Finished: "finished", Failed: "failed", "Network check": "network", Settings: "settings" };
 
+/** Still to be downloaded. A failed download waits for the user instead. */
+const unfinished = (i: Item) => i.state !== "done" && i.state !== "failed";
+/** The time a download is listed under. Failures have only the time they were added. */
+const when = (i: Item) => i.finished ?? i.added;
+
 const matches = (i: Item, v: View) =>
-  v === "All" || (v === "In progress" ? i.state !== "done" : v === "Finished" ? i.state === "done" : v === "Failed" ? i.state === "failed" : i.category === v);
+  v === "All" || (v === "In progress" ? unfinished(i) : v === "Finished" ? i.state === "done" : v === "Failed" ? i.state === "failed" : i.category === v);
 
 /** Live figures plus a smoothed speed history for each running download. */
 function useLive(running: boolean) {
@@ -92,8 +97,8 @@ function App() {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = all.filter((i) => matches(i, current) && words.every((w) => `${i.name} ${i.url}`.toLowerCase().includes(w)));
   const groups = new Map<string, Item[]>();
-  for (const i of [...shown.filter((i) => i.state !== "done"), ...shown.filter((i) => i.state === "done").sort((a, b) => b.finished! - a.finished!)]) {
-    const title = i.state === "done" ? day(i.finished ?? i.added) : "In progress";
+  for (const i of [...shown.filter(unfinished), ...shown.filter((i) => !unfinished(i)).sort((a, b) => when(b) - when(a))]) {
+    const title = unfinished(i) ? "In progress" : day(when(i));
     groups.set(title, [...(groups.get(title) ?? []), i]);
   }
   const order = [...groups.values()].flat();
@@ -191,7 +196,7 @@ function App() {
             {[...groups].map(([title, list], g) => (
               <section key={title} aria-label={title}>
                 <div className="group-head"><h2>{title}</h2>
-                  {title !== "In progress" && g === (groups.has("In progress") ? 1 : 0) && !words.length && (current === "All" || current === "Finished") &&
+                  {title !== "In progress" && g === (groups.has("In progress") ? 1 : 0) && count("Finished") > 0 && !words.length && (current === "All" || current === "Finished") &&
                     <button className="plain" onClick={() => setClearing(true)}>Clear finished</button>}</div>
                 <ul>{list.map((i) => (
                   <Row key={i.id} item={i} live={live.get(i.id)} selected={i.id === selected} main={main(i)}
@@ -259,12 +264,18 @@ function Row({ item, live, selected, main, onSelect, onOpen, onMenu }: {
   );
 }
 
-/** The app's symbol, drawn in the text colours of the current theme. */
+/** The app's symbol (icon.svg), drawn in the colours of the current theme. */
 function Mark() {
   return (
-    <svg viewBox="140 170 744 700" width="22" height="21" aria-hidden="true" fill="none" strokeLinecap="round" strokeLinejoin="round">
-      <g stroke="var(--accent)" strokeWidth="64"><ellipse cx="512" cy="330" rx="330" ry="120" /><path d="M182 330C190 520 420 500 420 700M842 330C834 520 604 500 604 700" /></g>
-      <path d="M512 330V800M412 716L512 816L612 716" stroke="var(--busy)" strokeWidth="80" />
+    <svg viewBox="152 100 720 824" width="21" height="24" aria-hidden="true">
+      <path fill="color-mix(in srgb, var(--accent) 38%, var(--side))" d="M852 224C848 252 792 279 747 307C702 335 671 362 649 390C626 417 612 445 605 472C598 500 599 528 606 555C613 583 626 610 647 638C668 665 695 693 729 721C764 748 802 776 852 803A340 109 0 0 1 172 803C222 776 260 748 295 721C329 693 356 665 377 638C398 610 411 583 418 555C425 528 426 500 419 472C412 445 398 417 375 390C353 362 322 335 277 307C232 279 176 252 172 224Z" />
+      <path fill="color-mix(in srgb, var(--accent) 55%, var(--side))" d="M852 224C848 253 789 281 744 309C698 337 668 366 645 394C623 422 610 451 604 479C598 507 600 535 608 564C617 592 633 620 655 649C678 677 708 705 746 733A234 75 0 0 1 278 733C316 705 346 677 369 649C391 620 407 592 416 564C424 535 426 507 420 479C414 451 401 422 379 394C356 366 326 337 280 309C235 281 176 253 172 224Z" />
+      <path fill="color-mix(in srgb, var(--accent) 75%, var(--side))" d="M852 224C847 254 783 284 737 313C691 343 661 373 639 402C617 432 605 462 602 491C598 521 602 551 614 580C626 610 646 640 674 669A162 52 0 0 1 350 669C378 640 398 610 410 580C422 551 426 521 422 491C419 462 407 432 385 402C363 373 333 343 287 313C241 284 177 254 172 224Z" />
+      <path fill="color-mix(in srgb, var(--accent) 90%, var(--side))" d="M852 224C848 250 802 275 758 300C714 326 684 351 660 377C637 402 621 427 611 453C602 478 599 504 601 529C604 554 612 580 626 605A114 36 0 0 1 398 605C412 580 420 554 423 529C425 504 422 478 413 453C403 427 387 402 364 377C340 351 310 326 266 300C222 275 176 250 172 224Z" />
+      <path fill="var(--accent)" d="M852 224C848 251 795 278 750 305C706 332 675 359 652 386C629 413 615 439 607 466C599 493 598 520 604 547A92 29 0 0 1 420 547C426 520 425 493 417 466C409 439 395 413 372 386C349 359 318 332 274 305C229 278 176 251 172 224Z" />
+      <path fill="var(--text)" d="M852 224C848 252 790 280 745 309C699 337 669 365 646 393C624 421 613 449 604 477A92 29 0 0 1 420 477C411 449 400 421 378 393C355 365 325 337 279 309C234 280 176 252 172 224Z" />
+      <ellipse fill="var(--text)" cx="512" cy="221" rx="340" ry="109" />
+      <ellipse fill="var(--side)" cx="512" cy="221" rx="272" ry="87" />
     </svg>
   );
 }

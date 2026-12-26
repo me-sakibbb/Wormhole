@@ -1,4 +1,5 @@
 /** Settings and the network check. Every change on the settings page is saved at once. */
+import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, size, type Finding, type Settings, type Tools } from "./api";
@@ -40,6 +41,9 @@ export function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved:
   const [languages, setLanguages] = useState(initial.subtitles.join(", "));
   const [look, setLook] = useState<Theme>(theme());
   const [error, setError] = useState("");
+  const [version, setVersion] = useState("");
+  useEffect(() => { getVersion().then(setVersion).catch(() => {}); }, []);
+  const about = (page: "source" | "licenses") => { api.about(page).catch((e) => setError(String(e))); };
   const latest = useRef(initial);
   const set = async (p: Partial<Settings>) => {
     const before = latest.current, next = { ...before, ...p };
@@ -110,6 +114,16 @@ export function SettingsPage({ initial, onSaved }: { initial: Settings; onSaved:
         <label className="setting tall"><span>Proxies<small>Also download through these, one per line.</small></span>
           <textarea rows={2} value={proxies} onChange={(e) => setProxies(e.target.value)} placeholder="socks5://host:port" spellCheck={false}
             onBlur={() => { const list = proxies.split("\n").map((p) => p.trim()).filter(Boolean); if (list.join("\n") !== s.proxies.join("\n")) set({ proxies: list }); }} /></label>
+      </Group>
+      <Group title="About">
+        <div className="steps">
+          <p>Wormhole {version}. Made by Sakib UL Hasan.</p>
+          <p className="note">Copyright © 2026 Sakib UL Hasan. Free software under the GNU GPL, version 3: you may share and change it under the same terms. It comes without any warranty.</p>
+          <div className="buttons">
+            <button type="button" onClick={() => about("source")}>Source code</button>
+            <button type="button" onClick={() => about("licenses")}><Icon name="folder" />Licenses</button>
+          </div>
+        </div>
       </Group>
     </div>
   );

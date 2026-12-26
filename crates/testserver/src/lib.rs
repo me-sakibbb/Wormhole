@@ -6,6 +6,7 @@
 //!   chunked      hide the length        change=N    new version after N requests
 //!   slow=N       every Nth connection runs at a tenth of the cap
 //!   expire=N     403 after N requests, until the path is requested via /fresh
+//!   uses=N       403 for good after N requests, counted per path
 //!   redirect     302 to the real file   notag       send no ETag
 //!   data=N       contents of version N, without admitting it in the ETag
 //!   link=PORT    announce a mirror on that port in a Link header
@@ -28,6 +29,8 @@ pub struct Stats {
     pub peak: AtomicUsize,
     pub refused: AtomicUsize,
     pub sent: AtomicU64,
+    /// Requests per path, for `uses`.
+    pub uses: Mutex<HashMap<String, u64>>,
     /// Raw request heads, for checking headers.
     pub heads: Mutex<Vec<String>>,
 }
@@ -158,9 +161,15 @@ async fn serve(
         }
         let active = stats.active.fetch_add(1, SeqCst) + 1;
         let _guard = Active(stats);
+        let used_up = num("uses").is_some_and(|n| {
+            let mut uses = stats.uses.lock().unwrap();
+            let used = uses.entry(path.to_string()).or_default();
+            *used += 1;
+            *used > n
+        });
         let refusal = if num("maxconn").is_some_and(|m| active as u64 > m) {
             Some("429 Too Many Requests\r\nRetry-After: 1")
-        } else if num("expire").is_some_and(|n| count % (n + 1) == n) {
+        } else if num("expire").is_some_and(|n| count % (n + 1) == n) || used_up {
             Some("403 Forbidden")
         } else {
             None

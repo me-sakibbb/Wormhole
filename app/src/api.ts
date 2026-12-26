@@ -12,6 +12,8 @@ export interface Live {
   have: [start: number, end: number][];
   routes: [label: string, bytes: number, speed: number][];
 }
+/** The whole download, without pauses. Speeds are bytes per second, at equal distances. */
+export interface SpeedGraph { seconds: number; speeds: number[]; average: number }
 export interface Settings {
   folder: string; sort_into_folders: boolean; max_connections: number; parallel: number;
   parallel_per_server: number; speed_limit: number; watch_clipboard: boolean; schedule: [number, number] | null;
@@ -35,6 +37,7 @@ export type Active = Live & { speed: number; history: number[] };
 export const api = {
   list: () => invoke<Item[]>("list"),
   live: () => invoke<Live[]>("live"),
+  speeds: (id: number) => invoke<SpeedGraph | null>("speeds", { id }),
   add: (download: NewDownload) => invoke<number>("add", { download }),
   videoMenu: (url: string, kind?: Kind) => invoke<VideoMenu | null>("video_menu", { url, kind }),
   pause: (id: number) => invoke("pause", { id }),
@@ -51,6 +54,7 @@ export const api = {
   installTools: () => invoke<Tools>("install_tools"),
   addTorrent: (dir: string | null) => invoke<boolean>("add_torrent", { dir }),
   extensionFolder: () => invoke("extension_folder"),
+  about: (page: "source" | "licenses") => invoke("about", { page }),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),
 };
 

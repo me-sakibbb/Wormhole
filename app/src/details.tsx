@@ -1,6 +1,6 @@
 /** The panel beside the list: everything about the selected download. */
-import { Fragment, useMemo } from "react";
-import { duration, moment, size, type Active, type Item } from "./api";
+import { Fragment, useEffect, useMemo, useState } from "react";
+import { api, duration, moment, size, type Active, type Item, type SpeedGraph } from "./api";
 import { Icon, IconButton, Problem, type Command } from "./ui";
 
 export const HISTORY = 120;
@@ -33,6 +33,7 @@ export function Details({ item, live, commands, onClose, onCopy }: {
             </table>
           </section>}
         </>}
+        {item.state !== "running" && <SavedSpeed key={item.id} item={item} />}
         <dl>
           <dt>Size</dt><dd>{total === null && !done ? "Not known yet" : item.state === "done" || !done ? size(total) : `${size(done)} of ${size(total)}${percent === null ? "" : ` (${percent}%)`}`}</dd>
           <dt>Type</dt><dd>{KINDS[item.kind]}</dd>
@@ -52,18 +53,48 @@ function Path({ value }: { value: string }) {
   return value.split(/(?<=[\\/])/).map((part, i) => <Fragment key={i}>{part}<wbr /></Fragment>);
 }
 
+/** `room` is how many values fit across the full width. */
+function Graph({ values, room, top, label }: { values: number[]; room: number; top: number; label: string }) {
+  const x = (i: number) => (i / (room - 1)) * 100;
+  const points = values.map((v, i) => `${x(i)},${40 - (v / top) * 38}`).join(" ");
+  return (
+    <svg className="graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={label}>
+      <polygon points={`0,40 ${points} ${x(values.length - 1)},40`} />
+      <polyline points={points} />
+    </svg>
+  );
+}
+
+/** The speed over the whole download, once it has stopped. */
+function SavedSpeed({ item }: { item: Item }) {
+  // Undefined while loading, so that nothing flashes up.
+  const [saved, setSaved] = useState<SpeedGraph | null>();
+  useEffect(() => {
+    let current = true;
+    api.speeds(item.id).then((s) => { if (current) setSaved(s); }).catch(() => {});
+    return () => { current = false; };
+  }, [item.id, item.state]);
+  if (saved === undefined || (!saved && !item.done)) return null;
+  if (!saved) return <section><h3>Speed</h3><p className="none">No speed was recorded for this download.</p></section>;
+  const top = Math.max(...saved.speeds, 1);
+  const values = saved.speeds.length > 1 ? saved.speeds : [saved.speeds[0], saved.speeds[0]];
+  const time = saved.seconds < 1 ? "under 1 s" : duration(saved.seconds);
+  return (
+    <section>
+      <h3>Speed<span>{size(saved.average)}/s on average</span></h3>
+      <Graph values={values} room={values.length} top={top} label={`Speed over the whole download: ${size(saved.average)} per second on average, highest ${size(top)} per second, in ${time}`} />
+      <div className="caption"><span>Whole download, {time}</span><span>Highest {size(top)}/s</span></div>
+    </section>
+  );
+}
+
 function Speed({ live }: { live: Active }) {
   const top = Math.max(...live.history, 1);
-  const x = (i: number) => (i / (HISTORY - 1)) * 100;
-  const points = live.history.map((v, i) => `${x(i)},${40 - (v / top) * 38}`).join(" ");
   const left = live.total !== null && live.speed > 0 ? duration((live.total - live.done) / live.speed) : "";
   return (
     <section>
       <div className="speed"><strong>{size(live.speed)}/s</strong><span>{left && `${left} left`}</span></div>
-      <svg className="graph" viewBox="0 0 100 40" preserveAspectRatio="none" role="img" aria-label={`Speed over the last minute, highest ${size(top)} per second`}>
-        <polygon points={`0,40 ${points} ${x(live.history.length - 1)},40`} />
-        <polyline points={points} />
-      </svg>
+      <Graph values={live.history} room={HISTORY} top={top} label={`Speed over the last minute, highest ${size(top)} per second`} />
       <div className="caption"><span>Last minute</span><span>Highest {size(top)}/s</span></div>
     </section>
   );
