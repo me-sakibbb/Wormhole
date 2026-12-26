@@ -17,7 +17,7 @@ Windows 10 or 11, 64-bit · 8 MB · no administrator rights needed
 ![The download list, with the speed, file map and servers of one download beside it](docs/screenshot.png)
 
 ## Features
-- Faster than IDM, FDM, JDownloader and aria2 in all six [tests](#benchmarks) that imitate sites with a speed limit per connection
+- Faster than IDM, FDM, JDownloader and aria2 in all 11 [tests](#benchmarks), and about four times as fast with large files from sites that limit each connection
 - Downloads files, videos from web pages, HLS and DASH streams, and torrents
 - Takes over downloads from Chrome and Edge
 - Resumes after a pause, a lost connection or a crash
@@ -81,7 +81,11 @@ Wormhole can fetch one file over several routes at once and gives most of the wo
 - Only download what you are allowed to. Some sites forbid it in their terms.
 
 ## Benchmarks
-Many sites limit the speed of each connection. On such sites Wormhole finished first in all six tests against IDM, Free Download Manager (FDM), JDownloader and aria2. It needed 5.3 s for a 1 GB file; the next fastest, IDM, needed 20.8 s.
+Wormhole finished first in all 11 tests against IDM, Free Download Manager (FDM), JDownloader and aria2.
+
+- **Sites that limit the speed of each connection**, as many do: a 3 GB file took 11.6 s. The next fastest, IDM, needed 48.4 s.
+- **Your own internet connection is the limit:** the lead is small, because no program can go faster than the line.
+- **Nothing limits the speed:** a 3 GB file took 2.6 s. The next fastest, JDownloader, needed 4.5 s.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
@@ -92,28 +96,36 @@ Many sites limit the speed of each connection. On such sites Wormhole finished f
 |---|---|---|---|---|---|
 | The site limits each connection to 2.5 MB/s | **1.9 s** | 2.7 s | 3.1 s | 3.1 s | 7.9 s |
 | Same, with a 1 GB file | **5.3 s** | 25.6 s | 27.0 s | 21.5 s | 20.8 s |
+| Same, with a 3 GB file | **11.6 s** | 75.5 s | 80.3 s | 61.5 s | 48.4 s |
 | Same, with 100 ms delay | **2.3 s** | 2.9 s | 4.2 s | 3.5 s | 8.7 s |
 | Same, and connections keep breaking | **1.9 s** | 2.7 s | 3.9 s | 4.1 s | 8.1 s |
 | Same, and 1 in 5 connections is very slow | **2.2 s** | 4.3 s | 4.7 s | 21.0 s | 9.6 s |
 | Same, and at most 6 connections | **7.1 s** | 7.7 s | 10.2 s | 42.0 s | 10.7 s |
 | Your own connection is the limit (100 Mbit/s) | **8.1 s** | 8.4 s | 9.3 s | 8.3 s | 12.3 s |
+| Same, at 1 Gbit/s with a 1 GB file | **8.0 s** | 8.8 s | 8.4 s | 8.7 s | 12.6 s |
+| Nothing limits the speed, 1 GB file | **1.0 s** | 4.5 s | 2.4 s | 2.1 s | 8.5 s |
+| Nothing limits the speed, 3 GB file | **2.6 s** | 13.3 s | 18.3 s | 4.5 s | 21.3 s |
+
+The last two rows show how fast the programs themselves are. They ran at up to 1.2 GB/s, far more than most internet connections can carry.
 
 ### Why Wormhole is faster
 - **More connections when they help.** It adds connections while the speed keeps rising, up to 128. The others stop at 15 to 32. This is the main reason for the lead with large files.
 - **Slow connections do not hold it up.** It replaces them, and gives their remaining work to faster ones.
 - **It starts quickly.** It begins with 16 connections. IDM began with one and added more over several seconds.
 
-When your own internet connection is the limit, no download manager can go faster than it. Wormhole, aria2 and JDownloader then take about the same time.
+When your own internet connection is the limit, no download manager can go faster than it. The programs are then close together, except for IDM.
 
 <details>
 <summary><b>How it was measured</b></summary>
 
 - On 27 December 2026, with aria2 1.37.0, FDM 6.37, JDownloader 2 and IDM 6.43 (trial), on a Ryzen 7 7730U with Windows 11.
-- The last row was measured with Wormhole 0.2.0, the others with 0.1.0.
+- The rows with a 3 GB file, with your own connection as the limit and without a limit were measured with Wormhole 0.2.0, the others with 0.1.0.
 - Each figure is the median of 5 runs. The programs took turns, and the contents of every finished file were checked.
 - Each program was set to its own maximum of connections per file: aria2 16, FDM 15, JDownloader 20, IDM 32. Wormhole ran with its normal settings, from the command line.
 - The server ran on the same PC and imitated these limits, so that all programs met the same conditions. These are not measurements of real websites, where results vary.
-- IDM did not finish 1 of its 35 downloads within 90 s. We do not know why, and left it out of its median.
+- Before each download in the newer tests there was a pause, because the SSD is fast only for the first few GB.
+- IDM did not finish 2 of its 55 downloads within the time limit (90 s, or 250 s for 3 GB). We do not know why, and left them out of its medians.
+- FDM varied a lot with 3 GB and no limit, from 6.8 to 21.6 s.
 - JDownloader deliberately waits between connections once a site has refused some, which explains its time with at most 6 connections.
 
 [All single results](docs/benchmarks.json) are in the repository. To repeat the test, [build Wormhole](CONTRIBUTING.md) and follow the notes at the top of [`scripts/compare.py`](scripts/compare.py).

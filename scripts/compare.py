@@ -20,15 +20,19 @@ IDM = r"C:\Program Files (x86)\Internet Download Manager\IDMan.exe"
 FDM = r"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe"
 JD = r"C:\Program Files\JDownloader\JDownloader2.exe"
 FDM_DIR = Path(tempfile.gettempdir()) / "whbench-fdm"
-LIMIT = 90
+LIMIT = 90  # Seconds per download; longer for files above 1 GB.
 MB = 1_000_000
 SCENARIOS = {
     "The site limits each connection": (100 * MB, "cap=2500000"),
     "Same, with a 1 GB file": (1000 * MB, "cap=2500000"),
+    "Same, with a 3 GB file": (3000 * MB, "cap=2500000"),
     "Same, with 100 ms delay": (100 * MB, "cap=2500000&latency=100"),
     "Same, and connections keep breaking": (100 * MB, "cap=2500000&reset=4000000"),
     "Same, and 1 in 5 connections is very slow": (100 * MB, "cap=2500000&slow=5"),
     "Your own connection is the limit (100 Mbit/s)": (100 * MB, "total=12500000"),
+    "Your own connection is the limit (1 Gbit/s), 1 GB": (1000 * MB, "total=125000000"),
+    "Nothing limits the speed, 1 GB": (1000 * MB, ""),
+    "Nothing limits the speed, 3 GB": (3000 * MB, ""),
     # Last, because JDownloader stays careful with an address that has refused connections.
     "Same, and at most 6 connections": (100 * MB, "cap=2500000&maxconn=6"),
 }
@@ -159,6 +163,10 @@ def close_windows(title):
 
 
 def once(tool, base, query, size, want):
+    global LIMIT
+    LIMIT = max(90, size // (12 * MB))
+    # An SSD is fast only for the first few GB. This lets it recover, so that nobody pays for the program before.
+    time.sleep(size / MB / 150)
     d = tempfile.mkdtemp(prefix="whbench")
     name = os.path.basename(d) + ".bin"
     t = None
@@ -193,6 +201,7 @@ def main():
         tools["JDownloader"] = JDownloader()
     if a.idm:
         tools["IDM"] = Idm()
+    ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # Keeps the PC awake until this ends.
     results, sums = {}, {}
     for label, (size, query) in SCENARIOS.items():
         if a.only not in label:
