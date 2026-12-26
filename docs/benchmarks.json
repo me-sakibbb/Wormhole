@@ -1,0 +1,54 @@
+{
+ "about": {"date": "2026-12-27", "versions": {"Wormhole": "0.1.0", "Free Download Manager": "6.37.0", "aria2": "1.37.0", "JDownloader": "2 (revision 50639)", "IDM": "6.43"}, "connections": {"Wormhole": 128, "Free Download Manager": 15, "aria2": 16, "JDownloader": 20, "IDM": 32}, "note": "null: not finished within 90 seconds"},
+ "seconds": {
+  "The site limits each connection": {
+   "Wormhole": [1.932, 1.936, 1.906, 1.938, 1.941],
+   "Free Download Manager": [3.536, 2.979, 3.632, 3.057, 3.054],
+   "aria2": [2.688, 2.887, 2.685, 3.022, 2.706],
+   "JDownloader": [3.11, 3.104, 3.117, 3.11, 3.106],
+   "IDM": [7.877, 8.355, 7.943, 7.919, 8.078]
+  },
+  "Same, with a 1 GB file": {
+   "Wormhole": [5.286, 5.302, 5.301, 5.306, 5.267],
+   "Free Download Manager": [27.035, 27.254, 26.963, 27.095, 27.041],
+   "aria2": [25.615, 25.634, 25.547, 25.627, 25.633],
+   "JDownloader": [21.801, 21.523, 21.496, 21.507, 21.511],
+   "IDM": [20.768, 20.329, 21.616, 20.845, 20.98]
+  },
+  "Same, with 100 ms delay": {
+   "Wormhole": [2.248, 2.256, 2.25, 2.278, 2.267],
+   "Free Download Manager": [4.182, 4.435, 4.502, 4.245, 4.075],
+   "aria2": [2.915, 2.905, 2.915, 2.898, 2.921],
+   "JDownloader": [3.474, 3.448, 3.455, 3.436, 3.572],
+   "IDM": [8.875, 8.723, 8.732, 8.324, 8.674]
+  },
+  "Same, and connections keep breaking": {
+   "Wormhole": [1.865, 1.941, 1.932, 1.931, 1.819],
+   "Free Download Manager": [6.788, 3.629, 3.92, 3.039, 4.636],
+   "aria2": [2.705, 2.71, 2.74, 2.736, 2.718],
+   "JDownloader": [4.715, 4.141, 5.792, 3.93, 3.827],
+   "IDM": [8.352, 8.119, 8.097, 7.818, 8.34]
+  },
+  "Same, and 1 in 5 connections is very slow": {
+   "Wormhole": [3.68, 2.21, 2.25, 2.281, 2.232],
+   "Free Download Manager": [4.871, 4.72, 4.611, 4.661, 4.652],
+   "aria2": [4.306, 7.243, 7.026, 4.296, 4.299],
+   "JDownloader": [21.188, 21.009, 20.964, 21.175, 20.982],
+   "IDM": [9.984, 9.232, 9.509, 9.679, null]
+  },
+  "Same, and at most 6 connections": {
+   "Wormhole": [7.101, 7.052, 7.147, 7.087, 7.148],
+   "Free Download Manager": [10.25, 10.158, 10.137, 10.215, 10.152],
+   "aria2": [27.447, 7.792, 7.688, 7.71, 7.005],
+   "JDownloader": [40.634, 47.751, 41.973, 40.687, 47.514],
+   "IDM": [10.727, 10.777, 10.593, 10.66, 10.832]
+  },
+  "Your own connection is the limit (100 Mbit/s)": {
+   "Wormhole": [8.427, 8.574, 8.443, 8.316, 8.356],
+   "Free Download Manager": [9.294, 9.242, 9.238, 9.458, 9.424],
+   "aria2": [8.149, 8.494, 8.119, 8.312, 8.327],
+   "JDownloader": [8.315, 8.346, 8.339, 8.317, 8.316],
+   "IDM": [11.99, 12.431, 12.235, null, 12.081]
+  }
+ }
+}

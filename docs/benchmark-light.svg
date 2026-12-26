@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 928 782" width="928" height="782" role="img" font-family="Segoe UI, system-ui, sans-serif" font-size="13">
+<title>Download times of Wormhole and other download managers. The table below has the same figures.</title>
+<rect width="928" height="782" rx="8" fill="#ffffff"/>
+<text x="24" y="34" fill="#5f5f5f">Seconds to finish the download, shorter is better. Each group has its own scale, starting at zero.</text>
+<text x="24" y="72" font-weight="600" fill="#1c1c1c">The site limits each connection</text>
+<text x="106" y="103.5" text-anchor="end" font-weight="600" fill="#1c1c1c">Wormhole</text>
+<path fill="#96522f" d="M116 92h60.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-60.8z"/>
+<text x="188.8" y="103.5" font-weight="600" fill="#1c1c1c">1.9 s</text>
+<text x="106" y="127.5" text-anchor="end" fill="#5f5f5f">aria2</text>
+<path fill="#b4b4b4" d="M116 116h86.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-86.6z"/>
+<text x="214.6" y="127.5" fill="#5f5f5f">2.7 s</text>
+<text x="106" y="151.5" text-anchor="end" fill="#5f5f5f">FDM</text>
+<path fill="#b4b4b4" d="M116 140h98.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-98.4z"/>
+<text x="226.4" y="151.5" fill="#5f5f5f">3.1 s</text>
+<text x="106" y="175.5" text-anchor="end" fill="#5f5f5f">JDownloader</text>
+<path fill="#b4b4b4" d="M116 164h100.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-100.1z"/>
+<text x="228.1" y="175.5" fill="#5f5f5f">3.1 s</text>
+<text x="106" y="199.5" text-anchor="end" fill="#5f5f5f">IDM</text>
+<path fill="#b4b4b4" d="M116 188h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
+<text x="390.0" y="199.5" fill="#5f5f5f">7.9 s</text>
+<path stroke="#dcdcdc" d="M115.5 88V206"/>
+<text x="484" y="72" font-weight="600" fill="#1c1c1c">Same, with a 1 GB file</text>
+<text x="566" y="103.5" text-anchor="end" font-weight="600" fill="#1c1c1c">Wormhole</text>
+<path fill="#96522f" d="M576 92h48.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-48.1z"/>
+<text x="636.1" y="103.5" font-weight="600" fill="#1c1c1c">5.3 s</text>
+<text x="566" y="127.5" text-anchor="end" fill="#5f5f5f">IDM</text>
+<path fill="#b4b4b4" d="M576 116h201.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-201.1z"/>
+<text x="789.1" y="127.5" fill="#5f5f5f">20.8 s</text>
+<text x="566" y="151.5" text-anchor="end" fill="#5f5f5f">JDownloader</text>
+<path fill="#b4b4b4" d="M576 140h207.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-207.6z"/>
+<text x="795.6" y="151.5" fill="#5f5f5f">21.5 s</text>
+<text x="566" y="175.5" text-anchor="end" fill="#5f5f5f">aria2</text>
+<path fill="#b4b4b4" d="M576 164h248.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-248.1z"/>
+<text x="836.1" y="175.5" fill="#5f5f5f">25.6 s</text>
+<text x="566" y="199.5" text-anchor="end" fill="#5f5f5f">FDM</text>
+<path fill="#b4b4b4" d="M576 188h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
+<text x="850.0" y="199.5" fill="#5f5f5f">27.0 s</text>
+<path stroke="#dcdcdc" d="M575.5 88V206"/>
+<text x="24" y="252" font-weight="600" fill="#1c1c1c">Same, with 100 ms delay</text>
+<text x="106" y="283.5" text-anchor="end" font-weight="600" fill="#1c1c1c">Wormhole</text>
+<path fill="#96522f" d="M116 272h64.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-64.8z"/>
+<text x="192.8" y="283.5" font-weight="600" fill="#1c1c1c">2.3 s</text>
+<text x="106" y="307.5" text-anchor="end" fill="#5f5f5f">aria2</text>
+<path fill="#b4b4b4" d="M116 296h84.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-84.9z"/>
+<text x="212.9" y="307.5" fill="#5f5f5f">2.9 s</text>
+<text x="106" y="331.5" text-anchor="end" fill="#5f5f5f">JDownloader</text>
+<path fill="#b4b4b4" d="M116 320h101.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-101.4z"/>
+<text x="229.4" y="331.5" fill="#5f5f5f">3.5 s</text>
+<text x="106" y="355.5" text-anchor="end" fill="#5f5f5f">FDM</text>
+<path fill="#b4b4b4" d="M116 344h125.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-125.4z"/>
+<text x="253.4" y="355.5" fill="#5f5f5f">4.2 s</text>
+<text x="106" y="379.5" text-anchor="end" fill="#5f5f5f">IDM</text>
+<path fill="#b4b4b4" d="M116 368h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
+<text x="390.0" y="379.5" fill="#5f5f5f">8.7 s</text>
+<path stroke="#dcdcdc" d="M115.5 268V386"/>
+<text x="484" y="252" font-weight="600" fill="#1c1c1c">Same, and connections keep breaking</text>
+<text x="566" y="283.5" text-anchor="end" font-weight="600" fill="#1c1c1c">Wormhole</text>
+<path fill="#96522f" d="M576 272h59.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-59.3z"/>
+<text x="647.3" y="283.5" font-weight="600" fill="#1c1c1c">1.9 s</text>
+<text x="566" y="307.5" text-anchor="end" fill="#5f5f5f">aria2</text>
+<path fill="#b4b4b4" d="M576 296h85.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-85.0z"/>
+<text x="673.0" y="307.5" fill="#5f5f5f">2.7 s</text>
+<text x="566" y="331.5" text-anchor="end" fill="#5f5f5f">FDM</text>
+<path fill="#b4b4b4" d="M576 320h124.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-124.4z"/>
+<text x="712.4" y="331.5" fill="#5f5f5f">3.9 s</text>
+<text x="566" y="355.5" text-anchor="end" fill="#5f5f5f">JDownloader</text>
+<path fill="#b4b4b4" d="M576 344h131.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-131.7z"/>
+<text x="719.7" y="355.5" fill="#5f5f5f">4.1 s</text>
+<text x="566" y="379.5" text-anchor="end" fill="#5f5f5f">IDM</text>
+<path fill="#b4b4b4" d="M576 368h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
+<text x="850.0" y="379.5" fill="#5f5f5f">8.1 s</text>
+<path stroke="#dcdcdc" d="M575.5 268V386"/>
+<text x="24" y="432" font-weight="600" fill="#1c1c1c">Same, and 1 in 5 connections is very slow</text>
+<text x="106" y="463.5" text-anchor="end" font-weight="600" fill="#1c1c1c">Wormhole</text>
+<path fill="#96522f" d="M116 452h24.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-24.5z"/>
+<text x="152.5" y="463.5" font-weight="600" fill="#1c1c1c">2.2 s</text>
+<text x="106" y="487.5" text-anchor="end" fill="#5f5f5f">aria2</text>
+<path fill="#b4b4b4" d="M116 476h50.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-50.5z"/>
+<text x="178.5" y="487.5" fill="#5f5f5f">4.3 s</text>
+<text x="106" y="511.5" text-anchor="end" fill="#5f5f5f">FDM</text>
+<path fill="#b4b4b4" d="M116 500h55.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-55.0z"/>
+<text x="183.0" y="511.5" fill="#5f5f5f">4.7 s</text>
+<text x="106" y="535.5" text-anchor="end" fill="#5f5f5f">IDM</text>
+<path fill="#b4b4b4" d="M116 524h117.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-117.5z"/>
+<text x="245.5" y="535.5" fill="#5f5f5f">9.6 s</text>
+<text x="106" y="559.5" text-anchor="end" fill="#5f5f5f">JDownloader</text>
+<path fill="#b4b4b4" d="M116 548h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
+<text x="390.0" y="559.5" fill="#5f5f5f">21.0 s</text>
+<path stroke="#dcdcdc" d="M115.5 448V566"/>
+<text x="484" y="432" font-weight="600" fill="#1c1c1c">Same, and at most 6 connections</text>
+<text x="566" y="463.5" text-anchor="end" font-weight="600" fill="#1c1c1c">Wormhole</text>
+<path fill="#96522f" d="M576 452h41.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-41.0z"/>
+<text x="629.0" y="463.5" font-weight="600" fill="#1c1c1c">7.1 s</text>
+<text x="566" y="487.5" text-anchor="end" fill="#5f5f5f">aria2</text>
+<path fill="#b4b4b4" d="M576 476h44.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-44.9z"/>
+<text x="632.9" y="487.5" fill="#5f5f5f">7.7 s</text>
+<text x="566" y="511.5" text-anchor="end" fill="#5f5f5f">FDM</text>
+<path fill="#b4b4b4" d="M576 500h60.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-60.4z"/>
+<text x="648.4" y="511.5" fill="#5f5f5f">10.2 s</text>
+<text x="566" y="535.5" text-anchor="end" fill="#5f5f5f">IDM</text>
+<path fill="#b4b4b4" d="M576 524h64.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-64.0z"/>
+<text x="652.0" y="535.5" fill="#5f5f5f">10.7 s</text>
+<text x="566" y="559.5" text-anchor="end" fill="#5f5f5f">JDownloader</text>
+<path fill="#b4b4b4" d="M576 548h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
+<text x="850.0" y="559.5" fill="#5f5f5f">42.0 s</text>
+<path stroke="#dcdcdc" d="M575.5 448V566"/>
+<text x="24" y="612" font-weight="600" fill="#1c1c1c">Your own connection is the limit (100 Mbit/s)</text>
+<text x="106" y="643.5" text-anchor="end" fill="#5f5f5f">aria2</text>
+<path fill="#b4b4b4" d="M116 632h177.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-177.9z"/>
+<text x="305.9" y="643.5" fill="#5f5f5f">8.3 s</text>
+<text x="106" y="667.5" text-anchor="end" fill="#5f5f5f">JDownloader</text>
+<path fill="#b4b4b4" d="M116 656h178.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-178.0z"/>
+<text x="306.0" y="667.5" fill="#5f5f5f">8.3 s</text>
+<text x="106" y="691.5" text-anchor="end" font-weight="600" fill="#1c1c1c">Wormhole</text>
+<path fill="#96522f" d="M116 680h180.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-180.4z"/>
+<text x="308.4" y="691.5" font-weight="600" fill="#1c1c1c">8.4 s</text>
+<text x="106" y="715.5" text-anchor="end" fill="#5f5f5f">FDM</text>
+<path fill="#b4b4b4" d="M116 704h199.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-199.3z"/>
+<text x="327.3" y="715.5" fill="#5f5f5f">9.3 s</text>
+<text x="106" y="739.5" text-anchor="end" fill="#5f5f5f">IDM</text>
+<path fill="#b4b4b4" d="M116 728h262.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-262.0z"/>
+<text x="390.0" y="739.5" fill="#5f5f5f">12.2 s</text>
+<path stroke="#dcdcdc" d="M115.5 628V746"/>
+</svg>

@@ -23,21 +23,39 @@ Windows 10 or 11, 64-bit · 8 MB · no administrator rights needed
 - No adverts, no account, no tracking
 
 ## Benchmarks
-Time to download the same 100 MB file, shorter is better:
+Many sites limit the speed of each connection. On such sites Wormhole finished first in all six tests against IDM, Free Download Manager (FDM), JDownloader and aria2. It needed 5.3 s for a 1 GB file; the next fastest, IDM, needed 20.8 s.
 
-| The server | Wormhole | aria2 | Wormhole needs |
-|---|---|---|---|
-| Limits each connection to 2.5 MB/s | **1.95 s** | 2.76 s | 29% less time |
-| Same, with 100 ms delay | **2.26 s** | 3.02 s | 25% less time |
-| Same, and connections keep breaking | **1.96 s** | 2.80 s | 30% less time |
-| Same, and 1 in 5 connections is very slow | **3.29 s** | 4.37 s | 25% less time |
-| Same, and allows only 6 connections | 7.21 s | 7.37 s | about the same |
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
+  <img src="docs/benchmark-light.svg" alt="Bar charts of the download times in the table below">
+</picture>
 
-A single connection, as browsers normally use, would need 40 s on such a server.
+| 100 MB file, unless noted | Wormhole | aria2 | FDM | JDownloader | IDM |
+|---|---|---|---|---|---|
+| The site limits each connection to 2.5 MB/s | **1.9 s** | 2.7 s | 3.1 s | 3.1 s | 7.9 s |
+| Same, with a 1 GB file | **5.3 s** | 25.6 s | 27.0 s | 21.5 s | 20.8 s |
+| Same, with 100 ms delay | **2.3 s** | 2.9 s | 4.2 s | 3.5 s | 8.7 s |
+| Same, and connections keep breaking | **1.9 s** | 2.7 s | 3.9 s | 4.1 s | 8.1 s |
+| Same, and 1 in 5 connections is very slow | **2.2 s** | 4.3 s | 4.7 s | 21.0 s | 9.6 s |
+| Same, and at most 6 connections | **7.1 s** | 7.7 s | 10.2 s | 42.0 s | 10.7 s |
+| Your own connection is the limit (100 Mbit/s) | 8.4 s | 8.3 s | 9.3 s | 8.3 s | 12.2 s |
 
-Measured on 26 December 2026 with Wormhole 0.1.0 and aria2 1.37.0 at its maximum of 16 connections per server. Each figure is the median of 5 runs, with the two programs taking turns. The server ran on the same PC (Ryzen 7 7730U, Windows 11) and imitated these limits, so that both met identical conditions. On the internet, your own connection and the site often set the limit, and then the difference between download managers is small.
+### Why Wormhole is faster
+- **More connections when they help.** It adds connections while the speed keeps rising, up to 128. The others stop at 15 to 32. This is the main reason for the lead with large files.
+- **Slow connections do not hold it up.** It replaces them, and gives their remaining work to faster ones.
+- **It starts quickly.** It begins with 16 connections. IDM began with one and added more over several seconds.
 
-To repeat it, [build Wormhole](CONTRIBUTING.md) and run `python scripts/bench.py capped --aria2 path/to/aria2c.exe`.
+When your own internet connection is the limit, no download manager can go faster than it. Wormhole, aria2 and JDownloader then take about the same time.
+
+### How it was measured
+- On 27 December 2026, with Wormhole 0.1.0, aria2 1.37.0, FDM 6.37, JDownloader 2 and IDM 6.43 (trial), on a Ryzen 7 7730U with Windows 11.
+- Each figure is the median of 5 runs. The programs took turns, and the contents of every finished file were checked.
+- Each program was set to its own maximum of connections per file: aria2 16, FDM 15, JDownloader 20, IDM 32. Wormhole ran with its normal settings, from the command line.
+- The server ran on the same PC and imitated these limits, so that all programs met the same conditions. These are not measurements of real websites, where results vary.
+- IDM did not finish 2 of its 35 downloads within 90 s. We do not know why, and left them out of its medians.
+- JDownloader deliberately waits between connections once a site has refused some, which explains its time with at most 6 connections.
+
+[All single results](docs/benchmarks.json) are in the repository. To repeat the test, [build Wormhole](CONTRIBUTING.md) and follow the notes at the top of [`scripts/compare.py`](scripts/compare.py).
 
 ## Install
 1. [Download the installer](https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe) and run it.

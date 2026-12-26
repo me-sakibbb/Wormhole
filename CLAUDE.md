@@ -16,6 +16,7 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 | Corruption stress | `cargo build --release -p wormhole-engine --example stress`, then `target/release/examples/stress.exe <seconds> direct\|cached "<query>"` |
 | Benchmarks | `python scripts/bench.py capped\|raw\|crash\|ablate\|recycle\|disk\|web` |
 
+- `scripts/compare.py` measures IDM, FDM, JDownloader and aria2 against Wormhole; `compare_chart.py docs/benchmarks.json` draws the README graph. JDownloader slows down for an address that once answered 429, so that test must come last.
 - `pnpm tauri build` does not rebuild the CLI. Build the release binaries too before benchmarking, or old code gets measured.
 - The browser tests also need the release app and host, so build the installer first.
 
