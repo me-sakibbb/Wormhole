@@ -270,11 +270,13 @@ async fn serve(
         let chunked = q.contains_key("chunked");
         let length = if chunked { "Transfer-Encoding: chunked".into() } else { format!("Content-Length: {}", to - from) };
         let tag = if q.contains_key("notag") { String::new() } else { format!("ETag: \"v{version}\"\r\n") };
+        // Real servers announce this, and some programs use one connection without it.
+        let ranges = if q.contains_key("norange") || chunked { "" } else { "Accept-Ranges: bytes\r\n" };
         let link = num("link").map_or(String::new(), |p| {
             format!("Link: <http://127.0.0.1:{p}/m.bin?size={size}&cap=4000000>; rel=duplicate\r\n")
         });
         let version = num("data").unwrap_or(version);
-        tcp.write_all(format!("HTTP/1.1 {status}\r\n{length}\r\n{tag}{link}\r\n").as_bytes()).await?;
+        tcp.write_all(format!("HTTP/1.1 {status}\r\n{length}\r\n{ranges}{tag}{link}\r\n").as_bytes()).await?;
 
         let mut cap = num("cap").unwrap_or(u64::MAX);
         if num("slow").is_some_and(|n| (id as u64).is_multiple_of(n)) {
