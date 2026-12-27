@@ -7,8 +7,12 @@ on:
       runs:
         description: Runs per program
         default: "5"
+      tools:
+        description: Number of an earlier run whose programs to use again (kept for 3 days)
+        default: ""
 permissions:
   contents: read
+  actions: read
 env:
   GOPEED: v2.0.0
   MOTRIX: 2.7.2
@@ -16,6 +20,7 @@ env:
   ARIA2: 1.37.0
 jobs:
   prepare:
+    if: ${{ !inputs.tools }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -53,6 +58,7 @@ jobs:
           retention-days: 3
   measure:
     needs: prepare
+    if: ${{ !cancelled() && (inputs.tools || needs.prepare.result == 'success') }}
     runs-on: windows-latest
     timeout-minutes: 90
     strategy:
@@ -80,6 +86,8 @@ jobs:
         with:
           name: tools
           path: tools
+          run-id: ${{ inputs.tools || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Measure
         shell: bash
         env:

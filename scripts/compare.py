@@ -165,19 +165,20 @@ class JDownloader:
 
 class AbDownloadManager:
     API = "http://127.0.0.1:15151"
+    KEY = {"X-Api-Key": "benchmark"}
 
     def __init__(self, folder, connections):
         config = Path.home() / ".abdm" / "config"
         config.mkdir(parents=True, exist_ok=True)
         # An unfinished file gets another name, so that the right name means it is complete.
         (config / "appSettings.json").write_text(json.dumps({
-            "threadCount": connections, "appendExtensionToIncompleteDownloads": True, "autoStartOnBoot": False,
+            "threadCount": connections, "apiAuthEnabled": True, "apiAuthKey": self.KEY["X-Api-Key"], "appendExtensionToIncompleteDownloads": True, "autoStartOnBoot": False,
             "showDownloadProgressDialog": False, "showDownloadCompletionDialog": False, "notificationSound": False}))
         self.p = subprocess.Popen([Path(folder) / "ABDownloadManager.exe", "--background"])
         for _ in range(60):
             time.sleep(1)
             try:
-                urllib.request.urlopen(f"{self.API}/queues", timeout=5).read()
+                urllib.request.urlopen(urllib.request.Request(f"{self.API}/queues", headers=self.KEY), timeout=5).read()
                 break
             except OSError:
                 pass  # Still starting.
@@ -187,7 +188,7 @@ class AbDownloadManager:
 
     def get(self, url, name, d, size):
         body = json.dumps({"downloadSource": {"type": "http", "link": url}, "folder": d, "name": name, "startDownload": True})
-        ask = urllib.request.Request(f"{self.API}/start-headless-download", body.encode(), {"Content-Type": "application/json"})
+        ask = urllib.request.Request(f"{self.API}/start-headless-download", body.encode(), {"Content-Type": "application/json", **self.KEY})
         t = time.perf_counter()
         urllib.request.urlopen(ask, timeout=20).read()
         return arrived(f"{d}/{name}", size, t), Path(d) / name
