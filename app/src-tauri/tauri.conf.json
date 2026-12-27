@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Wormhole",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "identifier": "app.wormhole.desktop",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -23,6 +23,6 @@
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico"],
     "resources": { "../../target/release/wormhole-host.exe": "wormhole-host.exe", "../../extension": "extension",
       "../../LICENSE": "licenses/LICENSE.txt", "../../NOTICE": "licenses/NOTICE.txt", "../../THIRD-PARTY-LICENSES.txt": "licenses/THIRD-PARTY-LICENSES.txt" },
-    "windows": { "nsis": { "installMode": "currentUser" } }
+    "windows": { "nsis": { "installMode": "currentUser", "installerHooks": "hooks.nsh" } }
   }
 }

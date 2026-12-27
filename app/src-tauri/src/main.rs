@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod updates;
+
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::time::Duration;
 use tauri::menu::{Menu, MenuItem};
@@ -292,7 +294,8 @@ fn main() {
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
             list, live, speeds, add, video_menu, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
-            diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about
+            diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about,
+            updates::update, updates::check_update, updates::later, updates::install_update, updates::cancel_update
         ])
         .setup(|app| {
             // Overridable so that tests never touch the real list.
@@ -303,6 +306,8 @@ fn main() {
             let m = Manager::open(&data)?;
             app.manage(m.clone());
             app.manage(BrowserSeen::default());
+            app.manage(updates::Updates::new(&data));
+            tauri::async_runtime::spawn(updates::watch(app.handle().clone(), m.clone()));
 
             let host = std::env::current_exe()?.with_file_name("wormhole-host.exe");
             if host.exists()

@@ -40,6 +40,6 @@ Be kind and stay on the subject. Insults, harassment and spam are removed, and r
 
 ## Making a release
 For maintainers:
-1. Set the new version in `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json` and `extension/manifest.json`. Run `cargo check` to update `Cargo.lock`, then commit.
+1. Add a section for the new version to `CHANGELOG.md`. It becomes the release notes, and the app shows it to everyone it offers the update to. Set the new version in `Cargo.toml`, `app/package.json`, `app/src-tauri/tauri.conf.json` and `extension/manifest.json`. Run `cargo check` to update `Cargo.lock`, then commit.
 2. `git tag v0.2.0 && git push origin main v0.2.0`
-3. GitHub builds the installer and creates a draft release. Try the installer, then press Publish.
+3. GitHub builds the installer and creates a draft release. Try the installer, then press Publish. From then on, installed copies offer the update. They need the name `Wormhole-setup.exe` and the text above `<!-- install -->` in the notes, so leave both as they are.

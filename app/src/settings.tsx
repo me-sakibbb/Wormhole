@@ -2,7 +2,7 @@
 import { getVersion } from "@tauri-apps/api/app";
 import { listen } from "@tauri-apps/api/event";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, size, type Finding, type Settings, type Tools } from "./api";
+import { api, size, type Finding, type Settings, type Tools, type Update } from "./api";
 import { Choice, Folder, Icon, Problem } from "./ui";
 import { setTheme, theme, type Theme } from "./theme";
 
@@ -124,7 +124,7 @@ export function BrowserSetup() {
   );
 }
 
-export function SettingsPage({ initial, onSaved, onGuide }: { initial: Settings; onSaved: (s: Settings) => void; onGuide: () => void }) {
+export function SettingsPage({ initial, onSaved, onGuide, onUpdate }: { initial: Settings; onSaved: (s: Settings) => void; onGuide: () => void; onUpdate: (u: Update) => void }) {
   const { s, set, error, setError } = useSettings(initial, onSaved);
   const [proxies, setProxies] = useState(initial.proxies.join("\n"));
   const [version, setVersion] = useState("");
@@ -164,6 +164,10 @@ export function SettingsPage({ initial, onSaved, onGuide }: { initial: Settings;
           <textarea rows={2} value={proxies} onChange={(e) => setProxies(e.target.value)} placeholder="socks5://host:port" spellCheck={false}
             onBlur={() => { const list = proxies.split("\n").map((p) => p.trim()).filter(Boolean); if (list.join("\n") !== s.proxies.join("\n")) set({ proxies: list }); }} /></label>
       </Group>
+      <Group title="Updates">
+        <Toggle label="Tell me about new versions" hint="Asks GitHub a few times a day. Nothing is installed without your click." on={s.check_updates} onChange={(check_updates) => set({ check_updates })} />
+        <CheckNow version={version} onUpdate={onUpdate} />
+      </Group>
       <Group title="About">
         <div className="steps">
           <p>Wormhole {version}. Made by Sakib UL Hasan.</p>
@@ -176,6 +180,20 @@ export function SettingsPage({ initial, onSaved, onGuide }: { initial: Settings;
       </Group>
     </div>
   );
+}
+
+function CheckNow({ version, onUpdate }: { version: string; onUpdate: (u: Update) => void }) {
+  const [state, setState] = useState<"" | "checking" | "newest">("");
+  const [error, setError] = useState("");
+  const check = () => {
+    setState("checking"); setError("");
+    api.checkUpdate().then((u) => { setState(u ? "" : "newest"); if (u) onUpdate(u); }, (e) => { setState(""); setError(String(e)); });
+  };
+  return <>
+    <div className="setting"><span>Wormhole {version}<small role="status">{state === "newest" && "This is the newest version."}</small></span>
+      <button type="button" disabled={state === "checking"} onClick={check}>{state === "checking" ? "Checking" : "Check now"}</button></div>
+    {error && <Problem>Could not check. {error}</Problem>}
+  </>;
 }
 
 function VideoTools() {

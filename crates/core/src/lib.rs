@@ -4,6 +4,7 @@ mod relocate;
 mod secret;
 mod speeds;
 mod store;
+pub mod update;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -13,7 +14,7 @@ use std::sync::{Arc, Mutex};
 pub use speeds::SpeedGraph;
 use store::Store;
 use tokio::sync::{broadcast, watch};
-use tokio_util::sync::CancellationToken;
+pub use tokio_util::sync::CancellationToken;
 use wormhole_engine::limiter::Limiter;
 use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename};
 
@@ -130,6 +131,8 @@ pub struct Settings {
     pub subtitles: Vec<String>,
     /// The setup guide was finished or skipped.
     pub toured: bool,
+    /// Ask GitHub now and then whether there is a newer version.
+    pub check_updates: bool,
 }
 
 impl Default for Settings {
@@ -152,6 +155,7 @@ impl Default for Settings {
             max_height: 0,
             subtitles: vec![],
             toured: false,
+            check_updates: true,
         }
     }
 }

@@ -60,8 +60,14 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - librqbit stays because it beat libtorrent once its peer limit was raised to 500; its default of 128 was slower.
 - Unfinished streams and torrents live in a `*.whwork` folder next to the target (`engine/src/work.rs`).
 
+## Updates
+- `core/src/update.rs` asks GitHub for releases and offers the newest that is published, is no pre-release, and has `Wormhole-setup.exe` with a SHA-256 (`digest`). The news come from `CHANGELOG.md` through the release workflow; the app shows what stands above `<!-- install -->`, for every version the user missed.
+- `app/src-tauri/src/updates.rs` ends all downloads before it starts the installer (`/P /R /UPDATE`), which opens Wormhole again. The popup opens by itself once per version (`update-seen.txt`); after that the entry in the sidebar stays.
+- The browser keeps `wormhole-host.exe` running, so the installer renames it instead of replacing it (`hooks.nsh`).
+- To test: set `WORMHOLE_UPDATES` to the address of a folder with `releases.json`, in GitHub's format, and the installer. Use a build with another identifier and product name, or the user's own copy gets replaced.
+
 ## Interface
-- `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `tour.tsx` (setup guide; it shows the same components as the settings page), `video.tsx` (quality and subtitles; `extension/button.js` has its own copy of this menu), `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
+- `app/src`: `main.tsx` (list and shortcuts), `details.tsx` (side panel and file map), `add.tsx`, `settings.tsx`, `tour.tsx` (setup guide; it shows the same components as the settings page), `video.tsx` (quality and subtitles; `extension/button.js` has its own copy of this menu), `update.tsx` (new versions), `ui.tsx` (shared parts). The extension's `ui.css` repeats the colours of `style.css`; change both.
 - The user wants no gradients, no emojis and no generic decoration. Everything is black, white and grey with one accent, a muted "dusty orange": main button, progress bar, current page and arriving data. Received parts of the file map use the text colour. The user finds bright orange too much.
 - Icons are characters of the icon font that comes with Windows, listed in `ui.tsx`.
 - `extension/button.js` (the button on videos) runs inside websites: `fromButton` in `background.js` must check everything it sends. Its styles are set inline with `!important`; an `all: initial !important` in `:host` once wiped its position.

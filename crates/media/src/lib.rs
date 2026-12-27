@@ -13,6 +13,7 @@ mod ytdlp;
 use hyper::header::HeaderMap;
 pub use login::Cookie;
 use segments::Input;
+pub use segments::small;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};

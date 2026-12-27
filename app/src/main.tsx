@@ -3,11 +3,12 @@ import { getCurrentWindow, ProgressBarStatus } from "@tauri-apps/api/window";
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AddDialog } from "./add";
-import { api, day, duration, size, type Active, type Item, type Settings } from "./api";
+import { api, day, duration, size, type Active, type Item, type Settings, type Update } from "./api";
 import { Details, HISTORY } from "./details";
 import { NetworkPage, SettingsPage } from "./settings";
 import { setTheme, theme } from "./theme";
 import { Tour } from "./tour";
+import { UpdateDialog } from "./update";
 import { Dialog, Icon, IconButton, Menu, pickFolder, type Command, type IconName } from "./ui";
 import "./style.css";
 
@@ -62,6 +63,8 @@ function App() {
   /** Opened again from the settings. The first time, it opens by itself. */
   const [guide, setGuide] = useState(false);
   const touring = !!settings && (guide || !settings.toured);
+  const [update, setUpdate] = useState<Update | null>(null);
+  const [updating, setUpdating] = useState(false);
   const [clearing, setClearing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number; id: number } | null>(null);
   const [toast, setToast] = useState<{ text: string; bad: boolean } | null>(null);
@@ -78,6 +81,12 @@ function App() {
       listen<number>("started", (e) => { setView("All"); setQuery(""); setSelected(e.payload); })];
     return () => stops.forEach((s) => s.then((stop) => stop()));
   }, [refresh, run]);
+  useEffect(() => {
+    const show = (u: Update | null) => { setUpdate(u); if (u?.popup) setUpdating(true); };
+    const stop = listen<Update | null>("update", (e) => show(e.payload));
+    api.update().then((u) => { if (u) show(u); }, () => {});
+    return () => { stop.then((s) => s()); };
+  }, []);
   useEffect(() => {
     if (!toast || toast.bad) return; // Errors stay until dismissed.
     const t = setTimeout(() => setToast(null), 3000);
@@ -176,12 +185,13 @@ function App() {
         {types.length > 0 && <h2>Types</h2>}
         {types.map((c) => tab(c, c, count(c)))}
         <div className="gap" />
+        {update && <button className="update-entry" title={`Update to ${update.version}`} onClick={() => setUpdating(true)}><Icon name="update" /><span>Update to {update.version}</span></button>}
         {tab("Network check", "network")}
         {tab("Settings", "settings")}
       </nav>
       <main>
         {current === "Network check" && <NetworkPage />}
-        {current === "Settings" && settings && <SettingsPage key={String(touring)} initial={settings} onSaved={setSettings} onGuide={() => setGuide(true)} />}
+        {current === "Settings" && settings && <SettingsPage key={String(touring)} initial={settings} onSaved={setSettings} onGuide={() => setGuide(true)} onUpdate={(u) => { setUpdate(u); setUpdating(true); }} />}
         {!page && <>
           <header className="bar">
             <div className="title"><h1>{current === "All" ? "Downloads" : current}</h1>
@@ -225,6 +235,8 @@ function App() {
         if (added.length === 1) setSelected(added[0]);
         else setToast({ text: `${added.length} downloads added.`, bad: false });
       }} />}
+      {/* It waits while the user is doing something else. */}
+      {update && updating && !touring && adding === null && !removing && !clearing && <UpdateDialog update={update} onClose={() => { setUpdating(false); run(api.updateLater()); }} />}
       {removing && <RemoveDialog item={removing} run={run} onClose={() => setRemoving(null)} />}
       {clearing && <Dialog title="Clear finished downloads?" onClose={() => setClearing(false)}>
         <p>They disappear from this list. The files stay where they are.</p>

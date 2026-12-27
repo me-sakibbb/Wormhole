@@ -20,7 +20,10 @@ export interface Settings {
   bond: boolean; edges: boolean; race_protocols: boolean; proxies: string[]; max_height: number; subtitles: string[];
   /** The setup guide was finished or skipped. */
   toured: boolean;
+  check_updates: boolean;
 }
+/** A newer version of Wormhole. `popup` is false once the user has closed its window. */
+export interface Update { version: string; size: number; news: { version: string; text: string }[]; popup: boolean }
 export interface Tools { ytdlp: string | null; deno: string | null; ffmpeg: string | null }
 export interface Finding { good: boolean; title: string; detail: string; fix: string | null }
 export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[]; kind?: Kind; pick?: Pick }
@@ -59,6 +62,11 @@ export const api = {
   extensionPath: () => invoke<string>("extension_path"),
   browserSeen: () => invoke<boolean>("browser_seen"),
   about: (page: "source" | "licenses") => invoke("about", { page }),
+  update: () => invoke<Update | null>("update"),
+  checkUpdate: () => invoke<Update | null>("check_update"),
+  updateLater: () => invoke("later"),
+  installUpdate: () => invoke("install_update"),
+  cancelUpdate: () => invoke("cancel_update"),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),
 };
 
