@@ -1,0 +1,98 @@
+# Measures Wormhole against other open-source download managers. Started by hand.
+# Every test has a machine of its own. On each machine the programs take turns.
+name: Benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Runs per program
+        default: "5"
+permissions:
+  contents: read
+env:
+  GOPEED: v2.0.0
+  MOTRIX: 2.7.2
+  AB: 1.12.0
+  ARIA2: 1.37.0
+jobs:
+  prepare:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable --no-self-update
+      - run: cargo build --locked --release -p wormhole-cli -p wormhole-testserver
+      - uses: actions/checkout@v7
+        with:
+          repository: GopeedLab/gopeed
+          ref: ${{ env.GOPEED }}
+          path: gopeed
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: gopeed/go.mod
+          cache: false
+      - name: Collect the programs
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p tools/ours
+          cp target/release/wormhole.exe target/release/wormhole-testserver.exe tools/ours
+          (cd gopeed && go build -o ../tools/gopeed.exe ./cmd/gopeed)
+          gh release download "v$MOTRIX" -R agalwood/Motrix -p "Motrix-$MOTRIX-win.zip"
+          gh release download "v$AB" -R amir1376/ab-download-manager -p "ABDownloadManager_${AB}_windows_x64.zip"
+          gh release download "release-$ARIA2" -R aria2/aria2 -p "*win-64bit*.zip"
+          7z x "Motrix-$MOTRIX-win.zip" -otools/motrix "resources/extra/*" > /dev/null
+          7z x ABDownloadManager_*.zip -otools/ab > /dev/null
+          7z e aria2-*.zip -otools aria2c.exe -r > /dev/null
+          ls tools tools/*
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tools
+          path: tools
+          retention-days: 3
+  measure:
+    needs: prepare
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        settings: [highest, default]
+        test:
+          - The site limits each connection
+          - Same, with a 1 GB file
+          - Same, with a 3 GB file
+          - Same, with 100 ms delay
+          - Same, and connections keep breaking
+          - Same, and 1 in 5 connections is very slow
+          - Same, and at most 6 connections
+          - Your own connection is the limit (100 Mbit/s)
+          - Your own connection is the limit (1 Gbit/s), 1 GB
+          - Nothing limits the speed, 1 GB
+          - web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: tools
+          path: tools
+      - name: Measure
+        shell: bash
+        env:
+          TEST: ${{ matrix.test }}
+          RUNS: ${{ inputs.runs }}
+        run: |
+          mkdir -p target/release && cp tools/ours/* target/release
+          if [ "$TEST" = web ]; then what=(--web); else what=(--only "$TEST"); fi
+          if [ "${{ matrix.settings }}" = default ]; then what+=(--defaults); fi
+          python scripts/compare.py "result-${{ matrix.settings }}-${{ strategy.job-index }}.json" --runs "$RUNS" "${what[@]}" \
+            --aria2 tools/aria2c.exe --gopeed tools/gopeed.exe --motrix tools/motrix --ab tools/ab/ABDownloadManager
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: result-${{ matrix.settings }}-${{ strategy.job-index }}
+          path: result-*.json

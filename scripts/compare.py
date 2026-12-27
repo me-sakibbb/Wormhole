@@ -1,6 +1,7 @@
 """Compares Wormhole with other download managers on the local test server.
 
-usage: compare.py OUT.json [--runs N] [--only TEXT] [--aria2 PATH] [--idm] [--fdm] [--jd]
+usage: compare.py OUT.json [--runs N] [--only TEXT] [--web] [--defaults]
+                  [--aria2 PATH] [--gopeed PATH] [--motrix FOLDER] [--ab FOLDER] [--idm] [--fdm] [--jd]
 
 The programs take turns, and the contents of every file are checked. Windows only.
 Prepare them first, each at its own maximum of connections per file:
@@ -8,6 +9,12 @@ Prepare them first, each at its own maximum of connections per file:
   FDM          uses at most 15. Must be running. Its download folder must be the one in FDM_DIR.
   JDownloader  Advanced Settings: GeneralSettings Max Chunks Per File 20, RemoteAPI Deprecated Api
                Enabled on (localhost only, port 3128). Must be running.
+  Gopeed       PATH is its command line program, built from cmd/gopeed of its source. Up to 256.
+  Motrix       FOLDER is the unpacked zip. Its own aria2 runs with the options of its "maximum" profile: 64.
+  AB Download Manager  FOLDER is the unpacked zip. This script writes its settings, with 256 connections, and
+               starts it. Use it only on a PC where nobody uses that program, such as GitHub's.
+--defaults leaves each program at the connections it uses when nobody changes a setting.
+--web downloads files from large public servers instead. The line of the PC decides those results.
 The clock starts when a program is told to begin. JDownloader first inspects a link, which is not counted.
 """
 import argparse, ctypes, hashlib, json, os, shutil, statistics, subprocess, tempfile, time, urllib.parse, urllib.request
@@ -35,6 +42,14 @@ SCENARIOS = {
     "Nothing limits the speed, 3 GB": (3000 * MB, ""),
     # Last, because JDownloader stays careful with an address that has refused connections.
     "Same, and at most 6 connections": (100 * MB, "cap=2500000&maxconn=6"),
+}
+
+
+# Large companies' servers only, so that nobody's small server has to carry the test.
+WEB = {
+    "Linux source code, kernel.org": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz",
+    "Go, Google": "https://dl.google.com/go/go1.24.0.windows-amd64.zip",
+    "Firefox, Mozilla": "https://ftp.mozilla.org/pub/firefox/releases/140.0/win64/en-US/Firefox%20Setup%20140.0.msi",
 }
 
 
@@ -148,6 +163,39 @@ class JDownloader:
                 self.call(f"{api}/removeLinks", [x["uuid"] for x in links], [])
 
 
+class AbDownloadManager:
+    API = "http://127.0.0.1:15151"
+
+    def __init__(self, folder, connections):
+        config = Path.home() / ".abdm" / "config"
+        config.mkdir(parents=True, exist_ok=True)
+        # An unfinished file gets another name, so that the right name means it is complete.
+        (config / "appSettings.json").write_text(json.dumps({
+            "threadCount": connections, "appendExtensionToIncompleteDownloads": True, "autoStartOnBoot": False,
+            "showDownloadProgressDialog": False, "showDownloadCompletionDialog": False, "notificationSound": False}))
+        self.p = subprocess.Popen([Path(folder) / "ABDownloadManager.exe", "--background"])
+        for _ in range(60):
+            time.sleep(1)
+            try:
+                urllib.request.urlopen(f"{self.API}/queues", timeout=5).read()
+                break
+            except OSError:
+                pass  # Still starting.
+        else:
+            raise SystemExit("AB Download Manager did not start")
+        time.sleep(5)
+
+    def get(self, url, name, d, size):
+        body = json.dumps({"downloadSource": {"type": "http", "link": url}, "folder": d, "name": name, "startDownload": True})
+        ask = urllib.request.Request(f"{self.API}/start-headless-download", body.encode(), {"Content-Type": "application/json"})
+        t = time.perf_counter()
+        urllib.request.urlopen(ask, timeout=20).read()
+        return arrived(f"{d}/{name}", size, t), Path(d) / name
+
+    def tidy(self, failed):
+        pass
+
+
 def close_windows(title):
     user = ctypes.windll.user32
 
@@ -162,16 +210,17 @@ def close_windows(title):
     user.EnumWindows(visit, 0)
 
 
-def once(tool, base, query, size, want):
+def once(tool, base, query, size, want, url=None):
     global LIMIT
     LIMIT = max(90, size // (12 * MB))
     # An SSD is fast only for the first few GB. This lets it recover, so that nobody pays for the program before.
     time.sleep(size / MB / 150)
     d = tempfile.mkdtemp(prefix="whbench")
-    name = os.path.basename(d) + ".bin"
+    # Some programs always take the name from the address.
+    name = urllib.parse.unquote(url.rsplit("/", 1)[1]) if url else os.path.basename(d) + ".bin"
     t = None
     try:
-        t, path = tool.get(f"{base}/{name}?size={size}&{query}", name, d, size)
+        t, path = tool.get(url or f"{base}/{name}?size={size}&{query}", name, d, size)
         if t:
             time.sleep(0.3)
             if digest(path) != want:
@@ -187,7 +236,10 @@ def main():
     ap.add_argument("out")
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--only", default="")
-    ap.add_argument("--aria2")
+    ap.add_argument("--web", action="store_true")
+    ap.add_argument("--defaults", action="store_true")
+    for n in ("aria2", "gopeed", "motrix", "ab"):
+        ap.add_argument(f"--{n}")
     for n in ("idm", "fdm", "jd"):
         ap.add_argument(f"--{n}", action="store_true")
     a = ap.parse_args()
@@ -196,15 +248,56 @@ def main():
         FDM_DIR.mkdir(exist_ok=True)
         tools["Free Download Manager"] = Fdm()
     if a.aria2:
-        tools["aria2"] = Command(lambda u, n, d: [a.aria2, "-q", "-x16", "-s16", "-k1M", "--file-allocation=none", "-d", d, "-o", n, u])
+        many = [] if a.defaults else ["-x16", "-s16", "-k1M", "--file-allocation=none"]
+        tools["aria2"] = Command(lambda u, n, d: [a.aria2, "-q", *many, "-d", d, "-o", n, u])
+    if a.gopeed:
+        tools["Gopeed"] = Command(lambda u, n, d: [a.gopeed, "-C", "16" if a.defaults else "256", "-D", d, u])
+    if a.motrix:
+        extra = Path(a.motrix) / "resources" / "extra"
+        # Its profiles "auto", which is the default, and "maximum".
+        profile = ["-s16", "-k4M", "--disk-cache=32M"] if a.defaults else ["-s64", "-k1M", "--disk-cache=64M"]
+        tools["Motrix"] = Command(lambda u, n, d: [extra / "win32" / "x64" / "aria2c.exe", f"--conf-path={extra / 'aria2.conf'}", "-q", "-x64", *profile,
+                                                   "--file-allocation=none", "-d", d, "-o", n, u])
+    if a.ab:
+        tools["AB Download Manager"] = AbDownloadManager(a.ab, 8 if a.defaults else 256)
     if a.jd:
         tools["JDownloader"] = JDownloader()
     if a.idm:
         tools["IDM"] = Idm()
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # Keeps the PC awake until this ends.
-    results, sums = {}, {}
+    results, sums, used = {}, {}, {}
+
+    def turns(label, get):
+        times = {n: [] for n in tools}
+        for i in range(a.runs):
+            order = list(tools.items())
+            for name, tool in order[i % len(order):] + order[: i % len(order)]:
+                times[name].append(get(tool))
+        results[label] = times
+        for name, ts in times.items():
+            good = [t for t in ts if t]
+            print(f"{label:46} {name:22} {statistics.median(good) if good else float('nan'):6.2f} s  {len(good)}/{len(ts)}  {ts}", flush=True)
+        Path(a.out).write_text(json.dumps({"connections": used, "seconds": results}, indent=1))
+
+    if a.web:
+        for label, url in WEB.items():
+            if a.only in label:
+                with urllib.request.urlopen(url) as r:
+                    data = r.read()
+                turns(label, lambda tool: once(tool, None, None, len(data), hashlib.sha256(data).hexdigest(), url))
+        return
+    # Shows that every program really has the setting it should have.
+    for name, tool in tools.items():
+        with Server() as s:
+            size = 200 * MB
+            with urllib.request.urlopen(f"{s.base}/f.bin?size={size}") as r:
+                want = hashlib.sha256(r.read()).hexdigest()
+            once(tool, s.base, "cap=2500000", size, want)
+            with urllib.request.urlopen(f"{s.base}/stats") as r:
+                used[name] = json.loads(r.read())["connections"]
+    print("connections opened for 200 MB:", used, flush=True)
     for label, (size, query) in SCENARIOS.items():
-        if a.only not in label:
+        if a.only != label and (a.only not in label or a.only in SCENARIOS):
             continue
         with Server() as s:
             if size not in sums:
@@ -212,16 +305,7 @@ def main():
                 with urllib.request.urlopen(f"{s.base}/f.bin?size={size}") as r:
                     while part := r.read(1 << 20):
                         sums[size].update(part)
-            times = {n: [] for n in tools}
-            for i in range(a.runs):
-                order = list(tools.items())
-                for name, tool in order[i % len(order):] + order[: i % len(order)]:
-                    times[name].append(once(tool, s.base, query, size, sums[size].hexdigest()))
-        results[label] = times
-        for name, ts in times.items():
-            good = [t for t in ts if t]
-            print(f"{label:46} {name:22} {statistics.median(good) if good else float('nan'):6.2f} s  {len(good)}/{len(ts)}  {ts}", flush=True)
-        Path(a.out).write_text(json.dumps({"seconds": results}, indent=1))
+            turns(label, lambda tool: once(tool, s.base, query, size, sums[size].hexdigest()))
 
 
 if __name__ == "__main__":
