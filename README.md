@@ -6,7 +6,7 @@
 
 A fast, free and open-source download manager for Windows.<br>It opens many connections per file and tunes itself while it runs.
 
-<a href="https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe"><img src="docs/download.svg" width="340" alt="Download for Windows"></a>
+<a href="https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe"><img src="docs/download.svg" width="230" alt="Download for Windows"></a>
 
 Windows 10 or 11, 64-bit · 8 MB · no administrator rights needed
 
@@ -22,6 +22,7 @@ Windows 10 or 11, 64-bit · 8 MB · no administrator rights needed
 - Takes over downloads from Chrome and Edge
 - Resumes after a pause, a lost connection or a crash
 - Shows the speed over the whole download, and which part of the file is arriving
+- Tells you about new versions and installs them with one click
 - No adverts, no account, no tracking
 
 ## Install
@@ -30,7 +31,11 @@ Windows 10 or 11, 64-bit · 8 MB · no administrator rights needed
 3. A short guide opens the first time. It covers the theme, the download folder, sorting by type, connecting Chrome or Edge, video tools and extra speed. You can skip it, and open it again from the top of Settings.
 
 ### Update
-Quit Wormhole from its icon beside the clock and run the new installer. Then press the reload button of the extension on the browser's extensions page.
+From version 0.3.0 on, Wormhole tells you when there is a new version, shows what is new and installs it when you press "Download and install". Unfinished downloads go on afterwards. To look for a new version yourself, or to turn this off, open Settings, "Updates". What changed is also listed in the [changelog](CHANGELOG.md).
+
+With an older version, quit Wormhole from its icon beside the clock and run the new [installer](https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe).
+
+After either way, press the reload button of the extension on the browser's extensions page.
 
 ## How to use it
 ### Downloads from the browser
