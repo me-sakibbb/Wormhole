@@ -65,7 +65,7 @@ pub struct Options {
     pub adaptive: bool,
     /// Open all connections as soon as short readings show that the site limits each of them.
     pub quick_climb: bool,
-    /// Begin with four times the connections on servers that are near but slow to reply.
+    /// Begin with eight times the connections on servers that are near but slow to reply.
     pub bold_start: bool,
     /// Use every address the server name resolves to.
     pub all_addresses: bool,

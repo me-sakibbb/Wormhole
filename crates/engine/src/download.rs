@@ -34,6 +34,8 @@ const FIRST_TICKS: Duration = Duration::from_millis(10);
 /// A reply that takes this much longer than the way to the server makes every step of the
 /// search for the best number of connections expensive, so it begins further up.
 const SLOW_REPLY: Duration = Duration::from_millis(50);
+/// Bytes per second.
+const SLOW_LINE: f64 = 30e6;
 /// Extra routes are not worth looking for below this size.
 const DISCOVER_FROM: u64 = 8 << 20;
 const SAVE_EVERY: Duration = Duration::from_secs(3);
@@ -381,7 +383,9 @@ impl Job {
         let start = if o.adaptive { known.unwrap_or(o.start_connections) } else { o.start_connections };
         let slow = p.cost.saturating_sub(p.conn.distance * 2) >= SLOW_REPLY;
         let bold = o.bold_start && o.adaptive && slow && known.is_none();
-        let start = if bold { start * 4 } else { start };
+        // On a line known to be slow, many connections only get in each other's way.
+        let slow_line = || o.remember_hosts && hosts::line_to(p.conn.route.addr).and_then(|l| hosts::recall_line(&l)).is_some_and(|l| l < SLOW_LINE);
+        let start = if bold { start * if slow_line() { 4 } else { 8 } } else { start };
         let mut ctl = Controller::new(Instant::now(), start, o.max_connections, !o.adaptive);
         let single = self.heeds_limits() && hosts::limits_links(&host);
         if o.quick_climb {
