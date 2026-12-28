@@ -174,6 +174,7 @@ export function SettingsPage({ initial, onSaved, onGuide, onUpdate }: { initial:
           <p className="note">Copyright © 2026 Sakib UL Hasan. Free software under the GNU GPL, version 3: you may share and change it under the same terms. It comes without any warranty.</p>
           <div className="buttons">
             <button type="button" onClick={() => about("source")}>Source code</button>
+            <button type="button" title="Opens the project's page, where you can press Star" onClick={() => about("source")}>Star on GitHub</button>
             <button type="button" onClick={() => about("licenses")}><Icon name="folder" />Licenses</button>
           </div>
         </div>
