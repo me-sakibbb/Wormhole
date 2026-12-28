@@ -142,7 +142,7 @@ impl Default for Options {
             memory: 512 << 20,
             writer_threads: 4,
             unbuffered: true,
-            cached_up_to: 1 << 30,
+            cached_up_to: 4 << 30,
             sparse_cached: true,
             unmark_later: true,
             early_tls: true,

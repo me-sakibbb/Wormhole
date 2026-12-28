@@ -118,7 +118,7 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     buffered: bool,
     /// Files up to this many MiB use the Windows file cache
-    #[arg(long, default_value_t = 1024, help_heading = "Benchmarking")]
+    #[arg(long, default_value_t = 4096, help_heading = "Benchmarking")]
     cached_up_to: u64,
     #[arg(long, help_heading = "Benchmarking")]
     no_sparse_cached: bool,
