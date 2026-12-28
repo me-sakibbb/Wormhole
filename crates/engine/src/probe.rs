@@ -119,7 +119,7 @@ pub async fn probe_part(
         let found = resolve(&url).await;
         mark(|| format!("looked up {}", url.host_str().unwrap_or_default()));
         let addrs = found.as_deref().unwrap_or_default().to_vec();
-        let waiting = if warm { crate::warm::take(&url).await } else { None };
+        let waiting = crate::warm::take(&url, warm, ahead.is_some_and(|a| a.keep)).await;
         let more = |conn: &Conn| ahead.map(|a| Spares::open(&url, &conn.route, a, hop > 0)).unwrap_or_default();
         // The server may close a waiting connection just as it is used; then connect as usual.
         let early = match waiting {

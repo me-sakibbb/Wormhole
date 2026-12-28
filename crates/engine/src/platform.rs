@@ -92,14 +92,45 @@ static LATER: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mu
 /// Removes the sparse mark in the background. Windows first writes the whole file to disk for that.
 pub fn unmark_later(path: &Path) {
     let path = path.to_path_buf();
-    let work = std::thread::spawn(move || {
-        if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
-            set_sparse(&f, false);
-        }
-    });
+    if let Some(files) = POSTPONED.lock().unwrap().as_mut() {
+        files.push(path);
+        return;
+    }
+    let work = std::thread::spawn(move || unmark(&path));
     let mut all = LATER.lock().unwrap();
     all.retain(|w| !w.is_finished());
     all.push(work);
+}
+
+pub fn unmark(path: &Path) {
+    if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
+        set_sparse(&f, false);
+    }
+}
+
+static POSTPONED: std::sync::Mutex<Option<Vec<std::path::PathBuf>>> = std::sync::Mutex::new(None);
+
+/// From now on `unmark_later` only collects the files, for a program that ends right away: a
+/// process cannot end while one of its threads waits for the disk.
+pub fn postpone() {
+    POSTPONED.lock().unwrap().get_or_insert_default();
+}
+
+/// The files collected since `postpone`.
+pub fn postponed() -> Vec<std::path::PathBuf> {
+    POSTPONED.lock().unwrap().as_mut().map(std::mem::take).unwrap_or_default()
+}
+
+/// Programs started from now on do not hold on to this one's output. Whoever reads it would
+/// otherwise wait for them too.
+#[cfg(windows)]
+pub fn keep_output_to_itself() {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{HANDLE_FLAG_INHERIT, SetHandleInformation};
+    for h in [std::io::stdin().as_raw_handle(), std::io::stdout().as_raw_handle(), std::io::stderr().as_raw_handle()] {
+        // SAFETY: an invalid handle only makes the call fail.
+        unsafe { SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0) };
+    }
 }
 
 /// Lets the work of `unmark_later` end. For a program that is about to close.

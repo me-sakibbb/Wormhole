@@ -22,6 +22,9 @@ enum Command {
     Networks,
     /// Fetch or update the helper programs for video pages
     Tools,
+    /// Removes the sparse mark of finished files. `get` starts this, so that it can end sooner.
+    #[command(hide = true)]
+    Unmark { files: Vec<PathBuf> },
 }
 
 #[derive(Args)]
@@ -104,6 +107,8 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     no_preconnect: bool,
     #[arg(long, help_heading = "Benchmarking")]
+    no_keep_connections: bool,
+    #[arg(long, help_heading = "Benchmarking")]
     no_mirrors: bool,
     /// Take torrents from peers only
     #[arg(long, help_heading = "Benchmarking")]
@@ -148,6 +153,10 @@ async fn main() {
     mark(|| "program started".into());
     let a = match Cli::parse().command {
         Command::Get(a) => a,
+        Command::Unmark { files } => {
+            files.iter().for_each(|f| wormhole_engine::platform::unmark(f));
+            return;
+        }
         Command::Networks => {
             for n in wormhole_engine::nic::list() {
                 println!("{} | IPv4 {:?} | IPv6 {:?}", n.name, n.v4, n.v6);
@@ -204,6 +213,7 @@ async fn main() {
         bounded_start: a.bounded_start,
         warm: a.warm,
         preconnect: !a.no_preconnect,
+        keep_connections: !a.no_keep_connections,
         writer_threads: a.writers,
         unbuffered: !a.buffered,
         cached_up_to: a.cached_up_to << 20,
@@ -227,6 +237,7 @@ async fn main() {
     if !a.quiet {
         tokio::spawn(show(rx));
     }
+    wormhole_engine::platform::postpone();
     if a.warm && let Ok(url) = url::Url::parse(&req.url) {
         wormhole_engine::warm::warm(&url).await;
     }
@@ -291,7 +302,24 @@ async fn main() {
             std::process::exit(1);
         }
     }
-    wormhole_engine::platform::finish_later_work();
+    finish_elsewhere();
+}
+
+/// Leaves the sparse marks to another process. Removing them waits for the disk, and the file is
+/// complete without that.
+fn finish_elsewhere() {
+    let files = wormhole_engine::platform::postponed();
+    if files.is_empty() {
+        return;
+    }
+    #[cfg(windows)]
+    wormhole_engine::platform::keep_output_to_itself();
+    let Ok(me) = std::env::current_exe() else { return };
+    let mut c = std::process::Command::new(me);
+    c.arg("unmark").args(files).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000); // No window.
+    let _ = c.spawn();
 }
 
 /// Downloads one file after the other, like a program that is already open.

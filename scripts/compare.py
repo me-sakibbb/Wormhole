@@ -142,7 +142,7 @@ class Service:
     def __init__(self, port, args):
         # A folder of its own for whatever it stores.
         self.p = subprocess.Popen(args, cwd=tempfile.mkdtemp(prefix="whservice"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        self.c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        self.c = http.client.HTTPConnection("127.0.0.1", port, timeout=900)  # A busy disk can hold up its answers.
         for _ in range(100):
             time.sleep(0.2)
             try:
@@ -316,7 +316,7 @@ class AbDownloadManager:
         body = json.dumps({"downloadSource": {"type": "http", "link": url}, "folder": d, "name": name, "startDownload": True})
         ask = urllib.request.Request(f"{self.API}/start-headless-download", body.encode(), {"Content-Type": "application/json", **self.KEY})
         t = time.perf_counter()
-        urllib.request.urlopen(ask, timeout=20).read()
+        urllib.request.urlopen(ask, timeout=900).read()
         return arrived(f"{d}/{name}", size, t), Path(d) / name
 
     def tidy(self, failed):
@@ -365,7 +365,7 @@ def disk_speed(size=1000 * MB):
 
 def once(tool, base, query, size, want, url=None):
     global LIMIT
-    LIMIT = max(90, size // (5 * MB))  # aria2 as installed gets 7.5 MB/s where each connection is limited.
+    LIMIT = min(900, max(240, size // (2 * MB)))  # aria2 as installed uses one connection, so 1 GB at 2.5 MB/s takes it 400 s.
     # Windows is still writing the previous file when that download has long ended, and an SSD is fast only
     # for the first few GB. This lets both finish, so that nobody pays for the program before.
     time.sleep(0.5 + 1.5 * size / MB / min(DISK, 150))
@@ -378,7 +378,9 @@ def once(tool, base, query, size, want, url=None):
         if t:
             time.sleep(0.3)
             if not path.exists():
-                raise SystemExit(f"{type(tool).__name__}: the file is gone, there is {os.listdir(d)}")
+                print(f"{type(tool).__name__}: the finished file has gone, there is {os.listdir(d)}; counts as failed", flush=True)
+                t = None
+                return None
             if digest(path) != want:
                 raise SystemExit(f"{type(tool).__name__}: wrong contents, or looked at too early")
         return t and round(t, 3)

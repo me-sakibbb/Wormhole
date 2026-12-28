@@ -95,6 +95,8 @@ pub struct Options {
     pub warm: bool,
     /// Open the other starting connections while the first request waits for its answer.
     pub preconnect: bool,
+    /// Leave a few connections open for the next download from the same site. Needs `preconnect`.
+    pub keep_connections: bool,
     /// Bytes of RAM for data waiting to be written.
     pub memory: usize,
     pub writer_threads: usize,
@@ -139,6 +141,7 @@ impl Default for Options {
             bounded_start: false,
             warm: true,
             preconnect: true,
+            keep_connections: true,
             memory: 512 << 20,
             writer_threads: 4,
             unbuffered: true,

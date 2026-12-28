@@ -236,7 +236,7 @@ impl Job {
 
     async fn probe(&self, offset: u64) -> Result<Probe> {
         let o = &self.opts;
-        let ahead = o.preconnect.then_some(Ahead { start: o.start_connections, remember: o.remember_hosts && o.adaptive });
+        let ahead = o.preconnect.then_some(Ahead { start: o.start_connections, remember: o.remember_hosts && o.adaptive, keep: o.keep_connections });
         tokio::select! {
             p = probe_part(&self.url, &self.headers, offset, self.first_part(), &o.proxies, o.warm, ahead) => p,
             _ = self.cancel.cancelled() => Err(Error::Cancelled),
@@ -432,6 +432,7 @@ impl Job {
             refused: Mutex::new(None),
             cut_off: Mutex::new(None),
             spares: Mutex::new(if resumable && !single { p.spares } else { Spares::default() }),
+            keep: o.keep_connections,
             no_ranges: AtomicBool::new(false),
             first_alive: AtomicBool::new(true),
         });
@@ -751,6 +752,8 @@ struct Ctx {
     cut_off: Mutex<Option<Instant>>,
     /// Opened during the first request.
     spares: Mutex<Spares>,
+    /// Leave free connections open at the end.
+    keep: bool,
     no_ranges: AtomicBool,
     first_alive: AtomicBool,
 }
@@ -821,6 +824,7 @@ impl Ctx {
     /// Handles a connection that failed before delivering data.
     async fn refused(&self, id: RouteId, error: Error, wait: Option<Duration>) {
         let worked = self.routes.failed(id);
+        mark(|| format!("refused with {} connections busy: {error}", self.reading.load(Relaxed)));
         if !worked && !self.routes.is_primary(id) {
             return; // Only a trial of an extra route, which is now ruled out.
         }
@@ -1203,6 +1207,12 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         } else if matches!(end, End::Broken(_) | End::Eof) {
             ctx.pause(Duration::from_millis(100)).await;
         }
+    }
+    if let Some((conn, lease)) = idle
+        && ctx.keep
+        && lease.route.source == 0
+    {
+        crate::warm::keep(&ctx.sources.read().unwrap()[0].url, conn);
     }
 }
 
