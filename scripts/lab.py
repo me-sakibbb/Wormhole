@@ -32,6 +32,7 @@ def main():
     ap.add_argument("--old")
     ap.add_argument("variants", nargs="+")
     a = ap.parse_args()
+    compare.DISK = compare.disk_speed()
     kinds = {}
     for v in a.variants:
         name, _, switches = v.partition("=")

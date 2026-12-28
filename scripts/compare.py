@@ -29,6 +29,7 @@ IDM = r"C:\Program Files (x86)\Internet Download Manager\IDMan.exe"
 FDM = r"C:\Program Files\Softdeluxe\Free Download Manager\fdm.exe"
 JD = r"C:\Program Files\JDownloader\JDownloader2.exe"
 FDM_DIR = Path(tempfile.gettempdir()) / "whbench-fdm"
+DISK = 150  # What this machine's disk writes, in MB/s. Measured at the start.
 LIMIT = 90  # Seconds per download; longer for files above 1 GB.
 MB = 1_000_000
 SCENARIOS = {
@@ -346,11 +347,28 @@ def known(url):
     return size, sha.hexdigest()
 
 
+def disk_speed(size=1000 * MB):
+    """MB/s for data that has really reached the disk downloads go to."""
+    data = os.urandom(10 * MB)
+    d = tempfile.mkdtemp(prefix="whdisk")
+    try:
+        t = time.perf_counter()
+        with open(f"{d}/f", "wb") as f:
+            for _ in range(size // len(data)):
+                f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        return size / MB / (time.perf_counter() - t)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
 def once(tool, base, query, size, want, url=None):
     global LIMIT
     LIMIT = max(90, size // (5 * MB))  # aria2 as installed gets 7.5 MB/s where each connection is limited.
-    # An SSD is fast only for the first few GB. This lets it recover, so that nobody pays for the program before.
-    time.sleep(size / MB / 150)
+    # Windows is still writing the previous file when that download has long ended, and an SSD is fast only
+    # for the first few GB. This lets both finish, so that nobody pays for the program before.
+    time.sleep(0.5 + 1.5 * size / MB / min(DISK, 150))
     d = tempfile.mkdtemp(prefix="whbench")
     # Some programs always take the name from the address.
     name = urllib.parse.unquote(url.rsplit("/", 1)[1]) if url else os.path.basename(d) + ".bin"
@@ -406,6 +424,9 @@ def main():
         tools["JDownloader"] = JDownloader()
     if a.idm:
         tools["IDM"] = Idm()
+    global DISK
+    DISK = round(disk_speed())
+    print(f"the disk writes {DISK} MB/s", flush=True)
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # Keeps the PC awake until this ends.
     results, sums, used = {}, {}, {}
 
@@ -419,7 +440,7 @@ def main():
         for name, ts in times.items():
             good = [t for t in ts if t]
             print(f"{label:46} {name:22} {statistics.median(good) if good else float('nan'):6.2f} s  {len(good)}/{len(ts)}  {ts}", flush=True)
-        Path(a.out).write_text(json.dumps({"connections": used, "seconds": results}, indent=1))
+        Path(a.out).write_text(json.dumps({"disk": DISK, "connections": used, "seconds": results}, indent=1))
 
     if a.web:
         for label, url in WEB[a.only or "web"].items():
