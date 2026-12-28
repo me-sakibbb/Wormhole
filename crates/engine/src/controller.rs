@@ -172,8 +172,14 @@ impl Controller {
         let ramp = matches!(self.phase, Phase::Ramp);
         let quick = self.quick.filter(|_| ramp);
         let settle = if quick.is_some() { Duration::ZERO } else { Duration::from_millis(if ramp { 300 } else { 1000 }) };
-        let ready = connected * 10 >= self.target * 8 && at_level >= settle;
+        // A surplus connection first finishes its piece. Until then the speed is that of the old
+        // level, and fewer connections would seem to be just as good.
+        let leaving = matches!(self.phase, Phase::Trial { base, .. } if self.target < base) && connected > self.target;
+        let ready = connected * 10 >= self.target * 8 && at_level >= settle && !leaving;
         if self.window.is_none() {
+            if leaving && at_level < Duration::from_secs(30) {
+                return;
+            }
             if ready || at_level >= Duration::from_secs(3) {
                 self.window = Some((now, bytes));
             }
@@ -350,6 +356,25 @@ mod tests {
         }
         assert_eq!(c.best(None), Some(32));
         assert_eq!(c.best(Some(64)), Some(64));
+    }
+
+    #[test]
+    fn fewer_connections_are_judged_once_the_others_have_left() {
+        let t0 = Instant::now();
+        let mut c = Controller::new(t0, 16, 128, false);
+        c.limit_hit(t0, 6, Duration::from_secs(1000));
+        let (mut bytes, mut connected, mut below) = (0, 6, 0);
+        for i in 1..1200u64 {
+            // Each has a limit of its own and takes 6 s to finish its piece.
+            bytes += connected as u64 * 250_000;
+            c.tick(t0 + Duration::from_millis(100 * i), bytes, connected);
+            if c.target() >= connected || i % 60 == 0 {
+                connected = c.target();
+            }
+            assert!(c.target() >= 5, "{i}");
+            below += usize::from(connected < 6);
+        }
+        assert!(below < 200, "{below}");
     }
 
     #[test]

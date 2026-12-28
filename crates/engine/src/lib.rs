@@ -109,6 +109,9 @@ pub struct Options {
     pub sparse_cached: bool,
     /// Hand over the file before its sparse mark is removed, which waits for the disk.
     pub unmark_later: bool,
+    /// Rename the finished file through a handle opened at the start. While Windows writes a file
+    /// to disk, opening and closing it take long.
+    pub quick_finish: bool,
     /// Load the certificates while the server is being looked up.
     pub early_tls: bool,
     pub remember_hosts: bool,
@@ -148,6 +151,7 @@ impl Default for Options {
             cached_up_to: 4 << 30,
             sparse_cached: true,
             unmark_later: true,
+            quick_finish: true,
             early_tls: true,
             remember_hosts: true,
             fail_fast: false,

@@ -128,14 +128,17 @@ pub fn place(from: &Path, dir: &Path, name: &str) -> io::Result<PathBuf> {
 }
 
 /// Gives a finished part file the name it has claimed, or another if that was taken meanwhile.
-pub fn settle(part: &Path, target: &Path) -> io::Result<PathBuf> {
+/// `open` comes from `platform::open_to_rename`.
+pub fn settle(part: &Path, open: Option<&fs::File>, target: &Path) -> io::Result<PathBuf> {
     let _names = names();
     let path = if target.exists() {
         unique(target.parent().unwrap_or(Path::new("")), &target.file_name().unwrap_or_default().to_string_lossy())
     } else {
         target.to_path_buf()
     };
-    crate::platform::rename(part, &path)?;
+    if !open.is_some_and(|f| crate::platform::rename_open(f, &path).is_ok()) {
+        crate::platform::rename(part, &path)?;
+    }
     Ok(path)
 }
 
@@ -184,7 +187,7 @@ mod tests {
                         place(&work, dir, "film.mp4").unwrap();
                     } else {
                         let target = claim(dir, "film.mp4").unwrap();
-                        settle(&with_suffix(&target, PART), &target).unwrap();
+                        settle(&with_suffix(&target, PART), None, &target).unwrap();
                         fs::remove_file(work).unwrap();
                     }
                 });

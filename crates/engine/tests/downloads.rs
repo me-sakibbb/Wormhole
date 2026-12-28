@@ -253,6 +253,22 @@ async fn finished_files_do_not_stay_sparse() {
     assert!(!sparse(&o));
 }
 
+/// Windows refuses to start a program that somebody has open for writing.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_file_can_be_started_at_once() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    for i in 0..5 {
+        let r = Request { name: Some(format!("{i}.exe")), ..request(&s, &format!("size={}", 60 * MB), &d) };
+        let o = get(r, options()).await.unwrap();
+        let read_and_delete = 5;
+        std::fs::OpenOptions::new().read(true).share_mode(read_and_delete).open(&o.path).unwrap();
+        let mark = std::fs::read_to_string(format!("{}:Zone.Identifier", o.path.display())).unwrap();
+        assert!(mark.contains("ZoneId=3"), "{mark}");
+    }
+}
+
 /// The first reply is open-ended, so its connection carries on from piece to piece.
 /// Bytes that arrive across a boundary must not be lost.
 #[tokio::test(flavor = "multi_thread")]

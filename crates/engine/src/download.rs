@@ -325,7 +325,8 @@ impl Job {
             let (expected, url) = (self.sha.clone(), p.url.clone());
             let copy = move || -> Result<PathBuf> {
                 fs::copy(from, &part)?;
-                finish(&part, &target, len, expected, None, &url, false)
+                platform::mark_of_the_web(&part, &url);
+                finish(&part, None, &target, len, expected, None, false)
             };
             let path = tokio::task::spawn_blocking(copy).await.map_err(|e| Error::Network(e.to_string()))??;
             self.copied = true;
@@ -346,11 +347,13 @@ impl Job {
         let o = &self.opts;
         let cached = p.len.is_some_and(|len| len <= o.cached_up_to && platform::free_memory().is_some_and(|free| len <= free / 4));
         writer::prepare(&part, p.len, !cached || o.sparse_cached)?;
-        let url = p.url.clone();
+        platform::mark_of_the_web(&part, &p.url); // Renaming keeps it.
+        let own = if o.quick_finish { platform::open_to_rename(&part).ok() } else { None };
         let result = self.transfer(p, done, &target, cached).await;
         let bytes = match result {
             Ok(b) => b,
             Err(e) => {
+                drop(own);
                 if !with_suffix(&target, META).exists() {
                     // Nothing resumable was recorded.
                     let _ = fs::remove_file(&part);
@@ -360,7 +363,7 @@ impl Job {
             }
         };
         let (expected, digest, later) = (self.sha.clone(), self.digest.take(), self.opts.unmark_later);
-        let path = tokio::task::spawn_blocking(move || finish(&part, &target, bytes, expected, digest, &url, later))
+        let path = tokio::task::spawn_blocking(move || finish(&part, own, &target, bytes, expected, digest, later))
             .await
             .map_err(|e| Error::Network(e.to_string()))??;
         Ok((path, bytes))
@@ -685,16 +688,18 @@ impl Job {
 /// Verifies, cleans up and renames the completed file.
 fn finish(
     part: &Path,
+    own: Option<fs::File>,
     target: &Path,
     bytes: u64,
     sha256: Option<String>,
     digest: Option<String>,
-    url: &Url,
     later: bool,
 ) -> Result<PathBuf> {
-    let f = fs::OpenOptions::new().read(true).write(true).open(part)?;
+    let by_handle = own.is_some();
+    let f = own.map_or_else(|| fs::OpenOptions::new().read(true).write(true).open(part), Ok)?;
     if f.metadata()?.len() != bytes {
-        f.set_len(bytes)?;
+        // The handle from the start may not write.
+        fs::OpenOptions::new().write(true).open(part)?.set_len(bytes)?;
     }
     if let Some(expected) = sha256 {
         let actual = digest.map_or_else(|| hash_file(part), Ok)?;
@@ -710,14 +715,16 @@ fn finish(
     let sparse = platform::is_sparse(&f);
     let later = sparse && later && !platform::is_disc_image(target);
     if sparse && !later {
-        platform::set_sparse(&f, false);
+        platform::unmark(part);
     }
-    drop(f);
+    let f = by_handle.then_some(f);
     mark(|| "no longer sparse".into());
-    let path = filename::settle(part, target)?;
+    let path = filename::settle(part, f.as_ref(), target)?;
     mark(|| "renamed".into());
     Journal::remove(target);
-    platform::mark_of_the_web(&path, url);
+    if let Some(f) = f {
+        std::thread::spawn(move || drop(f));
+    }
     if later {
         platform::unmark_later(&path);
     }

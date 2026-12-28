@@ -103,7 +103,12 @@ pub fn unmark_later(path: &Path) {
 }
 
 pub fn unmark(path: &Path) {
-    if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true);
+    // This right is enough, and the user can already start the file meanwhile.
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::access_mode(&mut o, windows_sys::Win32::Storage::FileSystem::FILE_WRITE_ATTRIBUTES);
+    if let Ok(f) = o.open(path) {
         set_sparse(&f, false);
     }
 }
@@ -154,6 +159,45 @@ pub fn mark_of_the_web(path: &Path, url: &url::Url) {
         let origin = url.origin();
         let host = if origin.is_tuple() { format!("HostUrl={}/\r\n", origin.ascii_serialization()) } else { String::new() };
         let _ = std::fs::write(stream, format!("[ZoneTransfer]\r\nZoneId=3\r\n{host}"));
+    }
+}
+
+/// Opens a file so that `rename_open` works on it. Without the right to write, because Windows
+/// refuses to start a program that somebody has open for writing.
+pub fn open_to_rename(path: &Path) -> io::Result<File> {
+    let mut o = std::fs::OpenOptions::new();
+    o.read(true).write(true);
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Storage::FileSystem::*;
+        std::os::windows::fs::OpenOptionsExt::access_mode(&mut o, DELETE | FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES);
+    }
+    o.open(path)
+}
+
+/// Renames an open file, without opening it again. Never replaces another file.
+pub fn rename_open(f: &File, to: &Path) -> io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::{ffi::OsStrExt, io::AsRawHandle};
+        use windows_sys::Win32::Storage::FileSystem::*;
+        let to: Vec<u16> = std::path::absolute(to)?.as_os_str().encode_wide().collect();
+        let size = size_of::<FILE_RENAME_INFO>() + to.len() * 2;
+        // Of u64, for the alignment.
+        let mut room = vec![0u64; size.div_ceil(8)];
+        let info = room.as_mut_ptr().cast::<FILE_RENAME_INFO>();
+        // SAFETY: `room` holds the structure, the name after it, and a final zero.
+        let ok = unsafe {
+            (*info).FileNameLength = (to.len() * 2) as u32;
+            std::ptr::copy_nonoverlapping(to.as_ptr(), (&raw mut (*info).FileName).cast(), to.len());
+            SetFileInformationByHandle(f.as_raw_handle(), FileRenameInfo, info.cast(), size as u32)
+        };
+        if ok == 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (f, to);
+        Err(io::ErrorKind::Unsupported.into())
     }
 }
 
