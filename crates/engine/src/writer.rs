@@ -107,10 +107,13 @@ pub fn write_all_at(f: &File, mut data: &[u8], mut offset: u64) -> io::Result<()
     Ok(())
 }
 
-/// Creates (or reopens) the part file at its final size without writing zeros.
-pub fn prepare(path: &Path, len: Option<u64>) -> io::Result<()> {
+/// Creates (or reopens) the part file at its final size. If it is `sparse`, Windows need not
+/// fill the gaps with zeros.
+pub fn prepare(path: &Path, len: Option<u64>, sparse: bool) -> io::Result<()> {
     let f = OpenOptions::new().write(true).read(true).create(true).truncate(false).open(path)?;
-    crate::platform::set_sparse(&f, true);
+    if sparse {
+        crate::platform::set_sparse(&f, true);
+    }
     if let Some(len) = len
         && f.metadata()?.len() != len
     {
@@ -228,7 +231,7 @@ mod tests {
         for (limit, all) in [(None, true), (Some(Duration::ZERO), false)] {
             let dir = tempfile::TempDir::new().unwrap();
             let (path, len) = (dir.path().join("a"), 64 * BUF as u64);
-            prepare(&path, Some(len)).unwrap();
+            prepare(&path, Some(len), true).unwrap();
             let tuning = Tuning { steal: false, hedge: false, recycle: false, thrifty: false, max_chunk: len };
             let sched = Arc::new(Sched::new(len, Default::default(), tuning));
             let w = Writer::new(&path, sched.clone(), 1, len as usize, true).unwrap();

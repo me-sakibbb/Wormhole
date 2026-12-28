@@ -3,6 +3,13 @@ use std::time::{Duration, Instant};
 
 const GOOD_GAIN: f64 = 1.10;
 const KEEP_GAIN: f64 = 1.03;
+/// Twice the connections and nearly twice the speed: nothing is shared yet, so each connection
+/// has a limit of its own and all of them can be opened at once.
+const CLEAR_GAIN: f64 = 1.6;
+/// The same, comparing one connection among many with the first while it was alone.
+const UNDISTURBED: f64 = 0.75;
+/// Data per connection that makes a short reading trustworthy.
+const SAMPLE: u64 = 100_000;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -31,6 +38,12 @@ pub struct Controller {
     retest: Duration,
     /// Total speed at which more connections stopped helping.
     line: Option<f64>,
+    /// Climb as soon as a short reading is clear. Holds the shortest time to measure.
+    quick: Option<Duration>,
+    /// When the first connection began to deliver, and the bytes by then.
+    first: Option<(Instant, u64)>,
+    /// Speed of the first connection while it was the only one.
+    alone: Option<f64>,
 }
 
 impl Controller {
@@ -50,7 +63,16 @@ impl Controller {
             blocked_until: None,
             retest: Duration::from_secs(5),
             line: None,
+            quick: None,
+            first: None,
+            alone: None,
         }
+    }
+
+    /// Allows short readings. `distance` is the time to the server and back: replies start
+    /// slowly and need several round trips to reach their speed.
+    pub fn climb_quickly(&mut self, distance: Duration) {
+        self.quick = Some((distance * 4).clamp(Duration::from_millis(45), Duration::from_millis(500)));
     }
 
     pub fn target(&self) -> usize {
@@ -130,6 +152,13 @@ impl Controller {
         if self.fixed {
             return;
         }
+        match (self.first, connected) {
+            (None, 1) => self.first = Some((now, bytes)),
+            (Some((t, b)), 1) if now - t >= self.quick.unwrap_or(Duration::MAX) && bytes - b >= SAMPLE => {
+                self.alone = Some((bytes - b) as f64 / (now - t).as_secs_f64());
+            }
+            _ => {}
+        }
         if let Phase::Hold { until } = self.phase
             && now < until
         {
@@ -141,7 +170,8 @@ impl Controller {
         // The ramp hurries, because short downloads end before a careful one pays off.
         // Any overshoot is corrected by the downward trials later.
         let ramp = matches!(self.phase, Phase::Ramp);
-        let settle = Duration::from_millis(if ramp { 300 } else { 1000 });
+        let quick = self.quick.filter(|_| ramp);
+        let settle = if quick.is_some() { Duration::ZERO } else { Duration::from_millis(if ramp { 300 } else { 1000 }) };
         let ready = connected * 10 >= self.target * 8 && at_level >= settle;
         if self.window.is_none() {
             if ready || at_level >= Duration::from_secs(3) {
@@ -151,10 +181,22 @@ impl Controller {
         }
         let (t0, b0) = self.window.unwrap();
         let length = Duration::from_millis(if ramp { 500 } else { 2000 });
+        let rate = (bytes - b0) as f64 / (now - t0).as_secs_f64().max(0.001);
         if now - t0 < length {
+            let enough = quick.is_some_and(|q| now - t0 >= q && bytes - b0 >= SAMPLE * connected as u64);
+            if enough && self.target < self.ceiling {
+                let undisturbed = self.alone.is_some_and(|a| rate / connected as f64 >= a * UNDISTURBED);
+                let next = match self.previous {
+                    // Nothing to compare with yet, and one more step costs little.
+                    None if !undisturbed => self.target * 2,
+                    Some((_, before)) if !undisturbed && rate < before * CLEAR_GAIN => return,
+                    _ => self.ceiling,
+                };
+                self.previous = Some((self.target, rate));
+                self.set(now, next);
+            }
             return;
         }
-        let rate = (bytes - b0) as f64 / (now - t0).as_secs_f64();
 
         match self.phase {
             Phase::Ramp => {
@@ -226,6 +268,46 @@ mod tests {
     #[test]
     fn climbs_when_each_connection_is_capped() {
         assert_eq!(simulate(8, 15, |n| n as f64 * 1e6), 128);
+    }
+
+    /// Levels over time with short readings. `rate` gets the connections and the seconds passed.
+    fn quick(distance: u64, latency: u64, rate: impl Fn(usize, f64) -> f64) -> Vec<(u64, usize)> {
+        let t0 = Instant::now();
+        let mut c = Controller::new(t0, 16, 128, false);
+        c.climb_quickly(Duration::from_millis(distance));
+        let (mut bytes, mut connected, mut levels) = (0.0, 1, vec![(0, 16)]);
+        for ms in (0..4000).step_by(25) {
+            bytes += rate(connected, ms as f64 / 1000.0) / 40.0;
+            c.tick(t0 + Duration::from_millis(ms), bytes as u64, connected);
+            if c.target() != levels.last().unwrap().1 {
+                levels.push((ms, c.target()));
+            }
+            // New connections deliver some time after they are asked for.
+            if ms >= levels.last().unwrap().0 + latency {
+                connected = c.target();
+            }
+        }
+        levels
+    }
+
+    #[test]
+    fn a_limit_per_connection_is_recognised_at_once() {
+        let l = quick(1, 0, |n, _| n as f64 * 2.5e6);
+        assert!(l.last().unwrap().1 == 128 && l.last().unwrap().0 <= 250, "{l:?}");
+        // The first connection was alone long enough to serve as the measure.
+        let l = quick(1, 100, |n, _| n as f64 * 2.5e6);
+        assert_eq!(l.iter().map(|x| x.1).collect::<Vec<_>>(), [16, 128], "{l:?}");
+    }
+
+    #[test]
+    fn short_readings_do_not_flood_a_full_line() {
+        for speed in [2e6, 12.5e6, 125e6] {
+            let l = quick(1, 0, |_, _| speed);
+            assert!(l.iter().all(|x| x.1 <= 32) && l.last().unwrap().1 <= 32, "{l:?}");
+        }
+        // Far away: every connection doubles its speed per round trip until the line is full.
+        let l = quick(80, 160, |n, t| (n as f64 * 180e3 * 2f64.powf(t / 0.08)).min(12.5e6));
+        assert!(l.iter().all(|x| x.1 <= 32), "{l:?}");
     }
 
     #[test]

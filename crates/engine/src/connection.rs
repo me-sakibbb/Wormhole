@@ -43,6 +43,11 @@ fn tls(protocol: Protocol) -> Result<Arc<rustls::ClientConfig>> {
     TLS[protocol as usize].get_or_init(build).clone().map_err(Error::Network)
 }
 
+/// Loads the certificates of this PC ahead of the first secure connection.
+pub fn prepare_tls() {
+    let _ = tls(Protocol::H1);
+}
+
 fn net(e: impl std::fmt::Display) -> Error {
     Error::Network(e.to_string())
 }
@@ -89,21 +94,25 @@ pub struct Reply {
 pub struct Conn {
     sender: Sender,
     pub route: Route,
+    /// Time the server took to accept the connection, about one round trip.
+    pub distance: Duration,
 }
 
 impl Conn {
     pub async fn open(url: &Url, route: Route) -> Result<Self> {
         let host = url.host_str().unwrap_or_default().trim_matches(['[', ']']).to_string();
         let secure = url.scheme() == "https";
+        let begun = std::time::Instant::now();
         if route.protocol == Protocol::H3 {
             let sender = tokio::time::timeout(CONNECT_TIMEOUT, open_h3(&host, route.addr)).await.map_err(|_| net("timed out"))??;
-            return Ok(Self { sender: Sender::H3(Box::new(sender)), route });
+            return Ok(Self { sender: Sender::H3(Box::new(sender)), route, distance: begun.elapsed() });
         }
         let fail = |source| Error::Connect { host: host.clone(), source };
         let tcp = tokio::time::timeout(CONNECT_TIMEOUT, tcp(url, &host, &route))
             .await
             .map_err(|_| fail(std::io::ErrorKind::TimedOut.into()))?
             .map_err(fail)?;
+        let distance = begun.elapsed();
         let _ = tcp.set_nodelay(true);
         // SO_RCVBUF is deliberately untouched: setting it turns off Windows auto-tuning.
         let sender = if secure {
@@ -120,7 +129,7 @@ impl Conn {
         } else {
             handshake(TokioIo::new(tcp), route.protocol).await?
         };
-        Ok(Self { sender, route })
+        Ok(Self { sender, route, distance })
     }
 
     /// Races several routes, starting a new attempt every 250 ms.

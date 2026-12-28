@@ -13,7 +13,7 @@ use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
 use crate::trace::mark;
 use crate::warm::{Ahead, Spares};
 use crate::writer::{self, BUF, Writer};
-use crate::{Options, Request, edges, filename, hosts, mirrors, nic};
+use crate::{Options, Request, connection, edges, filename, hosts, mirrors, nic};
 use hyper::header::{self, HeaderMap};
 use std::fs;
 use std::net::SocketAddr;
@@ -29,6 +29,8 @@ use url::Url;
 /// Stands in for the length of a file whose size the server does not reveal.
 const UNKNOWN: u64 = 1 << 62;
 const TICK: Duration = Duration::from_millis(100);
+/// At the start, when every connection that opens sooner counts.
+const FIRST_TICKS: Duration = Duration::from_millis(25);
 /// Extra routes are not worth looking for below this size.
 const DISCOVER_FROM: u64 = 8 << 20;
 const SAVE_EVERY: Duration = Duration::from_secs(3);
@@ -125,6 +127,9 @@ pub async fn download(
     progress: watch::Sender<Progress>,
 ) -> Result<Outcome> {
     let url = Url::parse(&req.url).map_err(|e| Error::Url(e.to_string()))?;
+    if opts.early_tls && url.scheme() == "https" {
+        tokio::task::spawn_blocking(connection::prepare_tls);
+    }
     fs::create_dir_all(&req.dir)?;
     let _awake = KeepAwake::new();
     let started = Instant::now();
@@ -331,9 +336,11 @@ impl Job {
             }
         }
         let part = with_suffix(&target, PART);
-        writer::prepare(&part, p.len)?;
+        let o = &self.opts;
+        let cached = p.len.is_some_and(|len| len <= o.cached_up_to && platform::free_memory().is_some_and(|free| len <= free / 4));
+        writer::prepare(&part, p.len, !cached || o.sparse_cached)?;
         let url = p.url.clone();
-        let result = self.transfer(p, done, &target).await;
+        let result = self.transfer(p, done, &target, cached).await;
         let bytes = match result {
             Ok(b) => b,
             Err(e) => {
@@ -353,7 +360,7 @@ impl Job {
     }
 
     /// Moves all the bytes. On success every byte is in the part file.
-    async fn transfer(&mut self, p: Probe, done: RangeSet, target: &Path) -> Result<u64> {
+    async fn transfer(&mut self, p: Probe, done: RangeSet, target: &Path, cached: bool) -> Result<u64> {
         let o = &self.opts;
         let len = p.len.unwrap_or(UNKNOWN);
         let host = p.url.host_str().unwrap_or_default().to_string();
@@ -363,12 +370,15 @@ impl Job {
         let sched = Arc::new(Sched::new(len, done, tuning));
         let memory = o.memory.max(2 * o.max_connections * BUF);
         let part = with_suffix(target, PART);
-        let writer = Writer::new(&part, sched.clone(), o.writer_threads, memory, o.unbuffered)?;
+        let writer = Writer::new(&part, sched.clone(), o.writer_threads, memory, o.unbuffered && !cached)?;
 
         let known = o.remember_hosts.then(|| hosts::recall(&host)).flatten();
         let start = if o.adaptive { known.unwrap_or(o.start_connections) } else { o.start_connections };
         let mut ctl = Controller::new(Instant::now(), start, o.max_connections, !o.adaptive);
         let single = self.heeds_limits() && hosts::limits_links(&host);
+        if o.quick_climb {
+            ctl.climb_quickly(p.conn.distance);
+        }
         if !resumable || single {
             ctl.force_single();
         }
@@ -444,7 +454,8 @@ impl Job {
             workers.spawn(worker(ctx.clone(), Some((p.conn, p.body, seg))));
         }
 
-        let mut ticker = tokio::time::interval(TICK);
+        let mut ticker = tokio::time::interval(if o.quick_climb { FIRST_TICKS } else { TICK });
+        let mut hurrying = o.quick_climb;
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut last_tick = Instant::now();
         let mut last_save = Instant::now();
@@ -476,6 +487,11 @@ impl Job {
                 break Err(Error::Disk(e));
             }
             let now = Instant::now();
+            if hurrying && now - began > Duration::from_secs(3) {
+                hurrying = false;
+                ticker = tokio::time::interval(TICK);
+                ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            }
             let dt = (now - last_tick).as_secs_f64();
             if dt > 0.05 {
                 sched.tick(now, dt);
@@ -664,9 +680,14 @@ fn finish(
             return Err(Error::Checksum { expected, actual });
         }
     }
-    platform::set_sparse(&f, false);
+    mark(|| "checked".into());
+    if platform::is_sparse(&f) {
+        platform::set_sparse(&f, false);
+    }
     drop(f);
+    mark(|| "no longer sparse".into());
     let path = filename::settle(part, target)?;
+    mark(|| "renamed".into());
     Journal::remove(target);
     platform::mark_of_the_web(&path, url);
     Ok(path)

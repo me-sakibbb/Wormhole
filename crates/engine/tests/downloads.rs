@@ -136,16 +136,18 @@ async fn cookies_stay_on_their_own_site() {
 #[tokio::test(flavor = "multi_thread")]
 async fn pause_and_resume_keeps_progress() {
     let (s, d) = (server().await, TempDir::new().unwrap());
-    let r = request(&s, &format!("size={}&cap=2000000", 60 * MB), &d);
+    let r = request(&s, &format!("size={}&cap=1000000", 60 * MB), &d);
     let mut rounds = 0;
     let o = loop {
         let cancel = CancellationToken::new();
         let c = cancel.clone();
+        let (tx, mut rx) = watch::channel(Progress::default());
         tokio::spawn(async move {
-            tokio::time::sleep(Duration::from_millis(900)).await;
-            c.cancel();
+            if rx.wait_for(|p| p.received > 8 * MB).await.is_ok() {
+                c.cancel();
+            }
         });
-        match download(r.clone(), options(), cancel, watch::Sender::new(Progress::default())).await {
+        match download(r.clone(), options(), cancel, tx).await {
             Ok(o) => break o,
             Err(Error::Cancelled) => rounds += 1,
             Err(e) => panic!("{e}"),
@@ -226,12 +228,14 @@ async fn connections_open_during_the_first_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn cached_writes_are_correct() {
-    // The other tests use the default, which bypasses the Windows cache.
-    let (s, d) = (server().await, TempDir::new().unwrap());
-    let r = request(&s, &format!("size={}&reset=700001", 50 * MB + 123), &d);
-    let o = get(r, Options { unbuffered: false, ..options() }).await.unwrap();
-    check(&o, 50 * MB + 123, 0);
+async fn cached_and_direct_writes_are_correct() {
+    // Which one is the default depends on the size of the file and the free memory.
+    for (unbuffered, cached_up_to) in [(false, 0), (true, 0), (true, u64::MAX)] {
+        let (s, d) = (server().await, TempDir::new().unwrap());
+        let r = request(&s, &format!("size={}&reset=700001", 50 * MB + 123), &d);
+        let o = get(r, Options { unbuffered, cached_up_to, ..options() }).await.unwrap();
+        check(&o, 50 * MB + 123, 0);
+    }
 }
 
 /// The first reply is open-ended, so its connection carries on from piece to piece.

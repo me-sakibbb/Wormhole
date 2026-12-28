@@ -19,7 +19,7 @@ async fn main() {
         let d = tempfile::tempdir().unwrap();
         let url = format!("http://{}/f.bin?size={size}&{query}", s.addr);
         let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![], key: None };
-        let mut opts = Options { remember_hosts: false, unbuffered: direct, ..Default::default() };
+        let mut opts = Options { remember_hosts: false, unbuffered: direct, cached_up_to: 0, ..Default::default() };
         if a.get(4).is_some_and(|x| x == "bounded") {
             (opts.bounded_start, opts.max_chunk) = (true, 1 << 20);
         }

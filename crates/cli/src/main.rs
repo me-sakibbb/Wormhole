@@ -87,6 +87,8 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     fixed: bool,
     #[arg(long, help_heading = "Benchmarking")]
+    no_quick_climb: bool,
+    #[arg(long, help_heading = "Benchmarking")]
     no_steal: bool,
     #[arg(long, help_heading = "Benchmarking")]
     no_hedge: bool,
@@ -110,6 +112,13 @@ struct Get {
     /// Write through the Windows file cache
     #[arg(long, help_heading = "Benchmarking")]
     buffered: bool,
+    /// Files up to this many MiB use the Windows file cache
+    #[arg(long, default_value_t = 1024, help_heading = "Benchmarking")]
+    cached_up_to: u64,
+    #[arg(long, help_heading = "Benchmarking")]
+    sparse_cached: bool,
+    #[arg(long, help_heading = "Benchmarking")]
+    no_early_tls: bool,
     /// Largest range request, in MiB
     #[arg(long, default_value_t = 256, help_heading = "Benchmarking")]
     max_chunk: u64,
@@ -171,6 +180,7 @@ async fn main() {
         start_connections: a.start.into(),
         max_connections: a.max.max(a.start).into(),
         adaptive: !a.fixed,
+        quick_climb: !a.no_quick_climb,
         all_addresses: !a.one_address,
         edges: a.edges,
         mirrors: !a.no_mirrors,
@@ -187,6 +197,9 @@ async fn main() {
         preconnect: !a.no_preconnect,
         writer_threads: a.writers,
         unbuffered: !a.buffered,
+        cached_up_to: a.cached_up_to << 20,
+        early_tls: !a.no_early_tls,
+        sparse_cached: a.sparse_cached,
         remember_hosts: !a.no_memory,
         ..Options::default()
     };

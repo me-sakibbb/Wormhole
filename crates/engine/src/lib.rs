@@ -63,6 +63,8 @@ pub struct Options {
     pub max_connections: usize,
     /// Tune the connection count while downloading.
     pub adaptive: bool,
+    /// Open all connections as soon as short readings show that the site limits each of them.
+    pub quick_climb: bool,
     /// Use every address the server name resolves to.
     pub all_addresses: bool,
     /// Ask public DNS services for more of the site's servers (https only).
@@ -94,6 +96,13 @@ pub struct Options {
     pub writer_threads: usize,
     /// Bypass the Windows file cache.
     pub unbuffered: bool,
+    /// Files up to this size use the cache all the same, if they fit in a quarter of the free
+    /// memory. They are complete before a slow disk has caught up.
+    pub cached_up_to: u64,
+    /// Make cached files sparse too. Turning that off again at the end can wait for the disk.
+    pub sparse_cached: bool,
+    /// Load the certificates while the server is being looked up.
+    pub early_tls: bool,
     pub remember_hosts: bool,
     /// Give up at once if the server refuses before any data arrives.
     pub fail_fast: bool,
@@ -107,6 +116,7 @@ impl Default for Options {
             start_connections: 16,
             max_connections: 128,
             adaptive: true,
+            quick_climb: true,
             all_addresses: true,
             edges: false,
             mirrors: true,
@@ -124,6 +134,9 @@ impl Default for Options {
             memory: 512 << 20,
             writer_threads: 4,
             unbuffered: true,
+            cached_up_to: 1 << 30,
+            sparse_cached: false,
+            early_tls: true,
             remember_hosts: true,
             fail_fast: false,
             limiter: Default::default(),

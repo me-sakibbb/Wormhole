@@ -32,7 +32,7 @@ fn main() {
         for i in 0..modes.len() {
             let m = (i + round) % modes.len();
             let path = dir.join(format!("diskbench-{}.tmp", std::process::id()));
-            wormhole_engine::writer::prepare(&path, Some(blocks << 20)).unwrap();
+            wormhole_engine::writer::prepare(&path, Some(blocks << 20), true).unwrap();
             let t = Instant::now();
             modes[m].1(&path);
             let written = t.elapsed().as_secs_f64();

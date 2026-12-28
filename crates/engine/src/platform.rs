@@ -29,6 +29,22 @@ impl KeepAwake {
     }
 }
 
+/// Memory that programs could still use, in bytes.
+pub fn free_memory() -> Option<u64> {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+        // SAFETY: all-zero is valid for this plain structure, and its length is set as required.
+        unsafe {
+            let mut m: MEMORYSTATUSEX = std::mem::zeroed();
+            m.dwLength = size_of::<MEMORYSTATUSEX>() as u32;
+            (GlobalMemoryStatusEx(&mut m) != 0).then_some(m.ullAvailPhys)
+        }
+    }
+    #[cfg(not(windows))]
+    None
+}
+
 /// Turns sparse mode on, or off again once every byte is present. Some programs,
 /// such as Hyper-V, refuse sparse files.
 pub fn set_sparse(f: &File, on: bool) {
@@ -55,6 +71,20 @@ pub fn set_sparse(f: &File, on: bool) {
     }
     #[cfg(not(windows))]
     let _ = (f, on);
+}
+
+pub fn is_sparse(f: &File) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_SPARSE_FILE;
+        f.metadata().is_ok_and(|m| m.file_attributes() & FILE_ATTRIBUTE_SPARSE_FILE != 0)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = f;
+        false
+    }
 }
 
 /// Marks the file as coming from the internet so SmartScreen still checks it.
