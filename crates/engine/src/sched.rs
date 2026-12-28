@@ -268,7 +268,9 @@ impl Sched {
         let time = eta(&victim);
         let worthwhile = self.tuning.request_cost.map_or(0.4, |c| (3.0 * c).clamp(0.1, 0.4));
 
-        if self.tuning.steal && left >= 2 * MIN_STEAL && time > worthwhile {
+        // On a slow connection even a small piece takes long, and `time` accounts for that.
+        let least = if self.tuning.request_cost.is_some() { 2 * ALIGN } else { 2 * MIN_STEAL };
+        if self.tuning.steal && left >= least && time > worthwhile {
             // Split so both sides should finish together.
             let theirs = pace(&victim);
             let keep = (left as f64 * (theirs / (theirs + mine)).clamp(0.05, 0.95)) as u64;

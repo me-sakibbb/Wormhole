@@ -153,12 +153,17 @@ class Service:
             raise SystemExit(f"{args[0]} did not start")
 
     def get(self, url, name, d, size):
+        # Idle connections get closed, and a request that may have arrived must not be repeated.
+        self.c.close()
+        self.c.connect()
+        self.id = None
         t = time.perf_counter()
         self.id = self.start(url, name, d)
         while time.perf_counter() - t < LIMIT:
             state = self.state()
             if state in ("complete", "done"):
-                return time.perf_counter() - t, Path(d) / name
+                # Gopeed may say so a moment before the file has its final name.
+                return arrived(f"{d}/{name}", size, t), Path(d) / name
             if state in ("error", "removed"):
                 break
             time.sleep(0.005)
@@ -182,8 +187,9 @@ class Aria2(Service):
         return self.call("tellStatus", self.id, ["status"])["status"]
 
     def tidy(self, failed):
-        if failed:
+        if failed and self.id:
             try:
+                self.c.close()
                 self.call("forceRemove", self.id)
             except RuntimeError:
                 pass  # It had given up already.
@@ -203,7 +209,9 @@ class Gopeed(Service):
         return ask(self.c, "GET", f"/api/v1/tasks/{self.id}")["data"]["status"]
 
     def tidy(self, failed):
-        ask(self.c, "DELETE", f"/api/v1/tasks/{self.id}?force=true")
+        self.c.close()  # Reading the file for its checksum took a while.
+        if self.id:
+            ask(self.c, "DELETE", f"/api/v1/tasks/{self.id}?force=true")
 
 
 class Idm:
@@ -351,6 +359,8 @@ def once(tool, base, query, size, want, url=None):
         t, path = tool.get(url or f"{base}/{name}?size={size}&{query}", name, d, size)
         if t:
             time.sleep(0.3)
+            if not path.exists():
+                raise SystemExit(f"{type(tool).__name__}: the file is gone, there is {os.listdir(d)}")
             if digest(path) != want:
                 raise SystemExit(f"{type(tool).__name__}: wrong contents, or looked at too early")
         return t and round(t, 3)
