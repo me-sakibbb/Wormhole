@@ -1,0 +1,28 @@
+# Publishes the website: the folder "site" with the pictures from "docs".
+name: Website
+on:
+  push:
+    branches: [main]
+    paths: ["site/**", "docs/*.gif", "docs/*.png", "docs/*.svg", ".github/workflows/pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cp docs/*.gif docs/*.png docs/*.svg site/
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: publish
+        uses: actions/deploy-pages@v5

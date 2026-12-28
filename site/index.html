@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wormhole: free, open-source IDM alternative for Windows</title>
+<meta name="description" content="Wormhole is a fast, free and open-source download manager for Windows 10 and 11. Files, videos and torrents, with Chrome and Edge support. No adverts, no account.">
+<link rel="canonical" href="https://me-sakibbb.github.io/Wormhole/">
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Wormhole: free, open-source IDM alternative for Windows">
+<meta property="og:description" content="A fast download manager for files, videos and torrents, with Chrome and Edge support.">
+<meta property="og:url" content="https://me-sakibbb.github.io/Wormhole/">
+<meta property="og:image" content="https://me-sakibbb.github.io/Wormhole/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"SoftwareApplication","name":"Wormhole","description":"Free and open-source download manager for Windows","operatingSystem":"Windows 10, Windows 11","applicationCategory":"UtilitiesApplication","url":"https://me-sakibbb.github.io/Wormhole/","downloadUrl":"https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe","license":"https://www.gnu.org/licenses/gpl-3.0.html","author":{"@type":"Person","name":"Sakib UL Hasan"},"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"}}
+</script>
+<style>
+/* The colours match app/src/style.css. */
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fbfbfb, #161616); --raised: light-dark(#fff, #222222); --line: light-dark(#dfdfdf, #323232);
+  --text: light-dark(#161616, #f5f5f5); --dim: light-dark(#5e5e5e, #a3a3a3); --accent: light-dark(#96522f, #d98d6b); --on-accent: light-dark(#fff, #1c0b05);
+  font: 17px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+header, main, footer { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+header { display: flex; align-items: center; gap: 12px; padding-top: 24px; padding-bottom: 24px; }
+header img { display: block; }
+header strong { flex: 1; font-size: 18px; }
+h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.15; letter-spacing: -.02em; margin: 32px 0 16px; max-width: 17em; text-wrap: balance; }
+h2 { font-size: 26px; line-height: 1.25; margin: 72px 0 16px; }
+h3 { font-size: 18px; margin: 28px 0 4px; }
+p { margin: 0 0 16px; max-width: 42em; }
+.lead { font-size: 20px; color: var(--dim); }
+.dim, figcaption { color: var(--dim); font-size: 15px; }
+a { color: var(--accent); text-underline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 4px; }
+.get { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 24px; margin: 28px 0 12px; }
+.button { display: inline-block; background: var(--accent); color: var(--on-accent); font-weight: 600; font-size: 19px; text-decoration: none; padding: 13px 26px; border-radius: 8px; }
+.button:hover { background: color-mix(in srgb, var(--accent), var(--text) 14%); }
+figure { margin: 40px 0 0; }
+figure img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 8px; }
+figcaption { margin-top: 10px; }
+ul { padding-left: 22px; max-width: 42em; }
+li { margin: 6px 0; }
+.wide { overflow-x: auto; margin: 0 0 12px; }
+table { border-collapse: collapse; width: 100%; font-size: 15px; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 9px 14px 9px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-weight: 600; }
+td:nth-child(2), th:nth-child(2) { color: var(--accent); font-weight: 600; }
+footer { margin-top: 80px; padding-top: 24px; padding-bottom: 40px; border-top: 1px solid var(--line); }
+</style>
+</head>
+<body>
+<header>
+  <img src="logo.svg" width="36" height="36" alt="">
+  <strong>Wormhole</strong>
+  <a href="https://github.com/me-sakibbb/Wormhole">Source code on GitHub</a>
+</header>
+<main>
+  <h1>The free, open-source IDM alternative for Windows</h1>
+  <p class="lead">Wormhole downloads files, videos and torrents over many connections at once, and tunes itself while it runs.</p>
+  <div class="get">
+    <a class="button" href="https://github.com/me-sakibbb/Wormhole/releases/latest/download/Wormhole-setup.exe">Download for Windows</a>
+    <span class="dim">Windows 10 or 11, 64-bit. 8 MB.<br>No administrator rights needed.</span>
+  </div>
+  <p class="dim">Windows may warn you, because the installer is not signed. <a href="#safe">Why, and how to check your copy</a></p>
+  <figure>
+    <img src="demo.gif" width="960" height="618" alt="A 1.5 GB file is added and finishes within seconds, while the file map fills up">
+    <figcaption>A real recording, not sped up. The 1.5 GB file comes from a test server on the same PC that gives each connection 2.5 MB/s.</figcaption>
+  </figure>
+
+  <h2>What it does</h2>
+  <ul>
+    <li>Takes over downloads from Chrome and Edge</li>
+    <li>Saves videos from web pages, with a choice of quality and subtitles</li>
+    <li>Downloads HLS and DASH streams, and torrents</li>
+    <li>Resumes after a pause, a lost connection or a crash</li>
+    <li>Shows which part of the file is arriving, and the speed over the whole download</li>
+    <li>Has no adverts, no account and no tracking</li>
+  </ul>
+
+  <h2 id="benchmarks">How fast it is</h2>
+  <p>Many sites limit the speed of each connection. Wormhole then opens more of them, as long as that helps. A 3 GB file from such a site took 11.6 s. IDM needed 48.4 s, and it was the next fastest of IDM, FDM, JDownloader and aria2.</p>
+  <h3>Against open-source programs, as installed</h3>
+  <p>Wormhole was fastest in 9 of 10 tests on the test server. On real sites, where these files arrived within three seconds, AB Download Manager was faster on two of three.</p>
+  <div class="wide"><table>
+<tr><th>100 MB file, unless noted</th><th>Wormhole</th><th>AB Download Manager</th><th>Gopeed</th><th>Motrix</th><th>aria2</th></tr>
+<tr><th>The site limits each connection to 2.5 MB/s</th><td><b>1.83 s</b></td><td>4.99 s</td><td>2.65 s</td><td>2.80 s</td><td>40.0 s</td></tr>
+<tr><th>Same, with a 1 GB file</th><td><b>10.5 s</b></td><td>50.0 s</td><td>25.2 s</td><td>28.0 s</td><td>not finished</td></tr>
+<tr><th>Same, with a 3 GB file</th><td><b>20.5 s</b></td><td>150.0 s</td><td>75.2 s</td><td>75.2 s</td><td>not finished</td></tr>
+<tr><th>Same, with 100 ms delay</th><td><b>2.17 s</b></td><td>5.19 s</td><td>3.17 s</td><td>2.97 s</td><td>40.1 s</td></tr>
+<tr><th>Same, and connections keep breaking</th><td><b>1.84 s</b></td><td>7.03 s</td><td>3.85 s</td><td>2.80 s</td><td>not finished</td></tr>
+<tr><th>Same, and 1 in 5 connections is very slow</th><td><b>2.10 s</b></td><td>11.0 s</td><td>5.95 s</td><td>25.2 s</td><td>40.0 s †</td></tr>
+<tr><th>Same, and at most 6 connections</th><td><b>7.06 s</b></td><td>7.55 s</td><td>10.1 s</td><td>27.4 s †</td><td>40.0 s</td></tr>
+<tr><th>Your own connection is the limit (100 Mbit/s)</th><td>8.04 s</td><td><b>7.99 s</b></td><td>8.27 s</td><td>8.11 s</td><td>8.59 s</td></tr>
+<tr><th>Same, at 1 Gbit/s with a 1 GB file</th><td><b>8.25 s</b></td><td>10.1 s</td><td>14.9 s</td><td>18.5 s</td><td>17.9 s</td></tr>
+<tr><th>Nothing limits the speed, 1 GB file</th><td><b>5.87 s</b></td><td>7.63 s</td><td>13.2 s</td><td>12.2 s</td><td>14.1 s</td></tr>
+<tr><th>Real site: kernel.org, 148 MB</th><td>1.26 s</td><td><b>0.65 s</b></td><td>1.71 s</td><td>2.07 s</td><td>2.17 s</td></tr>
+<tr><th>Real site: Google, 87 MB</th><td>0.88 s</td><td>0.91 s</td><td><b>0.84 s</b></td><td>1.52 s</td><td>1.46 s</td></tr>
+<tr><th>Real site: Mozilla, 73 MB</th><td>0.74 s</td><td><b>0.36 s</b></td><td>1.00 s</td><td>1.40 s</td><td>1.29 s</td></tr>
+</table></div>
+  <p class="dim">Median of 5 runs, in seconds. The fastest is bold. "Not finished" means longer than 90 s, or 250 s for 3 GB. † Some of the 5 runs did not finish, and the median leaves them out.</p>
+  <p>If the others are set to their maximum of 64 to 256 connections, they beat Wormhole at several tests with 100 MB files. Wormhole stays ahead with larger ones. <a href="https://github.com/me-sakibbb/Wormhole#benchmarks">All results, and how they were measured</a></p>
+  <p class="dim">The limits come from a test server that treats all programs alike. If your own internet connection is the limit, no program can be faster than it.</p>
+
+  <h2 id="compare">Compared with other download managers</h2>
+  <div class="wide"><table>
+<tr><th></th><th>Wormhole</th><th>IDM</th><th>FDM</th><th>Gopeed</th><th>AB Download Manager</th><th>Motrix</th></tr>
+<tr><th>Price</th><td>Free</td><td>Paid, with a trial</td><td>Free</td><td>Free</td><td>Free</td><td>Free</td></tr>
+<tr><th>Open source</th><td>GPL-3.0</td><td>No</td><td>No</td><td>GPL-3.0</td><td>Apache-2.0</td><td>MIT</td></tr>
+<tr><th>Most connections per file</th><td>128, up to 256 in Settings</td><td>32</td><td>15</td><td>256</td><td>256</td><td>64</td></tr>
+<tr><th>Torrents</th><td>Yes</td><td>No</td><td>Yes</td><td>Yes</td><td>No</td><td>Yes</td></tr>
+<tr><th>Video pages such as YouTube</th><td>Yes, after installing the video tools</td><td>Yes</td><td>With add-ons</td><td>With extensions</td><td>No, HLS streams only</td><td>With plugins</td></tr>
+<tr><th>Browsers</th><td>Chrome, Edge</td><td>Chrome, Edge, Firefox and others</td><td>Chrome, Edge, Firefox</td><td>Chrome, Edge, Firefox</td><td>Chrome, Firefox</td><td>Chrome, Edge, Firefox</td></tr>
+<tr><th>Extension in the browser&#x27;s store</th><td>Not yet</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td><td>Yes</td></tr>
+<tr><th>Systems</th><td>Windows</td><td>Windows</td><td>Windows, Mac, Linux, Android</td><td>Windows, Mac, Linux, Android, iOS</td><td>Windows, Mac, Linux, Android</td><td>Windows, Mac, Linux</td></tr>
+</table></div>
+  <p class="dim">Taken from each program's own website, documentation and source code on 28 December 2026.</p>
+
+  <h2>Common questions</h2>
+  <h3 id="safe">Is it safe? Why does Windows warn me?</h3>
+  <p>Windows warns about programs without a paid signature that few people have downloaded yet. To go on, choose "More info", then "Run anyway". The <a href="https://github.com/me-sakibbb/Wormhole">source code</a> is public, GitHub builds the installer from it, and every <a href="https://github.com/me-sakibbb/Wormhole/releases">release</a> lists its SHA-256 checksum.</p>
+  <h3>Can it make my internet faster than my contract?</h3>
+  <p>No program can. Wormhole helps when a site gives each connection only part of your speed, when connections break or stall, and when a server is far away.</p>
+  <h3>Is it really free?</h3>
+  <p>Yes, for private and commercial use. It is free software under the GNU GPL, version 3.</p>
+  <h3>Does it work on a Mac, on Linux or in Firefox?</h3>
+  <p>Not yet. It is made for Windows, Chrome and Edge.</p>
+  <h3>Which videos can it save?</h3>
+  <p>Videos that are not copy-protected, on sites that allow it. Wormhole does not remove DRM. Please download only what you are allowed to.</p>
+</main>
+<footer class="dim">
+  Copyright © 2026 Sakib UL Hasan. GNU GPL, version 3, without warranty.
+  <a href="https://github.com/me-sakibbb/Wormhole/blob/main/PRIVACY.md">Privacy</a> ·
+  <a href="https://github.com/me-sakibbb/Wormhole/issues">Report a problem</a> ·
+  <a href="https://github.com/me-sakibbb/Wormhole/blob/main/CHANGELOG.md">What is new</a>
+</footer>
+</body>
+</html>
