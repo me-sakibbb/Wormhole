@@ -130,8 +130,9 @@ pub(crate) fn keep(url: &Url, conn: Conn) {
     let mut parked = PARKED.lock().unwrap();
     parked.retain(|p| p.since.elapsed() < KEEP);
     if parked.iter().filter(|p| p.used && p.origin == origin).count() < MOST_KEPT {
-        if parked.len() >= MOST_IN_ALL {
-            parked.remove(0);
+        if parked.iter().filter(|p| p.used).count() >= MOST_IN_ALL {
+            let oldest = parked.iter().position(|p| p.used).unwrap();
+            parked.remove(oldest);
         }
         parked.push(Parked { origin, since: Instant::now(), conn, used: true, from });
         // Servers should not have to end what nobody needs.

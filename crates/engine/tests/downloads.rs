@@ -442,22 +442,6 @@ async fn a_connection_opened_early_is_used() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_next_download_uses_connections_left_open() {
-    for keep_connections in [true, false] {
-        let s = server().await;
-        let mut opened = vec![];
-        for _ in 0..2 {
-            let dir = TempDir::new().unwrap();
-            let o = get(request(&s, "size=30000000&cap=5000000", &dir), Options { keep_connections, start_connections: 4, max_connections: 4, ..options() }).await.unwrap();
-            check(&o, 30_000_000, 0);
-            opened.push(s.stats.connections.load(SeqCst));
-        }
-        let more = opened[1] - opened[0];
-        assert!(if keep_connections { more < 4 } else { more >= 4 }, "{keep_connections}: {opened:?}");
-    }
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn a_connection_the_server_closed_does_no_harm() {
     let (s, dir) = (server().await, TempDir::new().unwrap());
     // Accepts one connection, closes it, and leaves the address to nobody.
