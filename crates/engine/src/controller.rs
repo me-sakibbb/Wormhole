@@ -9,7 +9,7 @@ const CLEAR_GAIN: f64 = 1.6;
 /// The same, comparing one connection among many with the first while it was alone.
 const UNDISTURBED: f64 = 0.75;
 /// Data per connection that makes a short reading trustworthy.
-const SAMPLE: u64 = 100_000;
+const SAMPLE: u64 = 50_000;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
@@ -72,7 +72,7 @@ impl Controller {
     /// Allows short readings. `distance` is the time to the server and back: replies start
     /// slowly and need several round trips to reach their speed.
     pub fn climb_quickly(&mut self, distance: Duration) {
-        self.quick = Some((distance * 4).clamp(Duration::from_millis(45), Duration::from_millis(500)));
+        self.quick = Some((distance * 4).clamp(Duration::from_millis(25), Duration::from_millis(500)));
     }
 
     pub fn target(&self) -> usize {

@@ -98,7 +98,7 @@ async fn progress_survives_a_restart() {
 async fn pause_resume_and_remove() {
     let r = Rig::new().await;
     let m = r.open();
-    let id = m.add(r.new_download("a.bin", "size=90000000&cap=1000000")).unwrap();
+    let id = m.add(r.new_download("a.bin", "size=900000000&cap=1000000")).unwrap();
     tokio::time::sleep(Duration::from_millis(800)).await;
     m.pause(id).unwrap();
     // The click must show at once, even if the engine still has data to write.
@@ -117,7 +117,8 @@ async fn pause_resume_and_remove() {
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
     assert!(m.list().unwrap().is_empty());
-    assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 0);
+    let left: Vec<_> = std::fs::read_dir(r.files.path()).unwrap().map(|e| e.unwrap()).map(|e| (e.file_name(), e.metadata().unwrap().len())).collect();
+    assert!(left.is_empty(), "{left:?}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
