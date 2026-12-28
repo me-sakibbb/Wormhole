@@ -2,7 +2,7 @@
 
 usage: lab.py OUT.json --test TEXT [--runs N] [--old PATH] NAME=SWITCHES...
 example: lab.py out.json --test "The site limits each connection" now= many="-s 128" cached=--buffered
-TEXT is a test of compare.py, or "web". "old" as NAME uses the program given with --old.
+TEXT is a test of compare.py, or "web" or "web, big file". "old" as NAME uses the program given with --old.
 Prints the medians, and for each variant what one download spent its time on.
 """
 import argparse, hashlib, json, os, statistics, subprocess, time, urllib.request
@@ -61,12 +61,10 @@ def main():
             print(f"\n  trace of {name}, last run\n{last.rstrip()}", flush=True)
         Path(a.out).write_text(json.dumps(results, indent=1))
 
-    if a.test == "web":
-        for label, url in compare.WEB.items():
-            with urllib.request.urlopen(url) as r:
-                data = r.read()
-            want = hashlib.sha256(data).hexdigest()
-            turns(label, lambda tool: compare.once(tool, None, None, len(data), want, url))
+    if a.test in compare.WEB:
+        for label, url in compare.WEB[a.test].items():
+            size, want = compare.known(url)
+            turns(label, lambda tool: compare.once(tool, None, None, size, want, url))
         return
     size, query = compare.SCENARIOS[a.test]
     with Server() as s:

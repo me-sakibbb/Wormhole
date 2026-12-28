@@ -30,10 +30,15 @@ use url::Url;
 const UNKNOWN: u64 = 1 << 62;
 const TICK: Duration = Duration::from_millis(100);
 /// At the start, when every connection that opens sooner counts.
-const FIRST_TICKS: Duration = Duration::from_millis(25);
+const FIRST_TICKS: Duration = Duration::from_millis(10);
+/// A reply that takes this much longer than the way to the server makes every step of the
+/// search for the best number of connections expensive, so it begins further up.
+const SLOW_REPLY: Duration = Duration::from_millis(50);
 /// Extra routes are not worth looking for below this size.
 const DISCOVER_FROM: u64 = 8 << 20;
 const SAVE_EVERY: Duration = Duration::from_secs(3);
+/// The most progress a crash may cost a download that is kept in the Windows cache.
+const ENDING: Duration = Duration::from_secs(10);
 /// A link refused for good within this time has run out of requests. Later on, it has
 /// more likely expired, and fewer connections would not help.
 const USED_UP_WITHIN: Duration = Duration::from_secs(60);
@@ -374,6 +379,8 @@ impl Job {
 
         let known = o.remember_hosts.then(|| hosts::recall(&host)).flatten();
         let start = if o.adaptive { known.unwrap_or(o.start_connections) } else { o.start_connections };
+        let slow = p.cost.saturating_sub(p.conn.distance * 2) >= SLOW_REPLY;
+        let start = if o.bold_start && o.adaptive && slow && known.is_none() { start * 4 } else { start };
         let mut ctl = Controller::new(Instant::now(), start, o.max_connections, !o.adaptive);
         let single = self.heeds_limits() && hosts::limits_links(&host);
         if o.quick_climb {
@@ -489,7 +496,7 @@ impl Job {
                 break Err(Error::Disk(e));
             }
             let now = Instant::now();
-            if hurrying && now - began > Duration::from_secs(3) {
+            if hurrying && now - began > Duration::from_secs(1) {
                 hurrying = false;
                 ticker = tokio::time::interval(TICK);
                 ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -572,7 +579,10 @@ impl Job {
                 have: sched.done().to_vec(),
                 routes: ctx.routes.report(),
             });
-            if resumable && last_save.elapsed() >= SAVE_EVERY && saving.as_ref().is_none_or(|s| s.is_finished()) {
+            // A record makes Windows write out everything it has cached, and the end of the download
+            // waits for that. Not worth it for one that is about to end.
+            let ending = cached && ((len - received.min(len)) as f64) < rate * ENDING.as_secs_f64();
+            if resumable && !ending && last_save.elapsed() >= SAVE_EVERY && saving.as_ref().is_none_or(|s| s.is_finished()) {
                 last_save = now;
                 let mut j = journal.clone();
                 j.done = sched.done().to_vec();
@@ -883,7 +893,7 @@ impl Ctx {
                 let n = buf.push(&rest[..want], limit);
                 seg.advance(n as u64);
                 rest = &rest[n..];
-                if buf.len() >= limit {
+                if buf.len() >= limit.min(self.writer.batch) {
                     self.writer.write(at, buf, permit);
                     at = seg.pos();
                     (buf, permit) = self.writer.buffer().await;

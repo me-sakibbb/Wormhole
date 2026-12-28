@@ -65,6 +65,8 @@ pub struct Options {
     pub adaptive: bool,
     /// Open all connections as soon as short readings show that the site limits each of them.
     pub quick_climb: bool,
+    /// Begin with four times the connections on servers that are near but slow to reply.
+    pub bold_start: bool,
     /// Use every address the server name resolves to.
     pub all_addresses: bool,
     /// Ask public DNS services for more of the site's servers (https only).
@@ -121,6 +123,7 @@ impl Default for Options {
             max_connections: 128,
             adaptive: true,
             quick_climb: true,
+            bold_start: true,
             all_addresses: true,
             edges: false,
             mirrors: true,

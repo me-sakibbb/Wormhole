@@ -77,6 +77,9 @@ pub struct Writer {
     failure: Arc<Mutex<Option<io::Error>>>,
     /// Whatever is still queued after this moment is dropped.
     give_up: Arc<OnceLock<Instant>>,
+    /// Data to collect before it is written. The cache takes small amounts well, and data
+    /// that is written early is not in the way at the end.
+    pub batch: usize,
 }
 
 fn open(path: &Path, unbuffered: bool) -> io::Result<File> {
@@ -185,6 +188,7 @@ impl Writer {
             pool,
             failure,
             give_up,
+            batch: if unbuffered { BUF } else { 128 << 10 },
         })
     }
 

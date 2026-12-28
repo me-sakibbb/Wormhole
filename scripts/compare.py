@@ -1,6 +1,6 @@
 """Compares Wormhole with other download managers on the local test server.
 
-usage: compare.py OUT.json [--runs N] [--only TEXT] [--web] [--defaults]
+usage: compare.py OUT.json [--runs N] [--only TEXT] [--web] [--defaults] [--running]
                   [--aria2 PATH] [--gopeed PATH] [--motrix FOLDER] [--ab FOLDER] [--idm] [--fdm] [--jd]
 
 The programs take turns, and the contents of every file are checked. Windows only.
@@ -14,10 +14,12 @@ Prepare them first, each at its own maximum of connections per file:
   AB Download Manager  FOLDER is the unpacked zip. This script writes its settings, with 256 connections, and
                starts it. Use it only on a PC where nobody uses that program, such as GitHub's.
 --defaults leaves each program at the connections it uses when nobody changes a setting.
---web downloads files from large public servers instead. The line of the PC decides those results.
+--running measures programs that are already open, as people use them. PATH of Gopeed is then its server,
+built from cmd/web. Without it, starting the program counts too, except for those with a window.
+--web downloads files from large public servers instead, a big one with --only "web, big file". The line of the PC decides those results.
 The clock starts when a program is told to begin. JDownloader first inspects a link, which is not counted.
 """
-import argparse, ctypes, hashlib, json, os, shutil, statistics, subprocess, tempfile, time, urllib.parse, urllib.request
+import argparse, ctypes, hashlib, http.client, json, os, shutil, statistics, subprocess, tempfile, time, urllib.parse, urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
@@ -57,9 +59,14 @@ SCENARIOS = {
 
 # Large companies' servers only, so that nobody's small server has to carry the test.
 WEB = {
-    "Linux source code, kernel.org": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz",
-    "Go, Google": "https://dl.google.com/go/go1.24.0.windows-amd64.zip",
-    "Firefox, Mozilla": "https://ftp.mozilla.org/pub/firefox/releases/140.0/win64/en-US/Firefox%20Setup%20140.0.msi",
+    "web": {
+        "Linux source code, kernel.org": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.tar.xz",
+        "Go, Google": "https://dl.google.com/go/go1.24.0.windows-amd64.zip",
+        "Firefox, Mozilla": "https://ftp.mozilla.org/pub/firefox/releases/140.0/win64/en-US/Firefox%20Setup%20140.0.msi",
+    },
+    "web, big file": {
+        "Android Studio, Google, 1.2 GB": "https://dl.google.com/dl/android/studio/ide-zips/2024.2.1.11/android-studio-2024.2.1.11-windows.zip",
+    },
 }
 
 
@@ -116,6 +123,87 @@ class Waiting:
 
     def tidy(self, failed):
         pass
+
+
+def ask(c, method, path, body=None, headers={}):
+    c.request(method, path, json.dumps(body) if body is not None else None, {"Content-Type": "application/json", **headers})
+    r = c.getresponse()
+    data = r.read()
+    if r.status >= 300:
+        raise RuntimeError(f"{path}: {r.status} {data[:200]}")
+    return json.loads(data)
+
+
+class Service:
+    """A program that is already running and is told what to download through its own interface.
+    It is asked every few milliseconds whether the file is finished, because its size proves nothing."""
+
+    def __init__(self, port, args):
+        # A folder of its own for whatever it stores.
+        self.p = subprocess.Popen(args, cwd=tempfile.mkdtemp(prefix="whservice"), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.c = http.client.HTTPConnection("127.0.0.1", port, timeout=20)
+        for _ in range(100):
+            time.sleep(0.2)
+            try:
+                self.c.connect()
+                break
+            except OSError:
+                pass  # Still starting.
+        else:
+            raise SystemExit(f"{args[0]} did not start")
+
+    def get(self, url, name, d, size):
+        t = time.perf_counter()
+        self.id = self.start(url, name, d)
+        while time.perf_counter() - t < LIMIT:
+            state = self.state()
+            if state in ("complete", "done"):
+                return time.perf_counter() - t, Path(d) / name
+            if state in ("error", "removed"):
+                break
+            time.sleep(0.005)
+        return None, None
+
+
+class Aria2(Service):
+    PORT = 6811
+
+    def __init__(self, exe, *options):
+        Aria2.PORT += 1
+        super().__init__(Aria2.PORT, [exe, *options, "-q", "--enable-rpc", f"--rpc-listen-port={Aria2.PORT}", "--rpc-secret=benchmark"])
+
+    def call(self, method, *args):
+        return ask(self.c, "POST", "/jsonrpc", {"jsonrpc": "2.0", "id": 1, "method": f"aria2.{method}", "params": ["token:benchmark", *args]})["result"]
+
+    def start(self, url, name, d):
+        return self.call("addUri", [url], {"dir": d, "out": name})
+
+    def state(self):
+        return self.call("tellStatus", self.id, ["status"])["status"]
+
+    def tidy(self, failed):
+        if failed:
+            try:
+                self.call("forceRemove", self.id)
+            except RuntimeError:
+                pass  # It had given up already.
+            time.sleep(1)
+
+
+class Gopeed(Service):
+    def __init__(self, exe, connections):
+        self.connections = connections
+        super().__init__(6810, [exe, "-A", "127.0.0.1", "-P", "6810"])
+
+    def start(self, url, name, d):
+        opts = {"name": name, "path": d, "selectFiles": [], "extra": {"connections": self.connections}}
+        return ask(self.c, "POST", "/api/v1/tasks", {"req": {"url": url}, "opts": opts})["data"]
+
+    def state(self):
+        return ask(self.c, "GET", f"/api/v1/tasks/{self.id}")["data"]["status"]
+
+    def tidy(self, failed):
+        ask(self.c, "DELETE", f"/api/v1/tasks/{self.id}?force=true")
 
 
 class Idm:
@@ -240,6 +328,16 @@ def close_windows(title):
     user.EnumWindows(visit, 0)
 
 
+def known(url):
+    """Size and SHA-256 of what is at an address."""
+    size, sha = 0, hashlib.sha256()
+    with urllib.request.urlopen(url) as r:
+        while part := r.read(1 << 20):
+            size += len(part)
+            sha.update(part)
+    return size, sha.hexdigest()
+
+
 def once(tool, base, query, size, want, url=None):
     global LIMIT
     LIMIT = max(90, size // (12 * MB))
@@ -268,26 +366,30 @@ def main():
     ap.add_argument("--only", default="")
     ap.add_argument("--web", action="store_true")
     ap.add_argument("--defaults", action="store_true")
+    ap.add_argument("--running", action="store_true")
     for n in ("aria2", "gopeed", "motrix", "ab"):
         ap.add_argument(f"--{n}")
     for n in ("idm", "fdm", "jd"):
         ap.add_argument(f"--{n}", action="store_true")
     a = ap.parse_args()
     tools = {"Wormhole": Command(lambda u, n, d: [WH, "get", u, "-d", d, "-q", "--no-memory"])}
+    if a.running:
+        tools["Wormhole"] = Waiting(WH)
     if a.fdm:
         FDM_DIR.mkdir(exist_ok=True)
         tools["Free Download Manager"] = Fdm()
     if a.aria2:
         many = [] if a.defaults else ["-x16", "-s16", "-k1M", "--file-allocation=none"]
-        tools["aria2"] = Command(lambda u, n, d: [a.aria2, "-q", *many, "-d", d, "-o", n, u])
+        tools["aria2"] = Aria2(a.aria2, *many) if a.running else Command(lambda u, n, d: [a.aria2, "-q", *many, "-d", d, "-o", n, u])
     if a.gopeed:
-        tools["Gopeed"] = Command(lambda u, n, d: [a.gopeed, "-C", "16" if a.defaults else "256", "-D", d, u])
+        many = 16 if a.defaults else 256
+        tools["Gopeed"] = Gopeed(a.gopeed, many) if a.running else Command(lambda u, n, d: [a.gopeed, "-C", str(many), "-D", d, u])
     if a.motrix:
         extra = Path(a.motrix) / "resources" / "extra"
         # Its profiles "auto", which is the default, and "maximum".
         profile = ["-s16", "-k4M", "--disk-cache=32M"] if a.defaults else ["-s64", "-k1M", "--disk-cache=64M"]
-        tools["Motrix"] = Command(lambda u, n, d: [extra / "win32" / "x64" / "aria2c.exe", f"--conf-path={extra / 'aria2.conf'}", "-q", "-x64", *profile,
-                                                   "--file-allocation=none", "-d", d, "-o", n, u])
+        motrix = [(extra / "win32" / "x64" / "aria2c.exe").resolve(), f"--conf-path={(extra / 'aria2.conf').resolve()}", "-x64", *profile, "--file-allocation=none"]
+        tools["Motrix"] = Aria2(*motrix) if a.running else Command(lambda u, n, d: [*motrix, "-q", "-d", d, "-o", n, u])
     if a.ab:
         tools["AB Download Manager"] = AbDownloadManager(a.ab, 8 if a.defaults else 256)
     if a.jd:
@@ -310,11 +412,9 @@ def main():
         Path(a.out).write_text(json.dumps({"connections": used, "seconds": results}, indent=1))
 
     if a.web:
-        for label, url in WEB.items():
-            if a.only in label:
-                with urllib.request.urlopen(url) as r:
-                    data = r.read()
-                turns(label, lambda tool: once(tool, None, None, len(data), hashlib.sha256(data).hexdigest(), url))
+        for label, url in WEB[a.only or "web"].items():
+            size, want = known(url)
+            turns(label, lambda tool: once(tool, None, None, size, want, url))
         return
     # Shows that every program really has the setting it should have.
     for name, tool in tools.items():

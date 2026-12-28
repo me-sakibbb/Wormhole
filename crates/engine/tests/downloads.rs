@@ -143,7 +143,8 @@ async fn pause_and_resume_keeps_progress() {
         let c = cancel.clone();
         let (tx, mut rx) = watch::channel(Progress::default());
         tokio::spawn(async move {
-            if rx.wait_for(|p| p.received > 8 * MB).await.is_ok() {
+            // Every pause drops what is under way, so this allows about three.
+            if rx.wait_for(|p| p.received > 18 * MB).await.is_ok() {
                 c.cancel();
             }
         });

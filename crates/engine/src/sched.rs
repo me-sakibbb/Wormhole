@@ -13,6 +13,9 @@ const MIN_STEAL: u64 = 256 << 10;
 /// On a full line, small last pieces finish close together, so none has to be cut.
 const LAST_CHUNK: u64 = 256 << 10;
 
+/// So many connections are only opened when the line has room for more.
+const CROWD: usize = 64;
+
 /// Whether the user's own line is the limit. On a full line a byte sent twice, or sent
 /// and dropped, costs time, and idle connections cost nothing.
 const OPEN: u8 = 0;
@@ -179,17 +182,25 @@ impl Sched {
     /// With nothing left to hand out, gives back most of a piece that is far larger than its
     /// share. Halving it again and again would take as many steps as there are connections.
     fn share_out(&self, i: &mut Inner, target: usize) {
-        if self.tuning.request_cost.is_none() || !self.tuning.steal || self.line_full() || !i.pending.is_empty() {
+        if self.tuning.request_cost.is_none() || !self.tuning.steal || self.line_full() {
             return;
         }
-        let share = i.active.values().map(|s| s.left()).sum::<u64>() / target.max(1) as u64;
-        let largest = i.active.values().filter(|s| !s.twinned.load(Relaxed)).max_by_key(|s| s.left());
+        let none_left = i.pending.is_empty();
+        // The open-ended reply is cut in any case. Doing that before the many others get their
+        // pieces spares them a second request.
+        if !none_left && target < CROWD {
+            return;
+        }
+        let waiting: u64 = i.pending.iter().map(|(a, b)| b - a).sum();
+        let share = (waiting + i.active.values().map(|s| s.left()).sum::<u64>()) / target.max(1) as u64;
+        let largest = i.active.values().filter(|s| !s.twinned.load(Relaxed) && (none_left || s.open_ended)).max_by_key(|s| s.left());
         if let Some(s) = largest.filter(|s| s.speed() > 0 && s.left() > 4 * share.max(MIN_CHUNK)) {
             // Far enough ahead that the connection cannot get there meanwhile.
             let (cut, end) = ((s.pos() + share.max(MIN_CHUNK).max(s.speed() / 4)).next_multiple_of(ALIGN), s.end());
             if cut + MIN_CHUNK < end {
                 s.end.store(cut, Relaxed);
                 i.pending.push((cut, end));
+                i.pending.sort_unstable_by(|a, b| b.cmp(a));
             }
         }
     }

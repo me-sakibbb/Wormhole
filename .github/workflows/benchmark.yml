@@ -23,6 +23,11 @@ on:
       old:
         description: For lab, an earlier version to compare with, such as v0.3.0
         default: ""
+      method:
+        description: For full. running measures programs that are already open, started counts their start too
+        type: choice
+        options: [running, started]
+        default: running
       tools:
         description: Number of an earlier run whose other programs to use again (kept for 3 days)
         default: ""
@@ -48,7 +53,7 @@ jobs:
           TESTS: ${{ inputs.tests }}
         run: |
           if [ -z "$TESTS" ]; then
-            TESTS=$(cd scripts && python -c "import compare, json; print(json.dumps([*compare.SCENARIOS, 'web']))")
+            TESTS=$(cd scripts && python -c "import compare, json; print(json.dumps([*compare.SCENARIOS, *compare.WEB]))")
           fi
           echo "list=$TESTS" >> "$GITHUB_OUTPUT"
       - run: rustup update stable --no-self-update
@@ -103,6 +108,8 @@ jobs:
         run: |
           mkdir tools
           (cd gopeed && go build -o ../tools/gopeed.exe ./cmd/gopeed)
+          # Its server, without the pages that belong in dist.
+          (cd gopeed && mkdir -p cmd/web/dist && touch cmd/web/dist/index.html && go build -tags web -o ../tools/gopeed-server.exe ./cmd/web)
           gh release download "v$MOTRIX" -R agalwood/Motrix -p "Motrix-$MOTRIX-win.zip"
           gh release download "v$AB" -R amir1376/ab-download-manager -p "ABDownloadManager_${AB}_windows_x64.zip"
           gh release download "release-$ARIA2" -R aria2/aria2 -p "*win-64bit*.zip"
@@ -147,10 +154,12 @@ jobs:
           RUNS: ${{ inputs.runs }}
         run: |
           df -h . "$TEMP"
-          if [ "$TEST" = web ]; then what=(--web); else what=(--only "$TEST"); fi
+          what=(--only "$TEST"); case "$TEST" in web*) what+=(--web);; esac
           if [ "${{ matrix.settings }}" = default ]; then what+=(--defaults); fi
+          gopeed=tools/gopeed.exe
+          if [ "${{ inputs.method }}" = running ]; then what+=(--running); gopeed=$PWD/tools/gopeed-server.exe; fi
           python scripts/compare.py "result-${{ matrix.settings }}-${{ strategy.job-index }}.json" --runs "$RUNS" "${what[@]}" \
-            --aria2 tools/aria2c.exe --gopeed tools/gopeed.exe --motrix tools/motrix --ab tools/ab/ABDownloadManager
+            --aria2 "$PWD/tools/aria2c.exe" --gopeed "$gopeed" --motrix tools/motrix --ab tools/ab/ABDownloadManager
       - uses: actions/upload-artifact@v7
         if: always()
         with:
