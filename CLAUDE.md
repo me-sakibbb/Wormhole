@@ -18,6 +18,9 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 
 - `scripts/compare.py` measures IDM, FDM, JDownloader and aria2 against Wormhole; `compare_chart.py docs/benchmarks.json` draws the README graph. JDownloader slows down for an address that once answered 429, so that test must come last.
 - The `Benchmark` workflow compares Wormhole with Gopeed, Motrix, AB Download Manager and aria2 on GitHub's machines (`docs/benchmarks-ci.json`). Look at the connections it prints first: a program that opened too few was not measured fairly. Without `Accept-Ranges` from the test server, Gopeed once used a single connection.
+- **Measure on GitHub, not on the user's PC** (the user's wish): `gh workflow run benchmark.yml --ref <branch> -f what=lab|correctness|full`. `lab` compares variants of Wormhole (`-f variants='new=;s32=-s 32;old=' -f old=v0.3.0`) and prints the trace of the slowest run; `correctness` runs the stress and crash tests; `full` compares with the rivals, already running (`method=running`) or started for each file. `-f tools=<run id>` reuses the rivals' programs of an earlier run (kept 3 days).
+- `WORMHOLE_TRACE=<seconds since 1970>` makes the engine print each step with its time (`trace.rs`). Read it before guessing where time goes: on fast sites it was mostly the disk.
+- Downloads one after another disturb each other, because Windows still writes the previous file. `compare.py` measures the disk and waits accordingly.
 - `bench.py line` imitates a user whose own line is the limit, and shows the bytes wasted. `--old <wormhole.exe>` compares with an earlier build, here and in `capped`. In the test server, `rtt=80` adds distance and slow start.
 - Do not build while something is being timed, and build before starting the stress example: a running .exe cannot be replaced, so the old one gets tested.
 - `pnpm tauri build` does not rebuild the CLI. Build the release binaries too before benchmarking, or old code gets measured.
@@ -39,6 +42,9 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - Left out on purpose: TLS fingerprint imitation or other anti-bot bypass, DRM removal, `SetFileValidData`, a fixed `SO_RCVBUF` on TCP (it disables Windows auto-tuning).
 
 ## Engine invariants
+- Files up to `cached_up_to` (4 GB, at most a quarter of the free memory) go through the Windows cache, larger ones past it. Cached files stay sparse while downloading, or Windows fills the gaps with zeros. Clearing the sparse mark flushes the whole file, so it happens after handing over (`unmark_later`), except for disc images, which Windows refuses to mount while sparse.
+- Saving the journal of a cached download flushes everything too. It is skipped in the last 10 s, and a finished download does not wait for it.
+- The controller judges the first steps from short readings (`climb_quickly`): 100 kB per connection, at least 45 ms. Half of that misjudged many starts. Servers that are near but reply slowly start with 128 connections (`bold_start`), or 64 on a line known to be slow.
 - Once any byte of a reply is dropped, that reply cannot be used again: everything after it would land in the wrong place. Extend the piece before dropping data (`Ctx::receive`). Breaking this once corrupted files.
 - Pausing gives queued writes one second (`Writer::hurry`) and drops the rest: a slow disk once needed 21 s, and the button seemed dead. Dropped data is never marked as done. `Item::stopping` shows the click at once.
 - The journal is saved only after the data is flushed, so it never claims bytes that a crash could lose.
@@ -87,6 +93,8 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - The stream tests need ffmpeg on PATH and silently pass without it.
 - `crates/testserver` misbehaves according to the query string; the options are listed at the top of its `lib.rs`.
 - Tests in `downloads.rs` that judge speed use `get_alone` or `simple_alone`, because parallel tests slow them down.
+- Run the tests of `downloads.rs` with nothing beside them. `a_full_line_keeps_connections_low` failed twice in about 17 runs of the whole suite, for an unknown reason; set `WORMHOLE_TRACE` and use `--nocapture` to catch it.
+- Tests that pause after a fixed time break when the engine gets faster. Wait for an amount of data, or use a big file.
 - GitHub's test PC is slow. Wait for a state or an amount of data in tests, not for a fixed time. To imitate it: `start /affinity 3 <test.exe>`, several times.
 - Only one app can run at a time, so the browser tests fail while the user's own copy is open. A build with another identifier avoids that: `pnpm tauri build --no-bundle --config '{"identifier":"app.wormhole.test"}'` with its own `CARGO_TARGET_DIR`.
 - To look at or click through the window itself, add `"additionalBrowserArgs": "--remote-debugging-port=9347"` to the window in such a test configuration. The WebView2 environment variable for this is ignored.

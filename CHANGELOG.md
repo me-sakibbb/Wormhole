@@ -2,6 +2,10 @@
 
 Each version's section becomes its release notes on GitHub, and Wormhole shows it when it offers the update. So write for users, in simple lists.
 
+## Next version
+- **Much faster with files that take only seconds.** Wormhole finds the best number of connections sooner, and a slow disk no longer holds up files of up to 4 GB: they are ready while Windows is still writing them. If the power fails in the seconds after a download, the file may be incomplete, as with files saved by other programs.
+- Faster on sites that are slow to answer, and when some connections are much slower than others.
+
 ## 0.3.0
 - **Updates inside the app.** Wormhole tells you about a new version, shows what is new and installs it with one click. You can turn this off in Settings, under "Updates".
 - Updating also works while the browser is open.
