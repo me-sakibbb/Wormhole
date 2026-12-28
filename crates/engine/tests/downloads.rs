@@ -238,6 +238,20 @@ async fn cached_and_direct_writes_are_correct() {
     }
 }
 
+/// Windows refuses to open sparse disc images, so those are ready only when the mark is gone.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn finished_files_do_not_stay_sparse() {
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    let sparse = |o: &Outcome| wormhole_engine::platform::is_sparse(&std::fs::File::open(&o.path).unwrap());
+    let r = Request { name: Some("a.ISO".into()), ..request(&s, &format!("size={}", 20 * MB), &d) };
+    let o = get(r, options()).await.unwrap();
+    assert!(!sparse(&o));
+    let o = get(Request { name: Some("a.bin".into()), ..request(&s, &format!("size={}", 20 * MB), &d) }, options()).await.unwrap();
+    wormhole_engine::platform::finish_later_work();
+    assert!(!sparse(&o));
+}
+
 /// The first reply is open-ended, so its connection carries on from piece to piece.
 /// Bytes that arrive across a boundary must not be lost.
 #[tokio::test(flavor = "multi_thread")]

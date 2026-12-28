@@ -87,6 +87,33 @@ pub fn is_sparse(f: &File) -> bool {
     }
 }
 
+static LATER: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
+
+/// Removes the sparse mark in the background. Windows first writes the whole file to disk for that.
+pub fn unmark_later(path: &Path) {
+    let path = path.to_path_buf();
+    let work = std::thread::spawn(move || {
+        if let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(path) {
+            set_sparse(&f, false);
+        }
+    });
+    let mut all = LATER.lock().unwrap();
+    all.retain(|w| !w.is_finished());
+    all.push(work);
+}
+
+/// Lets the work of `unmark_later` end. For a program that is about to close.
+pub fn finish_later_work() {
+    let all = std::mem::take(&mut *LATER.lock().unwrap());
+    all.into_iter().for_each(|w| drop(w.join()));
+}
+
+/// Windows and Hyper-V refuse to open disc images that are marked as sparse.
+pub fn is_disc_image(path: &Path) -> bool {
+    let kind = path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+    matches!(&kind[..], "iso" | "img" | "vhd" | "vhdx" | "avhd" | "avhdx" | "vhds" | "vmdk" | "vdi" | "qcow2")
+}
+
 /// Marks the file as coming from the internet so SmartScreen still checks it.
 pub fn mark_of_the_web(path: &Path, url: &url::Url) {
     if cfg!(windows) {

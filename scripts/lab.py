@@ -13,7 +13,7 @@ from bench import WH, Server
 
 
 class Traced(compare.Command):
-    """Runs Wormhole and keeps its trace. The moment before the start counts as zero."""
+    """Starts Wormhole for every download, as earlier versions can only be measured this way."""
 
     def get(self, url, name, d, size):
         env = {**os.environ, "WORMHOLE_TRACE": str(time.time())}
@@ -35,8 +35,10 @@ def main():
     kinds = {}
     for v in a.variants:
         name, _, switches = v.partition("=")
-        exe = a.old if name == "old" else WH
-        kinds[name] = Traced(lambda u, n, d, exe=exe, s=switches.split(): [exe, "get", u, "-d", d, "-q", "--no-memory", *s])
+        if name == "old":
+            kinds[name] = Traced(lambda u, n, d, s=switches.split(): [a.old, "get", u, "-d", d, "-q", "--no-memory", *s])
+        else:
+            kinds[name] = compare.Waiting(WH, *switches.split(), trace=open(f"trace-{name}.txt", "w+"))
     results = {}
 
     def turns(label, get):
@@ -51,7 +53,12 @@ def main():
             good = [t for t in ts if t]
             print(f"  {name:14} {statistics.median(good) if good else float('nan'):7.3f} s  {ts}")
         for name, tool in kinds.items():
-            print(f"\n  trace of {name}, last run\n{tool.trace.rstrip()}", flush=True)
+            if isinstance(tool, compare.Waiting):
+                text = Path(f"trace-{name}.txt").read_text()
+                last = "asked for" + text.rsplit("asked for", 1)[-1]
+            else:
+                last = tool.trace
+            print(f"\n  trace of {name}, last run\n{last.rstrip()}", flush=True)
         Path(a.out).write_text(json.dumps(results, indent=1))
 
     if a.test == "web":

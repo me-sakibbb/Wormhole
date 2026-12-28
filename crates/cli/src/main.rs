@@ -26,6 +26,7 @@ enum Command {
 
 #[derive(Args)]
 struct Get {
+    /// Address, or "-" to stay open and read "FOLDER<Tab>ADDRESS" from each line of the input
     url: String,
     /// Folder to save in
     #[arg(short, long, default_value = ".")]
@@ -97,6 +98,8 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     no_thrifty: bool,
     #[arg(long, help_heading = "Benchmarking")]
+    no_fine_pieces: bool,
+    #[arg(long, help_heading = "Benchmarking")]
     no_preconnect: bool,
     #[arg(long, help_heading = "Benchmarking")]
     no_mirrors: bool,
@@ -116,7 +119,9 @@ struct Get {
     #[arg(long, default_value_t = 1024, help_heading = "Benchmarking")]
     cached_up_to: u64,
     #[arg(long, help_heading = "Benchmarking")]
-    sparse_cached: bool,
+    no_sparse_cached: bool,
+    #[arg(long, help_heading = "Benchmarking")]
+    no_unmark_later: bool,
     #[arg(long, help_heading = "Benchmarking")]
     no_early_tls: bool,
     /// Largest range request, in MiB
@@ -191,6 +196,7 @@ async fn main() {
         hedge: !a.no_hedge,
         recycle: !a.no_recycle,
         thrifty: !a.no_thrifty,
+        fine_pieces: !a.no_fine_pieces,
         max_chunk: a.max_chunk.max(1) << 20,
         bounded_start: a.bounded_start,
         warm: a.warm,
@@ -199,7 +205,8 @@ async fn main() {
         unbuffered: !a.buffered,
         cached_up_to: a.cached_up_to << 20,
         early_tls: !a.no_early_tls,
-        sparse_cached: a.sparse_cached,
+        sparse_cached: !a.no_sparse_cached,
+        unmark_later: !a.no_unmark_later,
         remember_hosts: !a.no_memory,
         ..Options::default()
     };
@@ -210,6 +217,9 @@ async fn main() {
         let _ = tokio::signal::ctrl_c().await;
         stop.cancel();
     });
+    if a.url == "-" {
+        return serve(req, opts, cancel).await;
+    }
     let (tx, rx) = watch::channel(Progress::default());
     if !a.quiet {
         tokio::spawn(show(rx));
@@ -278,6 +288,22 @@ async fn main() {
             std::process::exit(1);
         }
     }
+    wormhole_engine::platform::finish_later_work();
+}
+
+/// Downloads one file after the other, like a program that is already open.
+async fn serve(like: Request, opts: Options, cancel: CancellationToken) {
+    for line in std::io::stdin().lines().map_while(Result::ok) {
+        let Some((dir, url)) = line.split_once('\t') else { continue };
+        mark(|| format!("asked for {url}"));
+        let req = Request { url: url.into(), dir: dir.into(), ..like.clone() };
+        match download(req, opts.clone(), cancel.clone(), watch::Sender::new(Progress::default())).await {
+            Ok(o) => println!("{}", o.path.display()),
+            Err(e) => println!("failed: {e}"),
+        }
+        mark(|| "handed over".into());
+    }
+    wormhole_engine::platform::finish_later_work();
 }
 
 async fn show(rx: watch::Receiver<Progress>) {

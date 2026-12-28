@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 pub const PART: &str = "whpart";
 pub const META: &str = "whmeta";
@@ -59,7 +60,16 @@ impl Journal {
     /// `self.done` must describe writes issued before this call: the data is flushed
     /// to disk first, so the record never claims bytes a power cut could lose.
     pub fn save(&self, target: &Path) -> io::Result<()> {
+        self.save_unless(target, &Mutex::new(false))
+    }
+
+    /// Like `save`, but does nothing if `obsolete` was set while the data was being flushed.
+    pub fn save_unless(&self, target: &Path, obsolete: &Mutex<bool>) -> io::Result<()> {
         OpenOptions::new().write(true).open(with_suffix(target, PART))?.sync_data()?;
+        let obsolete = obsolete.lock().unwrap();
+        if *obsolete {
+            return Ok(());
+        }
         let meta = with_suffix(target, META);
         let tmp = with_suffix(&meta, "tmp");
         let mut f = File::create(&tmp)?;

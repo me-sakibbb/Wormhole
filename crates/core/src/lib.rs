@@ -542,6 +542,8 @@ impl Manager {
             }
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;
         }
+        let rest = tokio::task::spawn_blocking(wormhole_engine::platform::finish_later_work);
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(10), rest).await;
     }
 
     pub fn live(&self) -> Vec<Live> {

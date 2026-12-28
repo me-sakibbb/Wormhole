@@ -61,6 +61,9 @@ pub struct Tuning {
     pub hedge: bool,
     pub recycle: bool,
     pub thrifty: bool,
+    /// Seconds that a request costs before its data arrives. If known, work is shared out in
+    /// finer pieces, so that all connections finish together.
+    pub request_cost: Option<f64>,
     pub max_chunk: u64,
 }
 
@@ -173,10 +176,29 @@ impl Sched {
         Some(Self::activate(&mut i, s, cut, false, true))
     }
 
+    /// With nothing left to hand out, gives back most of a piece that is far larger than its
+    /// share. Halving it again and again would take as many steps as there are connections.
+    fn share_out(&self, i: &mut Inner, target: usize) {
+        if self.tuning.request_cost.is_none() || !self.tuning.steal || self.line_full() || !i.pending.is_empty() {
+            return;
+        }
+        let share = i.active.values().map(|s| s.left()).sum::<u64>() / target.max(1) as u64;
+        let largest = i.active.values().filter(|s| !s.twinned.load(Relaxed)).max_by_key(|s| s.left());
+        if let Some(s) = largest.filter(|s| s.speed() > 0 && s.left() > 4 * share.max(MIN_CHUNK)) {
+            // Far enough ahead that the connection cannot get there meanwhile.
+            let (cut, end) = ((s.pos() + share.max(MIN_CHUNK).max(s.speed() / 4)).next_multiple_of(ALIGN), s.end());
+            if cut + MIN_CHUNK < end {
+                s.end.store(cut, Relaxed);
+                i.pending.push((cut, end));
+            }
+        }
+    }
+
     /// Picks the most useful work for a free connection that runs at `speed`.
     pub fn next(&self, speed: u64, target: usize) -> Option<Arc<Seg>> {
         let mut i = self.inner.lock().unwrap();
         let i = &mut *i;
+        self.share_out(i, target);
         while let Some((s, e)) = i.pending.pop() {
             let mut gaps = i.done.missing(s, e);
             if gaps.is_empty() {
@@ -190,6 +212,9 @@ impl Sched {
             let chunk = if speed > 0 { (speed * 5).min(share) } else { share.min(16 << 20) };
             let least = if self.line_full() {
                 LAST_CHUNK
+            } else if self.tuning.request_cost.is_some() {
+                // One equal piece for each connection still waiting for one.
+                (left / target.saturating_sub(i.active.len()).max(1) as u64).clamp(LAST_CHUNK, MIN_CHUNK)
             } else if self.tuning.thrifty && i.active.values().all(|s| s.speed() == 0) {
                 // The start of a small file: equal parts for all who still wait for one, so that
                 // nobody has to begin by cutting another's.
@@ -230,8 +255,9 @@ impl Sched {
             .clone();
         let (pos, end, left) = (victim.pos(), victim.end(), victim.left());
         let time = eta(&victim);
+        let worthwhile = self.tuning.request_cost.map_or(0.4, |c| (3.0 * c).clamp(0.1, 0.4));
 
-        if self.tuning.steal && left >= 2 * MIN_STEAL && time > 0.4 {
+        if self.tuning.steal && left >= 2 * MIN_STEAL && time > worthwhile {
             // Split so both sides should finish together.
             let theirs = pace(&victim);
             let keep = (left as f64 * (theirs / (theirs + mine)).clamp(0.05, 0.95)) as u64;
@@ -357,8 +383,24 @@ mod tests {
     use super::*;
 
     fn sched(len: u64) -> Sched {
-        let t = Tuning { steal: true, hedge: true, recycle: true, thrifty: true, max_chunk: 256 << 20 };
+        let t = Tuning { steal: true, hedge: true, recycle: true, thrifty: true, request_cost: None, max_chunk: 256 << 20 };
         Sched::new(len, RangeSet::default(), t)
+    }
+
+    #[test]
+    fn many_connections_share_one_large_piece_at_once() {
+        let mut s = sched(100 << 20);
+        s.tuning.request_cost = Some(0.01);
+        let first = s.first(100 << 20).unwrap();
+        first.advance(2 << 20);
+        first.speed.store(2_500_000, Relaxed);
+        let mut parts: Vec<_> = (0..127).map_while(|_| s.next(0, 128)).collect();
+        assert!(parts.len() >= 95, "{}", parts.len());
+        parts.push(first);
+        assert!(parts.iter().all(|p| p.left() <= 2 << 20), "{:?}", parts.iter().map(|p| p.left()).max());
+        parts.sort_by_key(|p| p.pos());
+        assert_eq!(parts.iter().map(|p| p.left()).sum::<u64>(), 98 << 20);
+        assert!(parts.windows(2).all(|w| w[0].end() == w[1].pos()), "overlap or gap");
     }
 
     #[test]

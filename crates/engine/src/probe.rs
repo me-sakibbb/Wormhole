@@ -13,6 +13,8 @@ use url::Url;
 pub struct Probe {
     pub conn: Conn,
     pub body: Body,
+    /// Time from the request to the reply.
+    pub cost: std::time::Duration,
     /// More connections to the same server.
     pub spares: Spares,
     /// Headers of the reply.
@@ -113,6 +115,7 @@ pub async fn probe_part(
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Error::Url(format!("unsupported address type: {}", url.scheme())));
         }
+        let mut asked = std::time::Instant::now();
         let found = resolve(&url).await;
         mark(|| format!("looked up {}", url.host_str().unwrap_or_default()));
         let addrs = found.as_deref().unwrap_or_default().to_vec();
@@ -132,11 +135,13 @@ pub async fn probe_part(
                 let mut conn = connect(&url, found, proxies).await?;
                 mark(|| "connected".into());
                 let spares = more(&conn);
+                asked = std::time::Instant::now();
                 let reply = conn.get(&url, &headers, range).await?;
                 mark(|| format!("first reply, {}", reply.status));
                 (conn, reply, spares)
             }
         };
+        let cost = asked.elapsed();
         let status = reply.status.as_u16();
         let h = &reply.headers;
         match status {
@@ -169,7 +174,7 @@ pub async fn probe_part(
                 let name = filename::from_response(disposition.as_deref(), &url, kind.as_deref());
                 let ranges = status == 206 && len.is_some();
                 let (body, about) = (reply.body, reply.headers);
-                return Ok(Probe { conn, body, spares, about, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
+                return Ok(Probe { conn, body, cost, spares, about, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
             }
             s => return Err(Error::Status(s)),
         }

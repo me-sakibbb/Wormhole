@@ -318,7 +318,7 @@ impl Job {
             let (expected, url) = (self.sha.clone(), p.url.clone());
             let copy = move || -> Result<PathBuf> {
                 fs::copy(from, &part)?;
-                finish(&part, &target, len, expected, None, &url)
+                finish(&part, &target, len, expected, None, &url, false)
             };
             let path = tokio::task::spawn_blocking(copy).await.map_err(|e| Error::Network(e.to_string()))??;
             self.copied = true;
@@ -352,8 +352,8 @@ impl Job {
                 return Err(e);
             }
         };
-        let (expected, digest) = (self.sha.clone(), self.digest.take());
-        let path = tokio::task::spawn_blocking(move || finish(&part, &target, bytes, expected, digest, &url))
+        let (expected, digest, later) = (self.sha.clone(), self.digest.take(), self.opts.unmark_later);
+        let path = tokio::task::spawn_blocking(move || finish(&part, &target, bytes, expected, digest, &url, later))
             .await
             .map_err(|e| Error::Network(e.to_string()))??;
         Ok((path, bytes))
@@ -366,7 +366,7 @@ impl Job {
         let host = p.url.host_str().unwrap_or_default().to_string();
         let resumable = p.ranges;
         let mime = p.mime.clone();
-        let tuning = Tuning { steal: o.steal, hedge: o.hedge, recycle: o.recycle, thrifty: o.thrifty, max_chunk: o.max_chunk };
+        let tuning = Tuning { steal: o.steal, hedge: o.hedge, recycle: o.recycle, thrifty: o.thrifty, request_cost: o.fine_pieces.then_some(p.cost.as_secs_f64()), max_chunk: o.max_chunk };
         let sched = Arc::new(Sched::new(len, done, tuning));
         let memory = o.memory.max(2 * o.max_connections * BUF);
         let part = with_suffix(target, PART);
@@ -470,6 +470,8 @@ impl Job {
         let mut recent = std::collections::VecDeque::from([(last_tick, 0u64)]);
         let mut routes = 1;
         let mut saving: Option<tokio::task::JoinHandle<std::io::Result<()>>> = None;
+        // Set once the file is complete, when no record may appear any more.
+        let complete = Arc::new(Mutex::new(false));
         let result = loop {
             tokio::select! {
                 biased;
@@ -576,7 +578,8 @@ impl Job {
                 j.done = sched.done().to_vec();
                 j.sha256 = ctx.mirror_sha();
                 let t = target.to_path_buf();
-                saving = Some(tokio::task::spawn_blocking(move || j.save(&t)));
+                let complete = complete.clone();
+                saving = Some(tokio::task::spawn_blocking(move || j.save_unless(&t, &complete)));
             }
         };
 
@@ -599,7 +602,10 @@ impl Job {
         {
             workers.shutdown().await;
         }
-        if let Some(s) = saving {
+        if result.is_ok() {
+            // A record being saved waits for the disk, and nobody needs it any more.
+            *complete.lock().unwrap() = true;
+        } else if let Some(s) = saving {
             let _ = s.await;
         }
         let received = ctx.received.load(Relaxed);
@@ -665,6 +671,7 @@ fn finish(
     sha256: Option<String>,
     digest: Option<String>,
     url: &Url,
+    later: bool,
 ) -> Result<PathBuf> {
     let f = fs::OpenOptions::new().read(true).write(true).open(part)?;
     if f.metadata()?.len() != bytes {
@@ -681,7 +688,9 @@ fn finish(
         }
     }
     mark(|| "checked".into());
-    if platform::is_sparse(&f) {
+    let sparse = platform::is_sparse(&f);
+    let later = sparse && later && !platform::is_disc_image(target);
+    if sparse && !later {
         platform::set_sparse(&f, false);
     }
     drop(f);
@@ -690,6 +699,9 @@ fn finish(
     mark(|| "renamed".into());
     Journal::remove(target);
     platform::mark_of_the_web(&path, url);
+    if later {
+        platform::unmark_later(&path);
+    }
     Ok(path)
 }
 

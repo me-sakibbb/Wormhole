@@ -99,6 +99,25 @@ class Command:
         pass
 
 
+class Waiting:
+    """Wormhole already running, as its app is. Told what to download through its input."""
+
+    def __init__(self, exe, *switches, trace=None):
+        env = {**os.environ, "WORMHOLE_TRACE": str(time.time())} if trace else None
+        self.p = subprocess.Popen([exe, "get", "-", "-q", "--no-memory", *switches], stdin=subprocess.PIPE,
+                                  stdout=subprocess.DEVNULL, stderr=trace or subprocess.DEVNULL, env=env, text=True, encoding="utf-8")
+        time.sleep(0.5)
+
+    def get(self, url, name, d, size):
+        t = time.perf_counter()
+        self.p.stdin.write(f"{d}\t{url}\n")
+        self.p.stdin.flush()
+        return arrived(f"{d}/{name}", size, t), Path(d) / name
+
+    def tidy(self, failed):
+        pass
+
+
 class Idm:
     def get(self, url, name, d, size):
         t = time.perf_counter()

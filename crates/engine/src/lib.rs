@@ -82,6 +82,8 @@ pub struct Options {
     pub recycle: bool,
     /// Avoid fetching anything twice while the user's own line is the limit.
     pub thrifty: bool,
+    /// Share the work in finer pieces, measured by what a request costs on this server.
+    pub fine_pieces: bool,
     /// Largest single range request.
     pub max_chunk: u64,
     /// Apply `max_chunk` to the very first request too, for sites that slow down large ones.
@@ -99,8 +101,10 @@ pub struct Options {
     /// Files up to this size use the cache all the same, if they fit in a quarter of the free
     /// memory. They are complete before a slow disk has caught up.
     pub cached_up_to: u64,
-    /// Make cached files sparse too. Turning that off again at the end can wait for the disk.
+    /// Make cached files sparse too, so that Windows need not fill the gaps with zeros.
     pub sparse_cached: bool,
+    /// Hand over the file before its sparse mark is removed, which waits for the disk.
+    pub unmark_later: bool,
     /// Load the certificates while the server is being looked up.
     pub early_tls: bool,
     pub remember_hosts: bool,
@@ -127,6 +131,7 @@ impl Default for Options {
             hedge: true,
             recycle: true,
             thrifty: true,
+            fine_pieces: true,
             max_chunk: 256 << 20,
             bounded_start: false,
             warm: true,
@@ -135,7 +140,8 @@ impl Default for Options {
             writer_threads: 4,
             unbuffered: true,
             cached_up_to: 1 << 30,
-            sparse_cached: false,
+            sparse_cached: true,
+            unmark_later: true,
             early_tls: true,
             remember_hosts: true,
             fail_fast: false,
