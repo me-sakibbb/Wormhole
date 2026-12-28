@@ -348,7 +348,7 @@ def known(url):
 
 def once(tool, base, query, size, want, url=None):
     global LIMIT
-    LIMIT = max(90, size // (12 * MB))
+    LIMIT = max(90, size // (5 * MB))  # aria2 as installed gets 7.5 MB/s where each connection is limited.
     # An SSD is fast only for the first few GB. This lets it recover, so that nobody pays for the program before.
     time.sleep(size / MB / 150)
     d = tempfile.mkdtemp(prefix="whbench")

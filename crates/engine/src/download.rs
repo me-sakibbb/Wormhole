@@ -380,7 +380,8 @@ impl Job {
         let known = o.remember_hosts.then(|| hosts::recall(&host)).flatten();
         let start = if o.adaptive { known.unwrap_or(o.start_connections) } else { o.start_connections };
         let slow = p.cost.saturating_sub(p.conn.distance * 2) >= SLOW_REPLY;
-        let start = if o.bold_start && o.adaptive && slow && known.is_none() { start * 4 } else { start };
+        let bold = o.bold_start && o.adaptive && slow && known.is_none();
+        let start = if bold { start * 4 } else { start };
         let mut ctl = Controller::new(Instant::now(), start, o.max_connections, !o.adaptive);
         let single = self.heeds_limits() && hosts::limits_links(&host);
         if o.quick_climb {
@@ -455,7 +456,10 @@ impl Job {
             _ => None,
         };
         // Whole-file replies must be read in order; otherwise leave room for the others.
-        let share = if resumable { (len / 4).max(MIN_CHUNK).min(self.first_part().unwrap_or(u64::MAX)) } else { len };
+        // With many at once and slow replies, taking a large piece apart again costs each helper
+        // a second wait. The first reply goes on by itself if nobody takes what follows.
+        let parts = if bold { ctl.target() as u64 } else { 4 };
+        let share = if resumable { (len / parts).max(MIN_CHUNK).min(self.first_part().unwrap_or(u64::MAX)) } else { len };
         if let Some(seg) = sched.first(share) {
             ctx.live.fetch_add(1, Relaxed);
             workers.spawn(worker(ctx.clone(), Some((p.conn, p.body, seg))));
