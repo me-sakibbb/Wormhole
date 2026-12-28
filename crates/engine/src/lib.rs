@@ -109,6 +109,9 @@ pub struct Options {
     pub sparse_cached: bool,
     /// Hand over the file before its sparse mark is removed, which waits for the disk.
     pub unmark_later: bool,
+    /// Ask Windows to keep cached files in memory until they are complete. Otherwise the start of
+    /// the file is being written to disk at the end, and even renaming it has to wait.
+    pub write_later: bool,
     /// Rename the finished file through a handle opened at the start. While Windows writes a file
     /// to disk, opening and closing it take long.
     pub quick_finish: bool,
@@ -152,6 +155,7 @@ impl Default for Options {
             sparse_cached: true,
             unmark_later: true,
             quick_finish: true,
+            write_later: true,
             early_tls: true,
             remember_hosts: true,
             fail_fast: false,

@@ -326,7 +326,7 @@ impl Job {
             let copy = move || -> Result<PathBuf> {
                 fs::copy(from, &part)?;
                 platform::mark_of_the_web(&part, &url);
-                finish(&part, None, &target, len, expected, None, false)
+                finish(&part, None, &target, Some(len), expected, None, false, false)
             };
             let path = tokio::task::spawn_blocking(copy).await.map_err(|e| Error::Network(e.to_string()))??;
             self.copied = true;
@@ -348,6 +348,10 @@ impl Job {
         let cached = p.len.is_some_and(|len| len <= o.cached_up_to && platform::free_memory().is_some_and(|free| len <= free / 4));
         writer::prepare(&part, p.len, !cached || o.sparse_cached)?;
         platform::mark_of_the_web(&part, &p.url); // Renaming keeps it.
+        platform::set_temporary(&part, cached && o.write_later);
+        // Asked now, because the answers take long while the file is being written to disk.
+        let marked = cached && o.write_later || fs::File::open(&part).is_ok_and(|f| platform::is_sparse(&f));
+        let right_length = p.len.is_some();
         let own = if o.quick_finish { platform::open_to_rename(&part).ok() } else { None };
         let result = self.transfer(p, done, &target, cached).await;
         let bytes = match result {
@@ -363,7 +367,7 @@ impl Job {
             }
         };
         let (expected, digest, later) = (self.sha.clone(), self.digest.take(), self.opts.unmark_later);
-        let path = tokio::task::spawn_blocking(move || finish(&part, own, &target, bytes, expected, digest, later))
+        let path = tokio::task::spawn_blocking(move || finish(&part, own, &target, (!right_length).then_some(bytes), expected, digest, marked, later))
             .await
             .map_err(|e| Error::Network(e.to_string()))??;
         Ok((path, bytes))
@@ -685,19 +689,24 @@ impl Job {
     }
 }
 
-/// Verifies, cleans up and renames the completed file.
+/// Verifies, cleans up and renames the completed file. `bytes` is its length, unless it has that already.
+/// `marked` as sparse or temporary.
+#[allow(clippy::too_many_arguments)]
 fn finish(
     part: &Path,
     own: Option<fs::File>,
     target: &Path,
-    bytes: u64,
+    bytes: Option<u64>,
     sha256: Option<String>,
     digest: Option<String>,
+    marked: bool,
     later: bool,
 ) -> Result<PathBuf> {
     let by_handle = own.is_some();
     let f = own.map_or_else(|| fs::OpenOptions::new().read(true).write(true).open(part), Ok)?;
-    if f.metadata()?.len() != bytes {
+    if let Some(bytes) = bytes
+        && f.metadata()?.len() != bytes
+    {
         // The handle from the start may not write.
         fs::OpenOptions::new().write(true).open(part)?.set_len(bytes)?;
     }
@@ -712,9 +721,8 @@ fn finish(
         }
     }
     mark(|| "checked".into());
-    let sparse = platform::is_sparse(&f);
-    let later = sparse && later && !platform::is_disc_image(target);
-    if sparse && !later {
+    let later = marked && later && !platform::is_disc_image(target);
+    if marked && !later {
         platform::unmark(part);
     }
     let f = by_handle.then_some(f);

@@ -132,6 +132,8 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     no_quick_finish: bool,
     #[arg(long, help_heading = "Benchmarking")]
+    no_write_later: bool,
+    #[arg(long, help_heading = "Benchmarking")]
     no_early_tls: bool,
     /// Largest range request, in MiB
     #[arg(long, default_value_t = 256, help_heading = "Benchmarking")]
@@ -223,6 +225,7 @@ async fn main() {
         sparse_cached: !a.no_sparse_cached,
         unmark_later: !a.no_unmark_later,
         quick_finish: !a.no_quick_finish,
+        write_later: !a.no_write_later,
         remember_hosts: !a.no_memory,
         ..Options::default()
     };

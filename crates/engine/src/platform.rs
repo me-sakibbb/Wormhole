@@ -89,7 +89,27 @@ pub fn is_sparse(f: &File) -> bool {
 
 static LATER: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
 
-/// Removes the sparse mark in the background. Windows first writes the whole file to disk for that.
+/// Whether Windows should keep the file in memory while there is room. Counts for handles opened
+/// afterwards.
+pub fn set_temporary(path: &Path, on: bool) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::{ffi::OsStrExt, fs::MetadataExt};
+        use windows_sys::Win32::Storage::FileSystem::*;
+        let Ok(now) = path.metadata().map(|m| m.file_attributes()) else { return };
+        let rest = now & (FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED);
+        let new = if on { rest | FILE_ATTRIBUTE_TEMPORARY } else { rest };
+        if (now & FILE_ATTRIBUTE_TEMPORARY != 0) != on {
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+            // SAFETY: `wide` is NUL-terminated and outlives the call.
+            unsafe { SetFileAttributesW(wide.as_ptr(), if new == 0 { FILE_ATTRIBUTE_NORMAL } else { new }) };
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (path, on);
+}
+
+/// Removes the sparse and temporary marks in the background. Windows first writes the whole file to disk for that.
 pub fn unmark_later(path: &Path) {
     let path = path.to_path_buf();
     if let Some(files) = POSTPONED.lock().unwrap().as_mut() {
@@ -103,6 +123,7 @@ pub fn unmark_later(path: &Path) {
 }
 
 pub fn unmark(path: &Path) {
+    set_temporary(path, false);
     let mut o = std::fs::OpenOptions::new();
     o.write(true);
     // This right is enough, and the user can already start the file meanwhile.

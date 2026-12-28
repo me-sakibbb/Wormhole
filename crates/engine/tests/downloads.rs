@@ -244,7 +244,8 @@ async fn cached_and_direct_writes_are_correct() {
 #[tokio::test(flavor = "multi_thread")]
 async fn finished_files_do_not_stay_sparse() {
     let (s, d) = (server().await, TempDir::new().unwrap());
-    let sparse = |o: &Outcome| wormhole_engine::platform::is_sparse(&std::fs::File::open(&o.path).unwrap());
+    // Nor temporary: backup programs may skip such files.
+    let sparse = |o: &Outcome| std::os::windows::fs::MetadataExt::file_attributes(&o.path.metadata().unwrap()) & (0x200 | 0x100) != 0;
     let r = Request { name: Some("a.ISO".into()), ..request(&s, &format!("size={}", 20 * MB), &d) };
     let o = get(r, options()).await.unwrap();
     assert!(!sparse(&o));
