@@ -410,8 +410,8 @@ def main():
         many = [] if a.defaults else ["-x16", "-s16", "-k1M", "--file-allocation=none"]
         tools["aria2"] = Aria2(a.aria2, *many) if a.running else Command(lambda u, n, d: [a.aria2, "-q", *many, "-d", d, "-o", n, u])
     if a.gopeed:
-        many = 16 if a.defaults else 256
-        tools["Gopeed"] = Gopeed(a.gopeed, many) if a.running else Command(lambda u, n, d: [a.gopeed, "-C", str(many), "-D", d, u])
+        parts = 16 if a.defaults else 256
+        tools["Gopeed"] = Gopeed(a.gopeed, parts) if a.running else Command(lambda u, n, d: [a.gopeed, "-C", str(parts), "-D", d, u])
     if a.motrix:
         extra = Path(a.motrix) / "resources" / "extra"
         # Its profiles "auto", which is the default, and "maximum".
