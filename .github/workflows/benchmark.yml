@@ -1,14 +1,30 @@
-# Measures Wormhole against other open-source download managers. Started by hand.
-# Every test has a machine of its own. On each machine the programs take turns.
+# Measures Wormhole. Started by hand. Every test has a machine of its own, and on each
+# machine the programs take turns.
+#   full         against other open-source download managers
+#   lab          variants of Wormhole against each other, see scripts/lab.py
+#   correctness  checks every byte under bad conditions
 name: Benchmark
 on:
   workflow_dispatch:
     inputs:
+      what:
+        type: choice
+        options: [full, lab, correctness]
+        default: full
       runs:
         description: Runs per program
         default: "5"
+      tests:
+        description: Tests as a JSON list, empty for all
+        default: ""
+      variants:
+        description: For lab, NAME=SWITCHES, separated by semicolons. "old" is the program built from the ref below
+        default: "now="
+      old:
+        description: For lab, an earlier version to compare with, such as v0.3.0
+        default: ""
       tools:
-        description: Number of an earlier run whose programs to use again (kept for 3 days)
+        description: Number of an earlier run whose other programs to use again (kept for 3 days)
         default: ""
 permissions:
   contents: read
@@ -19,14 +35,58 @@ env:
   AB: 1.12.0
   ARIA2: 1.37.0
 jobs:
-  prepare:
-    if: ${{ !inputs.tools }}
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      tests: ${{ steps.tests.outputs.list }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: tests
+        shell: bash
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: |
+          if [ -z "$TESTS" ]; then
+            TESTS=$(cd scripts && python -c "import compare, json; print(json.dumps([*compare.SCENARIOS, 'web']))")
+          fi
+          echo "list=$TESTS" >> "$GITHUB_OUTPUT"
+      - run: rustup update stable --no-self-update
+      - uses: actions/cache@v5
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: bench-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: bench-${{ hashFiles('Cargo.lock') }}-
+      - run: cargo build --locked --release -p wormhole-cli -p wormhole-testserver
+      - if: inputs.what == 'correctness'
+        run: cargo build --locked --release -p wormhole-engine --example stress
+      - shell: bash
+        run: |
+          mkdir ours
+          cp target/release/wormhole.exe target/release/wormhole-testserver.exe ours
+          cp target/release/examples/stress.exe ours || true
+      - if: inputs.old
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.old }}
+          path: old
+      - if: inputs.old
+        shell: bash
+        run: |
+          cd old && CARGO_TARGET_DIR=../target-old cargo build --locked --release -p wormhole-cli
+          cp ../target-old/release/wormhole.exe ../ours/old.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ours
+          path: ours
+          retention-days: 3
+  others:
+    if: ${{ inputs.what == 'full' && !inputs.tools }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v7
-      - run: rustup update stable --no-self-update
-      - run: cargo build --locked --release -p wormhole-cli -p wormhole-testserver
       - uses: actions/checkout@v7
         with:
           repository: GopeedLab/gopeed
@@ -41,8 +101,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p tools/ours
-          cp target/release/wormhole.exe target/release/wormhole-testserver.exe tools/ours
+          mkdir tools
           (cd gopeed && go build -o ../tools/gopeed.exe ./cmd/gopeed)
           gh release download "v$MOTRIX" -R agalwood/Motrix -p "Motrix-$MOTRIX-win.zip"
           gh release download "v$AB" -R amir1376/ab-download-manager -p "ABDownloadManager_${AB}_windows_x64.zip"
@@ -56,27 +115,16 @@ jobs:
           name: tools
           path: tools
           retention-days: 3
-  measure:
-    needs: prepare
-    if: ${{ !cancelled() && (inputs.tools || needs.prepare.result == 'success') }}
+  full:
+    needs: [build, others]
+    if: ${{ !cancelled() && inputs.what == 'full' && needs.build.result == 'success' && (inputs.tools || needs.others.result == 'success') }}
     runs-on: windows-latest
-    timeout-minutes: 90
+    timeout-minutes: 330
     strategy:
       fail-fast: false
       matrix:
         settings: [highest, default]
-        test:
-          - The site limits each connection
-          - Same, with a 1 GB file
-          - Same, with a 3 GB file
-          - Same, with 100 ms delay
-          - Same, and connections keep breaking
-          - Same, and 1 in 5 connections is very slow
-          - Same, and at most 6 connections
-          - Your own connection is the limit (100 Mbit/s)
-          - Your own connection is the limit (1 Gbit/s), 1 GB
-          - Nothing limits the speed, 1 GB
-          - web
+        test: ${{ fromJSON(needs.build.outputs.tests) }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -88,13 +136,17 @@ jobs:
           path: tools
           run-id: ${{ inputs.tools || github.run_id }}
           github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: ours
+          path: target/release
       - name: Measure
         shell: bash
         env:
           TEST: ${{ matrix.test }}
           RUNS: ${{ inputs.runs }}
         run: |
-          mkdir -p target/release && cp tools/ours/* target/release
+          df -h . "$TEMP"
           if [ "$TEST" = web ]; then what=(--web); else what=(--only "$TEST"); fi
           if [ "${{ matrix.settings }}" = default ]; then what+=(--defaults); fi
           python scripts/compare.py "result-${{ matrix.settings }}-${{ strategy.job-index }}.json" --runs "$RUNS" "${what[@]}" \
@@ -104,3 +156,66 @@ jobs:
         with:
           name: result-${{ matrix.settings }}-${{ strategy.job-index }}
           path: result-*.json
+  lab:
+    needs: build
+    if: inputs.what == 'lab'
+    runs-on: windows-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        test: ${{ fromJSON(needs.build.outputs.tests) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ours
+          path: target/release
+      - name: Measure
+        shell: bash
+        env:
+          TEST: ${{ matrix.test }}
+          RUNS: ${{ inputs.runs }}
+          VARIANTS: ${{ inputs.variants }}
+        run: |
+          df -h . "$TEMP"
+          IFS=';' read -ra variants <<< "$VARIANTS"
+          python scripts/lab.py "lab-${{ strategy.job-index }}.json" --test "$TEST" --runs "$RUNS" --old target/release/old.exe "${variants[@]}" | tee "lab-${{ strategy.job-index }}.txt"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: lab-${{ strategy.job-index }}
+          path: lab-*
+  correctness:
+    needs: build
+    if: inputs.what == 'correctness'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [direct, cached]
+        query: ["lie&cap=8000000", norange, chunked, reset=700001, maxconn=2, "cap=2500000&slow=5", crash]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8
+        with:
+          name: ours
+          path: target/release
+      - shell: bash
+        env:
+          QUERY: ${{ matrix.query }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          if [ "$QUERY" = crash ]; then
+            python scripts/bench.py crash
+          else
+            target/release/stress.exe 60 "$MODE" "$QUERY" | tee out.txt
+            grep -q ": 0 corrupt of [1-9]" out.txt
+          fi

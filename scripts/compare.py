@@ -33,15 +33,25 @@ SCENARIOS = {
     "The site limits each connection": (100 * MB, "cap=2500000"),
     "Same, with a 1 GB file": (1000 * MB, "cap=2500000"),
     "Same, with a 3 GB file": (3000 * MB, "cap=2500000"),
+    "Same, with a 10 GB file": (10000 * MB, "cap=2500000"),
+    "Limit of 1 MB/s per connection": (100 * MB, "cap=1000000"),
+    "Limit of 10 MB/s per connection, 300 MB": (300 * MB, "cap=10000000"),
     "Same, with 100 ms delay": (100 * MB, "cap=2500000&latency=100"),
+    "Same, with 100 ms delay, 3 GB": (3000 * MB, "cap=2500000&latency=100"),
     "Same, and connections keep breaking": (100 * MB, "cap=2500000&reset=4000000"),
+    "Same, and connections keep breaking, 3 GB": (3000 * MB, "cap=2500000&reset=4000000"),
     "Same, and 1 in 5 connections is very slow": (100 * MB, "cap=2500000&slow=5"),
+    "Same, and 1 in 5 connections is very slow, 3 GB": (3000 * MB, "cap=2500000&slow=5"),
     "Your own connection is the limit (100 Mbit/s)": (100 * MB, "total=12500000"),
+    "Same, and the server is far away": (100 * MB, "total=12500000&rtt=80"),
     "Your own connection is the limit (1 Gbit/s), 1 GB": (1000 * MB, "total=125000000"),
+    "Your own connection is the limit (1 Gbit/s), 10 GB": (10000 * MB, "total=125000000"),
     "Nothing limits the speed, 1 GB": (1000 * MB, ""),
     "Nothing limits the speed, 3 GB": (3000 * MB, ""),
+    "Nothing limits the speed, 10 GB": (10000 * MB, ""),
     # Last, because JDownloader stays careful with an address that has refused connections.
     "Same, and at most 6 connections": (100 * MB, "cap=2500000&maxconn=6"),
+    "Same, and at most 6 connections, 1 GB": (1000 * MB, "cap=2500000&maxconn=6"),
 }
 
 

@@ -10,6 +10,7 @@ use crate::probe::{Probe, Tag, content_range, probe, probe_part, text};
 use crate::rangeset::RangeSet;
 use crate::route::{Lease, Protocol, Route, RouteId, Routes, Via};
 use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
+use crate::trace::mark;
 use crate::warm::{Ahead, Spares};
 use crate::writer::{self, BUF, Writer};
 use crate::{Options, Request, edges, filename, hosts, mirrors, nic};
@@ -526,7 +527,9 @@ impl Job {
                     sched.set_line(expected.filter(|_| reached), rate);
                 }
             }
-            ctx.target.store(ctl.target(), Relaxed);
+            if ctx.target.swap(ctl.target(), Relaxed) != ctl.target() {
+                mark(|| format!("{reading} connections busy, now aiming for {}, {:.1} MB received", ctl.target(), received as f64 / 1e6));
+            }
             if resumable {
                 while ctx.live.load(Relaxed) < ctl.target() {
                     ctx.live.fetch_add(1, Relaxed);
@@ -567,6 +570,7 @@ impl Job {
             hosts::remember_line(line, (ctx.received.load(Relaxed) - before) as f64 / since.elapsed().as_secs_f64());
         }
 
+        mark(|| "every byte is written".into());
         // Let connections hand over what they hold, then empty the write queue. A slow disk can
         // need half a minute for that, which is too long for someone who pressed Pause.
         if matches!(result, Err(Error::Cancelled)) {
@@ -594,6 +598,7 @@ impl Job {
         if cut_off && self.peak > 1 && matches!(result, Err(Error::Status(403 | 410))) {
             self.used_up = Some(host.clone());
         }
+        mark(|| "connections ended".into());
         let ctx = Arc::into_inner(ctx).expect("all workers have stopped");
         let closed = tokio::task::spawn_blocking(move || ctx.writer.close()).await;
         let result = result.and(closed.unwrap_or(Ok(())));
@@ -823,7 +828,10 @@ impl Ctx {
                 measured = Instant::now();
                 move_on = !open_ended && seg.left() > 2 * seg.speed() && !self.sched.line_full() && self.routes.leave_now(route);
             }
-            self.received.fetch_add(data.len() as u64, Relaxed);
+            let before = self.received.fetch_add(data.len() as u64, Relaxed);
+            if before < self.len && before + data.len() as u64 >= self.len {
+                mark(|| "every byte has arrived".into());
+            }
             self.failures.store(0, Relaxed);
             self.limiter.take(data.len()).await;
             let mut rest = &data[..];

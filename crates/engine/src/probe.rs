@@ -3,6 +3,7 @@ use crate::connection::{Body, Conn, resolve, strip_credentials};
 use crate::error::{Error, Result};
 use crate::filename;
 use crate::route::{Protocol, Route, Via};
+use crate::trace::mark;
 use crate::warm::{Ahead, Spares};
 use hyper::header::{self, HeaderMap};
 use std::net::SocketAddr;
@@ -113,6 +114,7 @@ pub async fn probe_part(
             return Err(Error::Url(format!("unsupported address type: {}", url.scheme())));
         }
         let found = resolve(&url).await;
+        mark(|| format!("looked up {}", url.host_str().unwrap_or_default()));
         let addrs = found.as_deref().unwrap_or_default().to_vec();
         let waiting = if warm { crate::warm::take(&url).await } else { None };
         let more = |conn: &Conn| ahead.map(|a| Spares::open(&url, &conn.route, a, hop > 0)).unwrap_or_default();
@@ -128,8 +130,10 @@ pub async fn probe_part(
             Some(e) => e,
             None => {
                 let mut conn = connect(&url, found, proxies).await?;
+                mark(|| "connected".into());
                 let spares = more(&conn);
                 let reply = conn.get(&url, &headers, range).await?;
+                mark(|| format!("first reply, {}", reply.status));
                 (conn, reply, spares)
             }
         };

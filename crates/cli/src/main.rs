@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+use wormhole_engine::trace::mark;
 use wormhole_engine::{Options, Progress, Request, download};
 use wormhole_media::{Choice, Job, Kind, tools};
 
@@ -128,6 +129,7 @@ fn mb(bytes: u64) -> f64 {
 
 #[tokio::main]
 async fn main() {
+    mark(|| "program started".into());
     let a = match Cli::parse().command {
         Command::Get(a) => a,
         Command::Networks => {
@@ -230,6 +232,7 @@ async fn main() {
             }
         }
     };
+    mark(|| "finished".into());
     match result {
         Ok(o) => {
             let secs = o.elapsed.as_secs_f64();

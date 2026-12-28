@@ -16,6 +16,7 @@ pub mod probe;
 pub mod rangeset;
 pub mod route;
 pub mod sched;
+pub mod trace;
 pub mod warm;
 pub mod work;
 pub mod writer;
