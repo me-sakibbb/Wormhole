@@ -55,10 +55,12 @@ def main():
         for name, tool in kinds.items():
             if isinstance(tool, compare.Waiting):
                 text = Path(f"trace-{name}.txt").read_text()
-                last = "asked for" + text.rsplit("asked for", 1)[-1]
+                # The slowest run of this test tells the most.
+                slowest = max(range(a.runs), key=lambda i: times[name][i] or float("inf"))
+                last = "asked for" + text.split("asked for")[-a.runs:][slowest]
             else:
                 last = tool.trace
-            print(f"\n  trace of {name}, last run\n{last.rstrip()}", flush=True)
+            print(f"\n  trace of {name}, slowest run\n{last.rstrip()}", flush=True)
         Path(a.out).write_text(json.dumps(results, indent=1))
 
     if a.test in compare.WEB:
