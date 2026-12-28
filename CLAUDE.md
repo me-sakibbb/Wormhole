@@ -43,6 +43,11 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 
 ## Engine invariants
 - Files up to `cached_up_to` (4 GB, at most a quarter of the free memory) go through the Windows cache, larger ones past it. Cached files stay sparse while downloading, or Windows fills the gaps with zeros. Clearing the sparse mark flushes the whole file, so it happens after handing over (`unmark_later`), except for disc images, which Windows refuses to mount while sparse.
+- Cached files carry Windows' "temporary" mark until they are handed over (`write_later`), so that Windows does not begin writing them to disk. While it does, even asking for a file's size takes up to half a second. `unmark` removes both marks. Never hold a finished file open for writing: Windows then refuses to start it as a program.
+- The command line tool leaves the marks to a second process (`wormhole unmark`), because a process cannot end while one of its threads waits for the disk.
+- A finished download leaves up to 6 connections open for 50 s for the next file from the same site (`warm.rs`).
+- Going from many to fewer connections is judged only once the surplus ones have finished their pieces, and never below 8 (`FEW`). A single refusal below a number that has worked does not lower the limit, because servers still count a connection that has just closed.
+- 192 and 256 connections were measured on 29 December 2026: slower in most tests than 128.
 - Saving the journal of a cached download flushes everything too. It is skipped in the last 10 s, and a finished download does not wait for it.
 - The controller judges the first steps from short readings (`climb_quickly`): 100 kB per connection, at least 45 ms. Half of that misjudged many starts. Servers that are near but reply slowly start with 128 connections (`bold_start`), or 64 on a line known to be slow.
 - Once any byte of a reply is dropped, that reply cannot be used again: everything after it would land in the wrong place. Extend the piece before dropping data (`Ctx::receive`). Breaking this once corrupted files.
