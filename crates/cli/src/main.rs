@@ -130,7 +130,7 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     no_unmark_later: bool,
     #[arg(long, help_heading = "Benchmarking")]
-    no_quick_finish: bool,
+    quick_finish: bool,
     #[arg(long, help_heading = "Benchmarking")]
     no_write_later: bool,
     #[arg(long, help_heading = "Benchmarking")]
@@ -224,7 +224,7 @@ async fn main() {
         early_tls: !a.no_early_tls,
         sparse_cached: !a.no_sparse_cached,
         unmark_later: !a.no_unmark_later,
-        quick_finish: !a.no_quick_finish,
+        quick_finish: a.quick_finish,
         write_later: !a.no_write_later,
         remember_hosts: !a.no_memory,
         ..Options::default()

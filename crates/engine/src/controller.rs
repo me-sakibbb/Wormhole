@@ -11,6 +11,11 @@ const UNDISTURBED: f64 = 0.75;
 /// Data per connection that makes a short reading trustworthy.
 const SAMPLE: u64 = 100_000;
 
+/// So few connections are never too many. Trying fewer would only cost speed.
+const FEW: usize = 8;
+/// A server may still count a connection that has just been closed.
+const FORGIVE_EVERY: Duration = Duration::from_secs(10);
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Phase {
     /// Doubling until extra connections stop helping.
@@ -36,6 +41,9 @@ pub struct Controller {
     blocked_until: Option<Instant>,
     /// How long to wait before testing a learned limit again.
     retest: Duration,
+    /// The most connections that worked at once, and when a refusal below that was last ignored.
+    proven: usize,
+    forgiven: Option<Instant>,
     /// Total speed at which more connections stopped helping.
     line: Option<f64>,
     /// Climb as soon as a short reading is clear. Holds the shortest time to measure.
@@ -62,6 +70,8 @@ impl Controller {
             try_up: true,
             blocked_until: None,
             retest: Duration::from_secs(5),
+            proven: 0,
+            forgiven: None,
             line: None,
             quick: None,
             first: None,
@@ -112,6 +122,14 @@ impl Controller {
 
     /// The server refused a connection while `healthy` others were working.
     pub fn limit_hit(&mut self, now: Instant, healthy: usize, wait: Duration) {
+        if healthy < self.proven && self.forgiven.is_none_or(|t| now - t > FORGIVE_EVERY) {
+            self.forgiven = Some(now);
+            self.ceiling = self.ceiling.min(self.proven);
+            self.target = self.target.min(self.ceiling);
+            self.blocked_until = Some(now + wait.max(self.retest));
+            return;
+        }
+        self.proven = healthy;
         self.ceiling = healthy.clamp(1, self.max).min(self.ceiling);
         self.blocked_until = Some(now + wait.max(self.retest));
         self.retest = (self.retest * 2).min(Duration::from_secs(120));
@@ -144,6 +162,7 @@ impl Controller {
 
     /// Call a few times a second with total bytes received and live connections.
     pub fn tick(&mut self, now: Instant, bytes: u64, connected: usize) {
+        self.proven = self.proven.max(connected);
         if self.blocked_until.is_some_and(|t| now >= t) {
             // Let the ceiling creep back up in case the refusal was temporary.
             self.ceiling = (self.ceiling + self.ceiling.div_ceil(4)).min(self.max);
@@ -226,7 +245,7 @@ impl Controller {
             Phase::Hold { .. } => {
                 let n = self.target;
                 let up = (n + n.div_ceil(4)).min(self.ceiling);
-                let down = (n - n / 5).max(1);
+                let down = if n <= FEW { n } else { n - n / 5 };
                 let next = if self.try_up { up } else { down };
                 self.try_up = !self.try_up;
                 if next == n {
@@ -362,8 +381,8 @@ mod tests {
     fn fewer_connections_are_judged_once_the_others_have_left() {
         let t0 = Instant::now();
         let mut c = Controller::new(t0, 16, 128, false);
-        c.limit_hit(t0, 6, Duration::from_secs(1000));
-        let (mut bytes, mut connected, mut below) = (0, 6, 0);
+        c.limit_hit(t0, 10, Duration::from_secs(1000));
+        let (mut bytes, mut connected, mut below) = (0, 10, 0);
         for i in 1..1200u64 {
             // Each has a limit of its own and takes 6 s to finish its piece.
             bytes += connected as u64 * 250_000;
@@ -371,10 +390,24 @@ mod tests {
             if c.target() >= connected || i % 60 == 0 {
                 connected = c.target();
             }
-            assert!(c.target() >= 5, "{i}");
-            below += usize::from(connected < 6);
+            assert!(c.target() >= 8, "{i}");
+            below += usize::from(connected < 10);
         }
         assert!(below < 200, "{below}");
+    }
+
+    #[test]
+    fn one_refusal_does_not_disprove_what_worked() {
+        let t = Instant::now();
+        let at = |s| t + Duration::from_secs(s);
+        let mut c = Controller::new(t, 16, 128, false);
+        c.tick(at(0), 0, 6);
+        c.limit_hit(at(0), 6, Duration::ZERO);
+        assert_eq!(c.target(), 6);
+        c.limit_hit(at(20), 5, Duration::ZERO);
+        assert_eq!((c.target(), c.ceiling()), (6, 6));
+        c.limit_hit(at(21), 5, Duration::ZERO);
+        assert_eq!((c.target(), c.ceiling()), (5, 5), "refused again: the server has become stricter");
     }
 
     #[test]

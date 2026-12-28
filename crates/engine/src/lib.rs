@@ -113,7 +113,7 @@ pub struct Options {
     /// the file is being written to disk at the end, and even renaming it has to wait.
     pub write_later: bool,
     /// Rename the finished file through a handle opened at the start. While Windows writes a file
-    /// to disk, opening and closing it take long.
+    /// to disk, opening and closing it take long. No gain once `write_later` was there.
     pub quick_finish: bool,
     /// Load the certificates while the server is being looked up.
     pub early_tls: bool,
@@ -154,7 +154,7 @@ impl Default for Options {
             cached_up_to: 4 << 30,
             sparse_cached: true,
             unmark_later: true,
-            quick_finish: true,
+            quick_finish: false,
             write_later: true,
             early_tls: true,
             remember_hosts: true,
