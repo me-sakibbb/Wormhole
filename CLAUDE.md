@@ -1,6 +1,6 @@
 # Wormhole
 
-Windows download manager (Rust engine, Tauri app, Chrome/Edge extension). The goal is the fastest possible download of any file; PC resource use does not matter. See README.md for the folder layout and user-facing features.
+Windows download manager (Rust engine, Tauri app, Chrome/Edge extension). The goal is the fastest possible download of any file; PC resource use does not matter. See CONTRIBUTING.md for the folder layout, README.md and docs/GUIDE.md for user-facing features.
 
 ## Commands
 In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
@@ -16,7 +16,7 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 | Corruption stress | `cargo build --release -p wormhole-engine --example stress`, then `target/release/examples/stress.exe <seconds> direct\|cached "<query>"` |
 | Benchmarks | `python scripts/bench.py capped\|line\|raw\|crash\|ablate\|recycle\|disk\|web` |
 
-- `scripts/compare.py` measures IDM, FDM, JDownloader and aria2 against Wormhole; `compare_chart.py docs/benchmarks.json` draws the README graph. JDownloader slows down for an address that once answered 429, so that test must come last.
+- `scripts/compare.py` measures IDM, FDM, JDownloader and aria2 against Wormhole; `compare_chart.py docs/benchmarks-ci.json` draws the README graph. JDownloader slows down for an address that once answered 429, so that test must come last.
 - The `Benchmark` workflow compares Wormhole with Gopeed, Motrix, AB Download Manager and aria2 on GitHub's machines (`docs/benchmarks-ci.json`). Look at the connections it prints first: a program that opened too few was not measured fairly. Without `Accept-Ranges` from the test server, Gopeed once used a single connection.
 - **Measure on GitHub, not on the user's PC** (the user's wish): `gh workflow run benchmark.yml --ref <branch> -f what=lab|correctness|full`. `lab` compares variants of Wormhole (`-f variants='new=;s32=-s 32;old=' -f old=v0.3.0`) and prints the trace of the slowest run; `correctness` runs the stress and crash tests; `full` compares with the rivals, already running (`method=running`) or started for each file. `-f tools=<run id>` reuses the rivals' programs of an earlier run (kept 3 days).
 - `WORMHOLE_TRACE=<seconds since 1970>` makes the engine print each step with its time (`trace.rs`). Read it before guessing where time goes: on fast sites it was mostly the disk.
@@ -30,7 +30,7 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra term in NOTICE. A pushed `v*` tag builds the installer into a draft release (`.github/workflows/release.yml`). After changing dependencies, run `python scripts/licenses.py`. CONTRIBUTING.md has the steps.
 
 ## Website and stores
-- `site/` is published to me-sakibbb.github.io/Wormhole by `pages.yml`, together with the pictures in `docs/`. Its comparison table and figures repeat the README; change both.
+- `site/` is published to me-sakibbb.github.io/Wormhole by `pages.yml`, together with the pictures in `docs/`. Its comparison table and figures repeat the README; change both. The README stays short and shows big files (the user's wish); all results belong in `docs/BENCHMARKS.md`, details of use in `docs/GUIDE.md`.
 - `node scripts/demo.mjs <test build> <folder>` records `docs/demo.gif`. Pictures must not show a user name in a path.
 - `python scripts/store.py OUT.zip` packs the extension for the stores; `docs/store/listing.md` has the texts. They must state everything the extension does, including the button on videos. A store gives the extension another ID, which `crates/ipc` must accept.
 

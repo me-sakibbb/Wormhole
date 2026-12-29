@@ -1,17 +1,27 @@
-"""Draws docs/benchmark-light.svg and -dark.svg from the results of compare.py.
+"""Draws docs/benchmark-light.svg and -dark.svg with the big files of the comparison
+on GitHub's machines, every program at the most connections it allows.
 
-usage: compare_chart.py docs/benchmarks.json
+usage: compare_chart.py docs/benchmarks-ci.json
 """
 import json, statistics, sys
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
-SHORT = {"Free Download Manager": "FDM"}
+SHOWN = {
+    "Same, with a 1 GB file": "Site limits each connection, 1 GB",
+    "Same, with a 3 GB file": "Site limits each connection, 3 GB",
+    "Same, with a 10 GB file": "Site limits each connection, 10 GB",
+    "Same, and 1 in 5 connections is very slow, 3 GB": "Same, 1 in 5 connections very slow, 3 GB",
+    "Your own connection is the limit (1 Gbit/s), 10 GB": "Your own line is the limit (1 Gbit/s), 10 GB",
+    "Nothing limits the speed, 3 GB": "Nothing limits the speed, 3 GB",
+    "Nothing limits the speed, 10 GB": "Nothing limits the speed, 10 GB",
+    "Android Studio, Google, 1.2 GB": "Real site: Google, 1.2 GB",
+}
 THEMES = {
     "light": {"bg": "#ffffff", "text": "#1c1c1c", "soft": "#5f5f5f", "line": "#dcdcdc", "bar": "#b4b4b4", "accent": "#96522f"},
     "dark": {"bg": "#161616", "text": "#ececec", "soft": "#a3a3a3", "line": "#363636", "bar": "#6b6b6b", "accent": "#d98d6b"},
 }
-COLUMN, GAP, LEFT, ROW, BAR, HEAD = 420, 40, 92, 24, 14, 34
+COLUMN, GAP, LEFT, ROW, BAR, HEAD = 420, 40, 152, 24, 14, 34
 
 
 def bar(x, y, w, colour):
@@ -28,7 +38,7 @@ def panel(title, times, x, y, c):
         own = name == "Wormhole"
         row, weight = top + i * ROW, ' font-weight="600"' if own else ""
         ink = c["text"] if own else c["soft"]
-        out.append(f'<text x="{x + LEFT - 10}" y="{row + 11.5}" text-anchor="end"{weight} fill="{ink}">{SHORT.get(name, name)}</text>')
+        out.append(f'<text x="{x + LEFT - 10}" y="{row + 11.5}" text-anchor="end"{weight} fill="{ink}">{name}</text>')
         out.append(bar(x + LEFT, row, m * scale, c["accent" if own else "bar"]))
         out.append(f'<text x="{x + LEFT + m * scale + 8:.1f}" y="{row + 11.5}"{weight} fill="{ink}">{m:.1f} s</text>')
     out.append(f'<path stroke="{c["line"]}" d="M{x + LEFT - .5} {top - 4}V{top + len(middle) * ROW - 6}"/>')
@@ -36,7 +46,8 @@ def panel(title, times, x, y, c):
 
 
 def main():
-    results = json.loads(Path(sys.argv[1]).read_text())["seconds"]
+    tests = json.loads(Path(sys.argv[1]).read_text())["results"]["running"]["highest"]
+    results = {title: tests[t]["seconds"] for t, title in SHOWN.items()}
     step = HEAD + ROW * len(next(iter(results.values()))) + 26
     rows = (len(results) + 1) // 2
     width, height = 2 * COLUMN + GAP + 48, rows * step + 62
@@ -44,7 +55,7 @@ def main():
         out = [
             f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width} {height}" width="{width}" height="{height}" role="img" '
             'font-family="Segoe UI, system-ui, sans-serif" font-size="13">',
-            "<title>Download times of Wormhole and other download managers. The table below has the same figures.</title>",
+            "<title>Download times of Wormhole and other download managers. docs/BENCHMARKS.md has the same figures.</title>",
             f'<rect width="{width}" height="{height}" rx="8" fill="{c["bg"]}"/>',
             f'<text x="24" y="34" fill="{c["soft"]}">Seconds to finish the download, shorter is better. Each group has its own scale, starting at zero.</text>',
         ]

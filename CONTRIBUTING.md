@@ -21,6 +21,26 @@ Build once, in this order. The app packs the interface and the browser helper, s
 
 `cd app && pnpm tauri build` makes the installer, in `target/release/bundle/nsis`.
 
+## Folder layout
+| Folder | Purpose |
+|---|---|
+| `crates/engine` | HTTP engine: connection tuning, scheduling, disk writes, resume |
+| `crates/media` | HLS, DASH and video pages; runs yt-dlp and ffmpeg |
+| `crates/torrent` | Torrents (librqbit) with web seeds |
+| `crates/core` | Queue, history (SQLite) and settings |
+| `crates/ipc`, `crates/host` | Link between the browser extension and the app |
+| `crates/cli` | `wormhole get <url>`, with a switch for each speed technique |
+| `crates/testserver` | A server that misbehaves on request |
+| `app` | Desktop app (Tauri and React) |
+| `extension` | Chrome and Edge extension |
+
+## Tests and benchmarks
+```
+cargo test --workspace
+node tests/browser/capture.mjs chrome <folder with wormhole-app.exe and wormhole-host.exe>
+python scripts/bench.py capped|line|raw|crash|ablate|recycle|disk|web [--aria2 path/to/aria2c.exe]
+```
+
 ## Before a pull request
 - `cargo clippy --workspace --all-targets` shows no warnings, and `cargo test --workspace` passes. GitHub runs both as well.
 - Fixes and features come with a test where possible. `crates/testserver` can imitate many kinds of broken servers.
