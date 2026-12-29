@@ -1,9 +1,9 @@
 {
  "about": {
-  "date": "2026-12-27",
-  "where": "GitHub Actions, windows-latest, run 52180822906",
+  "date": "2026-12-29",
+  "where": "GitHub Actions, windows-latest, runs 52384927032, 52384944126, 52384961592, 52384978739, 52384995410, 52385013139",
   "versions": {
-   "Wormhole": "0.3.0",
+   "Wormhole": "after 0.3.0, commit bbb8afa",
    "AB Download Manager": "1.12.0",
    "Gopeed": "2.0.0",
    "Motrix": "2.7.2 (its aria2)",
@@ -25,209 +25,1627 @@
     "aria2": 16
    }
   },
-  "note": "null: not finished within 90 seconds, or 250 for 3 GB"
- },
- "connections opened for 200 MB, per machine": {
-  "default": {
-   "Wormhole": [67, 66, 66, 66, 66, 66, 67, 66, 67, 66],
-   "aria2": [3, 3, 3, 3, 3, 3, 3, 3, 3, 3],
-   "Gopeed": [19, 19, 19, 19, 19, 19, 19, 19, 19, 19],
-   "Motrix": [18, 18, 18, 18, 18, 18, 18, 18, 18, 18],
-   "AB Download Manager": [10, 10, 10, 10, 10, 10, 10, 10, 10, 10]
+  "methods": {
+   "running": "every program was already open and was told what to download",
+   "started": "the time includes starting the program, except for AB Download Manager, which was already open"
   },
-  "highest": {
-   "Wormhole": [66, 66, 67, 66, 66, 66, 66, 67, 66, 66],
-   "aria2": [20, 19, 19, 19, 19, 20, 20, 20, 19, 19],
-   "Gopeed": [259, 259, 259, 259, 259, 259, 259, 260, 259, 259],
-   "Motrix": [67, 67, 67, 67, 67, 67, 67, 67, 67, 67],
-   "AB Download Manager": [257, 256, 258, 224, 258, 239, 245, 252, 258, 258]
-  }
+  "note": "null: the program gave up, or needed longer than the limit of 4 to 15 minutes, which grows with the size. disk: MB/s this machine's disk wrote. connections: opened for a 200 MB file"
  },
- "seconds": {
-  "default": {
-   "The site limits each connection": {
-    "Wormhole": [1.826, 1.84, 1.825, 1.879, 1.824],
-    "AB Download Manager": [4.991, 4.976, 5.001, 4.992, 4.984],
-    "Gopeed": [2.649, 2.643, 2.643, 2.648, 2.652],
-    "Motrix": [2.797, 2.735, 2.842, 2.82, 2.763],
-    "aria2": [40.002, 40.004, 40.006, 40.004, 40.01]
+ "results": {
+  "running": {
+   "default": {
+    "The site limits each connection": {
+     "disk": 161,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.565, 0.545, 0.463, 0.468, 0.502],
+      "AB Download Manager": [5.009, 4.987, 5.007, 4.986, 5.004],
+      "Gopeed": [2.511, 2.517, 2.515, 2.512, 2.52],
+      "Motrix": [2.727, 2.621, 2.752, 2.751, 2.712],
+      "aria2": [39.959, 39.987, 39.986, 39.998, 39.99]
+     }
+    },
+    "Same, with a 1 GB file": {
+     "disk": 148,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [3.411, 3.624, 3.368, 3.289, 3.482],
+      "AB Download Manager": [50.079, 50.006, 49.99, 49.998, 50.058],
+      "Gopeed": [25.012, 25.009, 25.007, 25.012, 25.007],
+      "Motrix": [28.412, 28.797, 27.307, 29.6, 27.59],
+      "aria2": [399.971, 399.977, 399.975, 400.008, 400.11]
+     }
+    },
+    "Same, with a 3 GB file": {
+     "disk": 130,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [24.606, 10.251, 30.425, 25.82, 22.371],
+      "AB Download Manager": [150.085, 149.996, 150.495, 150.001, 150.03],
+      "Gopeed": [75.01, 75.012, 75.009, 75.013, 123.069],
+      "Motrix": [75.179, 75.236, 75.375, 78.11, 75.362],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, with a 10 GB file": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [59.771, 58.569, 58.523, 58.554, 61.247],
+      "AB Download Manager": [499.997, 499.991, 499.988, 499.99, 499.997],
+      "Gopeed": [250.01, 250.892, 250.009, 251.765, 250.009],
+      "Motrix": [250.514, 250.503, 250.523, 250.395, 250.499],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Limit of 1 MB/s per connection": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [1.439, 1.035, 1.04, 1.401, 1.035],
+      "AB Download Manager": [12.509, 12.496, 12.495, 12.508, 12.498],
+      "Gopeed": [6.265, 6.263, 8.009, 6.267, 6.262],
+      "Motrix": [6.36, 6.362, 6.319, 7.055, 6.396],
+      "aria2": [99.965, 99.964, 99.986, 99.985, 99.981]
+     }
+    },
+    "Limit of 10 MB/s per connection, 300 MB": {
+     "disk": 167,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.418, 0.514, 0.419, 0.421, 0.417],
+      "AB Download Manager": [3.791, 3.776, 4.211, 3.821, 3.774],
+      "Gopeed": [2.871, 2.891, 2.799, 2.742, 2.767],
+      "Motrix": [3.565, 3.551, 3.603, 3.598, 3.571],
+      "aria2": [30.023, 30.023, 30.025, 30.027, 30.023]
+     }
+    },
+    "Same, with 100 ms delay": {
+     "disk": 168,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.558, 0.57, 0.571, 0.61, 0.558],
+      "AB Download Manager": [5.249, 5.218, 8.32, 5.208, 5.212],
+      "Gopeed": [2.974, 2.977, 3.338, 2.973, 2.978],
+      "Motrix": [2.917, 3.402, 2.928, 2.849, 2.939],
+      "aria2": [40.101, 40.094, 40.113, 40.101, 40.123]
+     }
+    },
+    "Same, with 100 ms delay, 3 GB": {
+     "disk": 49,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [10.808, 11.133, 11.076, 11.097, 11.01],
+      "AB Download Manager": [150.222, 150.299, 150.246, 150.208, 150.206],
+      "Gopeed": [75.478, 75.485, 75.481, 76.143, 75.915],
+      "Motrix": [75.453, 75.574, 75.546, 78.442, 77.849],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and connections keep breaking": {
+     "disk": 170,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.568, 0.565, 0.473, 0.462, 0.523],
+      "AB Download Manager": [7.002, null, 8.0, 7.008, 7.002],
+      "Gopeed": [3.516, 3.512, 3.549, 3.511, 4.518],
+      "Motrix": [2.796, 2.839, 2.759, 2.768, 2.731],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and connections keep breaking, 3 GB": {
+     "disk": 164,
+     "connections": {
+      "Wormhole": 135,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [20.826, 18.027, 17.878, 18.872, 19.005],
+      "AB Download Manager": [236.578, 239.351, 238.574, 243.485, 239.485],
+      "Gopeed": [148.898, 141.03, 137.873, 139.005, 138.6],
+      "Motrix": [null, null, null, null, null],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 136,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.69, 0.78, 1.151, 0.787, 1.23],
+      "AB Download Manager": [10.988, 10.995, 11.0, 10.999, 10.991],
+      "Gopeed": [5.82, 5.866, 6.117, 6.065, 5.966],
+      "Motrix": [25.18, 25.176, 25.179, 25.18, 25.175],
+      "aria2": [39.982, null, 40.0, 40.035, 39.994]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow, 3 GB": {
+     "disk": 119,
+     "connections": {
+      "Wormhole": 135,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [20.75, 23.631, 24.646, 25.001, 11.512],
+      "AB Download Manager": [205.053, 200.346, 175.697, 200.345, 213.233],
+      "Gopeed": [94.915, 94.855, 95.448, 95.363, 94.58],
+      "Motrix": [107.649, 107.615, 104.888, 107.623, 108.614],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and at most 6 connections": {
+     "disk": 163,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [6.869, 6.841, 6.831, 7.119, 6.836],
+      "AB Download Manager": [7.531, 7.53, 7.538, 7.554, 7.549],
+      "Gopeed": [10.414, 9.917, 9.319, 14.966, 14.964],
+      "Motrix": [27.574, 27.335, 27.569, 27.335, 27.573],
+      "aria2": [39.989, 39.987, 39.997, 39.98, 39.963]
+     }
+    },
+    "Same, and at most 6 connections, 1 GB": {
+     "disk": 164,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [66.745, 66.733, 66.741, 66.728, 66.722],
+      "AB Download Manager": [67.869, 67.943, 69.868, 68.016, 67.859],
+      "Gopeed": [70.984, 114.981, 90.8, 90.786, 72.034],
+      "Motrix": [75.109, 71.507, 88.101, 88.524, 69.083],
+      "aria2": [399.999, 400.003, 399.985, 399.998, 399.996]
+     }
+    },
+    "Your own connection is the limit (100 Mbit/s)": {
+     "disk": 137,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [8.016, 8.017, 8.015, 8.02, 8.01],
+      "AB Download Manager": [7.989, 7.994, 7.98, 7.99, 8.002],
+      "Gopeed": [8.045, 8.044, 8.045, 8.04, 8.047],
+      "Motrix": [8.108, 8.119, 8.078, 8.076, 8.065],
+      "aria2": [8.885, 8.617, 8.491, 8.518, 8.512]
+     }
+    },
+    "Same, and the server is far away": {
+     "disk": 124,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [8.43, 8.428, 8.34, 8.978, 8.811],
+      "AB Download Manager": [11.036, 8.301, 8.239, 8.136, 8.815],
+      "Gopeed": [9.136, 9.15, 9.448, 9.338, 9.404],
+      "Motrix": [9.031, 9.043, 8.836, 9.017, 8.773],
+      "aria2": [8.984, 9.031, 9.151, 9.164, 9.252]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 1 GB": {
+     "disk": 164,
+     "connections": {
+      "Wormhole": 135,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [7.973, 7.969, 7.967, 8.018, 7.969],
+      "AB Download Manager": [11.105, 9.593, 9.992, 10.298, 12.347],
+      "Gopeed": [15.473, 13.944, 13.105, 14.984, 13.303],
+      "Motrix": [17.407, 18.305, 18.687, 14.231, 19.627],
+      "aria2": [14.466, 14.26, 18.072, 16.222, 14.645]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 10 GB": {
+     "disk": 94,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [80.046, 80.294, 80.154, 80.088, 82.368],
+      "AB Download Manager": [103.372, 99.166, 100.968, 107.805, 99.102],
+      "Gopeed": [188.793, 193.068, 207.588, 196.89, 174.75],
+      "Motrix": [139.866, 141.535, 146.082, 140.139, 137.82],
+      "aria2": [166.411, 148.011, 161.134, 158.337, 167.037]
+     }
+    },
+    "Nothing limits the speed, 1 GB": {
+     "disk": 156,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.45, 0.48, 0.527, 1.303, 0.462],
+      "AB Download Manager": [8.518, 8.083, 6.279, 25.808, 7.843],
+      "Gopeed": [14.306, 14.213, 14.46, 24.316, 9.93],
+      "Motrix": [13.482, 12.997, 12.293, 11.179, 12.627],
+      "aria2": [13.818, 14.995, 13.286, 16.706, 14.062]
+     }
+    },
+    "Nothing limits the speed, 3 GB": {
+     "disk": 167,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [18.862, 23.215, 20.852, 18.113, 18.142],
+      "AB Download Manager": [27.0, 22.347, 24.403, 20.318, 23.619],
+      "Gopeed": [57.283, 60.652, 56.741, 64.779, 58.87],
+      "Motrix": [44.088, 44.287, 38.515, 39.922, 33.556],
+      "aria2": [45.488, 58.893, 42.092, 39.063, 46.509]
+     }
+    },
+    "Nothing limits the speed, 10 GB": {
+     "disk": 167,
+     "connections": {
+      "Wormhole": 135,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [90.809, 62.981, 58.359, 58.309, 62.677],
+      "AB Download Manager": [80.132, 79.882, 84.164, null, 80.882],
+      "Gopeed": [164.425, 164.112, 167.587, 163.17, 164.54],
+      "Motrix": [113.361, 114.937, 114.777, 113.315, 114.291],
+      "aria2": [119.514, 117.884, 117.962, 118.275, 117.414]
+     }
+    },
+    "Linux source code, kernel.org": {
+     "disk": 162,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.327, 0.229, 0.282, 0.342, 0.237, 0.24, 0.223, 0.239, 0.19, 0.208, 0.251, 0.23, 0.217, 0.223, 0.462],
+      "AB Download Manager": [1.657, 0.637, 1.508, 1.422, 0.638, 0.611, 0.584, 0.579, 0.588, 0.607, 0.608, 0.601, 0.597, 0.825, 0.608],
+      "Gopeed": [2.242, 1.406, 1.449, 1.571, 1.869, 2.199, 1.852, 1.869, 1.64, 1.719, 1.692, 1.73, 1.876, 2.116, 1.84],
+      "Motrix": [2.096, 2.113, 1.892, 2.103, 1.878, 1.848, 1.89, 1.754, 1.807, 1.826, 1.888, 1.851, 1.825, 1.849, 1.799],
+      "aria2": [2.899, 2.664, 2.434, 2.272, 1.938, 2.322, 2.52, 2.165, 1.936, 2.329, 2.392, 2.436, 2.333, 2.364, 2.157]
+     }
+    },
+    "Go, Google": {
+     "disk": 162,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.714, 0.633, 0.752, 0.44, 0.393, 0.452, 0.398, 0.353, 0.405, 0.389, 0.413, 0.394, 0.38, 0.665, 0.766],
+      "AB Download Manager": [1.026, 0.503, 0.78, 0.578, 0.656, 0.701, 0.579, 0.57, 0.659, 0.962, 0.688, 0.714, 0.602, 0.728, 0.691],
+      "Gopeed": [0.453, 0.665, 0.531, 0.553, 0.46, 0.44, 0.451, 0.472, 0.425, 0.438, 0.425, 0.424, 0.424, 0.513, 0.415],
+      "Motrix": [1.35, 1.268, 2.866, 1.227, 1.554, 1.191, 1.143, 1.175, 1.232, 1.372, 1.221, 1.154, 1.214, 1.925, 1.418],
+      "aria2": [1.6, 1.137, 2.2, 1.304, 1.31, 1.091, 1.415, 1.447, 1.336, 1.292, 1.195, 1.361, 1.73, 1.416, 1.326]
+     }
+    },
+    "Firefox, Mozilla": {
+     "disk": 162,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.32, 0.373, 0.248, 0.14, 0.474, 0.194, 0.142, 0.215, 0.264, 0.201, 0.393, 0.156, 0.14, 0.145, 0.145],
+      "AB Download Manager": [0.471, 0.351, 0.344, 0.326, 0.314, 0.559, 0.316, 0.375, 0.318, 0.333, 0.523, 0.655, 0.313, 0.36, 0.601],
+      "Gopeed": [0.615, 14.453, 6.247, 0.491, 0.596, 0.872, 0.619, 0.574, 0.452, 0.388, 0.743, 0.639, 0.693, 0.643, 0.739],
+      "Motrix": [1.127, 1.529, 1.628, 0.856, 1.21, 0.773, 0.845, 0.824, 0.831, 1.204, 0.81, 0.813, 0.773, 0.739, 1.124],
+      "aria2": [1.203, 1.814, 1.325, 1.015, 1.059, 1.119, 1.053, 1.105, 1.059, 1.021, 0.893, 1.013, 1.131, 1.066, 1.063]
+     }
+    },
+    "Android Studio, Google, 1.2 GB": {
+     "disk": 165,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [4.495, 2.66, 2.174, 2.792, 3.359],
+      "AB Download Manager": [10.087, 20.036, 10.38, 9.407, 11.908],
+      "Gopeed": [9.173, 5.947, 6.096, 5.373, 7.595],
+      "Motrix": [17.649, 15.499, 15.371, 15.862, 16.218],
+      "aria2": [16.925, 18.242, 18.885, 31.105, 21.824]
+     }
+    }
    },
-   "Same, with a 1 GB file": {
-    "Wormhole": [10.371, 10.541, 10.457, 10.935, 15.831],
-    "AB Download Manager": [50.004, 50.009, 50.062, 50.002, 50.009],
-    "Gopeed": [25.22, 25.267, 25.226, 25.22, 25.218],
-    "Motrix": [27.827, 28.553, 28.161, 25.289, 28.029],
-    "aria2": [null, null, null, null, null]
-   },
-   "Same, with a 3 GB file": {
-    "Wormhole": [21.228, 20.261, 24.403, 20.46, 19.935],
-    "AB Download Manager": [150.002, 149.993, 149.99, 149.993, 149.987],
-    "Gopeed": [75.181, 75.174, 75.47, 76.619, 75.183],
-    "Motrix": [75.194, 75.218, 75.327, 75.278, 75.176],
-    "aria2": [null, null, null, null, null]
-   },
-   "Same, with 100 ms delay": {
-    "Wormhole": [2.163, 2.165, 2.189, 2.161, 2.173],
-    "AB Download Manager": [5.212, 5.178, 5.19, 5.194, 5.194],
-    "Gopeed": [3.138, 3.173, 3.185, 3.136, 4.791],
-    "Motrix": [2.851, 2.975, 2.968, 2.854, 3.034],
-    "aria2": [40.123, 40.141, 40.164, 40.108, 40.154]
-   },
-   "Same, and connections keep breaking": {
-    "Wormhole": [1.874, 1.827, 1.832, 1.841, 1.848],
-    "AB Download Manager": [8.011, 7.001, 7.001, 9.011, 7.029],
-    "Gopeed": [4.722, 3.848, 3.72, 3.915, 3.723],
-    "Motrix": [2.724, 2.66, 2.796, 3.019, 2.827],
-    "aria2": [null, null, null, null, null]
-   },
-   "Same, and 1 in 5 connections is very slow": {
-    "Wormhole": [2.088, 2.102, 2.106, 2.091, 2.165],
-    "AB Download Manager": [10.987, 10.977, 10.975, 11.017, 4.976],
-    "Gopeed": [5.955, 6.051, 5.954, 5.705, 5.71],
-    "Motrix": [25.2, 25.203, 25.198, 25.7, 25.205],
-    "aria2": [40.005, null, null, 40.001, 40.002]
-   },
-   "Same, and at most 6 connections": {
-    "Wormhole": [7.029, 7.105, 7.06, 6.987, 7.114],
-    "AB Download Manager": [7.594, 7.553, 7.531, 7.531, 8.031],
-    "Gopeed": [9.085, 15.145, 9.011, 10.051, 16.796],
-    "Motrix": [null, 27.364, 27.434, null, 27.442],
-    "aria2": [40.177, 40.031, 40.015, 39.988, 41.267]
-   },
-   "Your own connection is the limit (100 Mbit/s)": {
-    "Wormhole": [8.036, 8.031, 8.035, 8.034, 8.036],
-    "AB Download Manager": [7.985, 7.991, 7.996, 7.993, 7.988],
-    "Gopeed": [8.265, 8.268, 8.268, 11.101, 8.417],
-    "Motrix": [8.08, 8.112, 8.119, 8.106, 8.105],
-    "aria2": [8.591, 8.606, 8.596, 8.576, 8.514]
-   },
-   "Your own connection is the limit (1 Gbit/s), 1 GB": {
-    "Wormhole": [8.274, 8.198, 8.216, 41.306, 8.25],
-    "AB Download Manager": [10.005, 10.135, 10.154, 9.984, 12.368],
-    "Gopeed": [14.791, 17.031, 14.054, 14.943, 14.982],
-    "Motrix": [18.834, 13.375, 18.549, 14.084, 18.504],
-    "aria2": [14.384, 14.324, 18.986, 17.927, 18.928]
-   },
-   "Nothing limits the speed, 1 GB": {
-    "Wormhole": [5.902, 5.861, 6.202, 5.874, 5.869],
-    "AB Download Manager": [7.546, 7.515, 7.674, 7.626, 8.311],
-    "Gopeed": [13.717, 13.185, 13.672, 11.351, 11.631],
-    "Motrix": [12.182, 12.42, 12.138, 12.462, 11.845],
-    "aria2": [13.2, 14.45, 22.215, 14.05, 13.029]
-   },
-   "Linux source code, kernel.org": {
-    "Wormhole": [1.342, 1.151, 1.261, 1.139, 1.312],
-    "AB Download Manager": [2.148, 0.624, 1.342, 0.651, 0.629],
-    "Gopeed": [2.131, 1.765, 1.709, 1.663, 1.701],
-    "Motrix": [2.07, 2.064, 1.868, 2.097, 2.11],
-    "aria2": [2.503, 2.73, 2.157, 2.081, 2.173]
-   },
-   "Go, Google": {
-    "Wormhole": [0.914, 0.875, 0.941, 0.86, 0.832],
-    "AB Download Manager": [1.057, 1.205, 0.914, 0.52, 0.594],
-    "Gopeed": [0.84, 0.862, 0.916, 0.838, 0.839],
-    "Motrix": [1.452, 1.522, 1.935, 1.59, 1.475],
-    "aria2": [1.463, 1.819, 1.348, 3.589, 1.412]
-   },
-   "Firefox, Mozilla": {
-    "Wormhole": [0.801, 0.743, 0.658, 0.699, 2.401],
-    "AB Download Manager": [0.42, 0.353, 0.343, 0.361, 0.378],
-    "Gopeed": [0.998, 0.717, 0.704, 1.1, 1.095],
-    "Motrix": [1.442, 1.365, 1.251, 1.397, 1.746],
-    "aria2": [1.428, 1.289, 1.142, 1.147, 1.51]
+   "highest": {
+    "The site limits each connection": {
+     "disk": 164,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 255
+     },
+     "seconds": {
+      "Wormhole": [0.499, 0.474, 0.488, 0.488, 0.491],
+      "AB Download Manager": [0.532, 0.509, 0.464, 0.427, 0.429],
+      "Gopeed": [0.987, 1.258, 1.354, 0.984, 0.922],
+      "Motrix": [1.881, 1.921, 1.862, 1.926, 1.486],
+      "aria2": [2.801, 2.876, 2.813, 2.803, 2.864]
+     }
+    },
+    "Same, with a 1 GB file": {
+     "disk": 157,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [3.544, 3.402, 3.95, 3.798, 3.316],
+      "AB Download Manager": [11.802, 15.572, 13.958, 44.632, 11.973],
+      "Gopeed": [21.922, 30.091, 25.006, 18.407, 17.238],
+      "Motrix": [11.758, 11.776, 12.573, 11.672, 11.555],
+      "aria2": [26.049, 29.291, 30.622, 25.646, 27.706]
+     }
+    },
+    "Same, with a 3 GB file": {
+     "disk": 150,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 257
+     },
+     "seconds": {
+      "Wormhole": [20.815, 19.166, 20.939, 23.676, 23.717],
+      "AB Download Manager": [50.77, 35.069, 42.607, 35.383, 43.782],
+      "Gopeed": [63.913, 64.27, 61.998, 61.605, 67.614],
+      "Motrix": [42.616, 42.538, 41.69, 40.376, 46.459],
+      "aria2": [84.794, 93.676, 78.699, 79.099, 79.338]
+     }
+    },
+    "Same, with a 10 GB file": {
+     "disk": 155,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [61.175, 63.151, 61.122, 62.218, 59.972],
+      "AB Download Manager": [106.712, 104.696, 100.2, 116.296, 99.71],
+      "Gopeed": [186.43, 182.488, 164.285, 180.126, 180.366],
+      "Motrix": [115.695, 121.896, 119.014, 120.274, 116.877],
+      "aria2": [277.039, 250.939, 253.321, 254.114, 253.645]
+     }
+    },
+    "Limit of 1 MB/s per connection": {
+     "disk": 168,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [1.31, 1.04, 1.04, 1.397, 1.038],
+      "AB Download Manager": [0.767, 0.665, 0.651, null, 2.521],
+      "Gopeed": [0.892, 1.189, 0.903, 1.133, 0.813],
+      "Motrix": [2.581, 2.617, 2.599, 3.0, 2.943],
+      "aria2": [6.472, 6.504, 6.675, 6.449, 6.481]
+     }
+    },
+    "Limit of 10 MB/s per connection, 300 MB": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 254
+     },
+     "seconds": {
+      "Wormhole": [0.433, 0.427, 0.422, 0.49, 0.441],
+      "AB Download Manager": [5.48, 4.99, 5.484, 3.491, 5.233],
+      "Gopeed": [3.029, 3.535, 3.449, 5.538, 4.291],
+      "Motrix": [3.667, 3.674, 3.598, 3.334, 3.645],
+      "aria2": [3.621, 3.686, 3.732, 5.211, 3.763]
+     }
+    },
+    "Same, with 100 ms delay": {
+     "disk": 152,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 20,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 257
+     },
+     "seconds": {
+      "Wormhole": [0.548, 0.547, 0.549, 0.556, 0.599],
+      "AB Download Manager": [1.518, 0.977, 0.568, 0.591, 2.301],
+      "Gopeed": [1.165, 1.093, 1.119, 1.549, 1.494],
+      "Motrix": [2.072, 2.021, 2.018, 1.757, 1.99],
+      "aria2": [3.096, 3.132, 3.041, 3.013, 2.992]
+     }
+    },
+    "Same, with 100 ms delay, 3 GB": {
+     "disk": 168,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [18.168, 18.037, 18.321, 11.039, 20.271],
+      "AB Download Manager": [53.505, 54.173, 55.527, 54.489, 50.394],
+      "Gopeed": [60.419, 40.382, 41.031, 38.725, 38.997],
+      "Motrix": [34.787, 42.435, 36.135, 35.458, 41.066],
+      "aria2": [78.962, 75.682, 75.844, 76.97, 75.789]
+     }
+    },
+    "Same, and connections keep breaking": {
+     "disk": 137,
+     "connections": {
+      "Wormhole": 139,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 251
+     },
+     "seconds": {
+      "Wormhole": [0.489, 0.986, 0.491, 0.486, 0.568],
+      "AB Download Manager": [0.718, 2.24, 2.089, 0.647, 0.662],
+      "Gopeed": [1.27, 0.839, 0.885, 0.873, 0.883],
+      "Motrix": [1.87, 1.845, 1.803, 1.901, 1.858],
+      "aria2": [2.96, 2.77, 2.835, 2.762, 3.11]
+     }
+    },
+    "Same, and connections keep breaking, 3 GB": {
+     "disk": 132,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 257
+     },
+     "seconds": {
+      "Wormhole": [11.436, 18.535, 10.344, 18.512, 10.304],
+      "AB Download Manager": [40.267, 43.429, 45.006, 40.701, 41.216],
+      "Gopeed": [43.159, 46.545, 38.152, 39.726, 41.692],
+      "Motrix": [null, null, null, null, null],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow": {
+     "disk": 159,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [0.934, 1.14, 0.746, 1.042, 0.777],
+      "AB Download Manager": [2.254, 2.14, 2.496, 2.14, 2.141],
+      "Gopeed": [3.112, 3.308, 3.128, 2.151, 3.139],
+      "Motrix": [4.557, 4.241, 4.318, 4.278, 4.231],
+      "aria2": [6.908, 6.828, 4.478, 4.337, 4.26]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow, 3 GB": {
+     "disk": 152,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 68,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [11.453, 19.794, 12.005, 11.75, 18.022],
+      "AB Download Manager": [33.955, 32.743, 30.617, 30.706, 30.619],
+      "Gopeed": [49.477, 43.414, 42.862, 46.906, 41.322],
+      "Motrix": [45.418, 39.97, 38.168, 37.301, 48.323],
+      "aria2": [92.554, 97.935, 94.21, 94.723, 101.734]
+     }
+    },
+    "Same, and at most 6 connections": {
+     "disk": 158,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [6.785, 6.841, 6.805, 6.862, 6.809],
+      "AB Download Manager": [41.786, null, 40.425, 40.394, 40.559],
+      "Gopeed": [14.97, 36.341, 9.575, 14.98, 14.967],
+      "Motrix": [9.906, 12.945, 12.468, 18.012, 17.719],
+      "aria2": [8.11, 9.751, 14.173, 7.28, 7.668]
+     }
+    },
+    "Same, and at most 6 connections, 1 GB": {
+     "disk": 159,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [66.723, 66.8, 67.067, 66.743, 66.745],
+      "AB Download Manager": [null, 112.386, null, null, null],
+      "Gopeed": [143.104, 295.744, 105.493, 115.512, 111.088],
+      "Motrix": [368.498, 374.827, 368.529, 368.554, 368.759],
+      "aria2": [76.115, 93.939, 70.7, 75.283, 67.848]
+     }
+    },
+    "Your own connection is the limit (100 Mbit/s)": {
+     "disk": 84,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [8.02, 8.012, 8.001, 8.014, 8.007],
+      "AB Download Manager": [7.999, 8.385, 9.322, 9.247, 8.13],
+      "Gopeed": [8.683, 8.02, 8.017, 8.016, 8.02],
+      "Motrix": [8.78, 8.523, 8.573, 8.384, 8.559],
+      "aria2": [8.087, 8.056, 8.045, 8.042, 8.055]
+     }
+    },
+    "Same, and the server is far away": {
+     "disk": 138,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [8.442, 8.453, 8.464, 8.385, 9.214],
+      "AB Download Manager": [8.473, 8.58, 9.894, 8.171, 8.153],
+      "Gopeed": [9.25, 9.397, 9.261, 9.587, 9.385],
+      "Motrix": [8.89, 8.972, 8.704, 8.981, 8.727],
+      "aria2": [9.026, 9.233, 9.344, 10.05, 8.993]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 1 GB": {
+     "disk": 165,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [8.222, 7.98, 7.983, 8.139, 7.99],
+      "AB Download Manager": [11.116, 11.949, 44.898, 12.916, 11.931],
+      "Gopeed": [16.783, 11.879, 11.479, 11.978, 11.511],
+      "Motrix": [15.87, 17.311, 17.823, 13.022, 17.862],
+      "aria2": [15.655, 15.961, 15.643, 15.992, 16.652]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 10 GB": {
+     "disk": 163,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 254
+     },
+     "seconds": {
+      "Wormhole": [84.335, 80.323, 80.293, 80.155, 80.233],
+      "AB Download Manager": [150.455, 147.195, 152.006, 150.497, 143.985],
+      "Gopeed": [161.359, 159.057, 159.14, 158.109, 163.147],
+      "Motrix": [141.919, 142.79, 141.847, 145.41, 147.743],
+      "aria2": [201.913, 167.84, 175.881, 168.106, 165.75]
+     }
+    },
+    "Nothing limits the speed, 1 GB": {
+     "disk": 162,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [1.23, 0.76, 0.759, 0.672, 1.434],
+      "AB Download Manager": [16.228, 14.487, 16.205, 29.273, 12.99],
+      "Gopeed": [10.101, 13.268, 11.077, 10.013, 10.272],
+      "Motrix": [13.359, 13.4, 13.076, 13.698, 13.324],
+      "aria2": [13.665, 19.843, 16.198, 13.337, 12.938]
+     }
+    },
+    "Nothing limits the speed, 3 GB": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [13.799, 1.672, 1.603, 1.676, 1.64],
+      "AB Download Manager": [31.445, 29.128, 29.741, 28.253, 26.902],
+      "Gopeed": [35.853, 42.023, 44.349, 43.926, 39.797],
+      "Motrix": [46.751, 35.902, 40.019, 35.597, 36.446],
+      "aria2": [41.956, 38.615, 44.208, 38.475, 41.772]
+     }
+    },
+    "Nothing limits the speed, 10 GB": {
+     "disk": 167,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [79.885, 63.54, 60.606, 59.672, 58.827],
+      "AB Download Manager": [104.71, 90.726, 103.702, 99.43, 104.325],
+      "Gopeed": [147.757, 149.36, 156.193, 167.639, 147.219],
+      "Motrix": [116.523, 116.144, 117.629, 117.651, 116.452],
+      "aria2": [127.485, 130.044, 124.948, 122.917, 114.416]
+     }
+    },
+    "Linux source code, kernel.org": {
+     "disk": 166,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.718, 0.629, 1.114, 0.588, 0.688, 0.569, 0.581, 0.625, 0.614, 0.65, 0.596, 0.589, 0.975, 0.625, 0.594],
+      "AB Download Manager": [4.405, 4.307, 3.393, 3.305, 3.53, 3.159, 3.431, 11.218, 3.427, 3.87, 3.642, 3.35, 4.884, 5.081, 3.932],
+      "Gopeed": [1.895, 2.539, 2.735, 1.836, 1.747, 1.774, 2.666, 1.908, 1.779, 1.866, 1.821, 1.853, 2.622, 2.87, 2.722],
+      "Motrix": [3.004, 2.695, 2.815, 2.782, 2.668, 2.597, 2.607, 7.343, 2.764, 2.865, 2.806, 2.839, 2.618, 2.945, 3.278],
+      "aria2": [2.792, 2.577, 2.525, 2.487, 2.4, 2.416, 2.473, 2.42, 2.516, 2.403, 2.41, 2.476, 2.553, 2.401, 2.491]
+     }
+    },
+    "Go, Google": {
+     "disk": 166,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.966, 0.929, 0.777, 0.825, 0.699, 0.886, 0.791, 0.731, 0.684, 0.81, 1.069, 0.744, 0.756, 0.688, 0.773],
+      "AB Download Manager": [7.264, 24.15, 14.209, 5.947, 5.486, 4.852, 6.017, 6.673, 6.295, 4.867, 4.43, 2.865, 4.91, 6.118, 6.326],
+      "Gopeed": [1.017, 0.909, 0.902, 1.006, 0.844, 0.905, 0.94, 0.964, 0.918, 0.879, 0.902, 0.863, 0.985, 0.888, 0.921],
+      "Motrix": [2.462, 2.575, 3.5, 2.263, 2.868, 1.591, 1.718, 2.585, 2.616, 2.573, 1.761, 1.723, 1.731, 2.595, 2.636],
+      "aria2": [2.22, 1.634, 1.5, 1.825, 1.89, 1.308, 1.632, 1.713, 1.756, 1.4, 1.395, 1.474, 1.62, 1.709, 1.623]
+     }
+    },
+    "Firefox, Mozilla": {
+     "disk": 166,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.826, 0.537, 0.526, 0.573, 0.561, 0.532, 0.446, 0.572, 0.534, 0.711, 0.546, 0.557, 0.782, 0.539, 0.533],
+      "AB Download Manager": [1.91, 0.733, 3.072, 1.601, 0.714, 0.659, 0.851, 1.223, 0.776, 2.494, 2.481, 0.752, 1.438, 1.056, 0.703],
+      "Gopeed": [1.087, 1.341, 1.127, 1.089, 1.008, 1.315, 1.327, 1.072, 1.013, 0.975, 1.008, 1.124, 0.927, 0.9, 1.005],
+      "Motrix": [2.665, 1.147, 1.1, 1.093, 2.535, 1.091, 0.926, 1.111, 1.016, 2.557, 1.055, 1.023, 1.013, 1.019, 2.437],
+      "aria2": [1.387, 1.151, 1.289, 1.328, 1.088, 1.031, 1.347, 1.373, 1.123, 1.089, 1.139, 1.038, 1.413, 1.053, 1.045]
+     }
+    },
+    "Android Studio, Google, 1.2 GB": {
+     "disk": 165,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [5.257, 5.07, 4.065, 8.716, 4.407],
+      "AB Download Manager": [88.837, 58.225, 55.26, 52.846, 47.572],
+      "Gopeed": [8.554, 8.763, 5.753, 5.23, 9.77],
+      "Motrix": [19.995, 17.471, 17.227, 17.479, 17.857],
+      "aria2": [21.225, 21.4, 21.776, 21.666, 21.237]
+     }
+    }
    }
   },
-  "highest": {
-   "The site limits each connection": {
-    "Wormhole": [1.988, 1.879, 1.888, 1.834, 1.838],
-    "AB Download Manager": [0.649, 0.541, 0.534, 0.496, 2.434],
-    "Gopeed": [1.388, 1.168, 1.134, 1.229, 1.244],
-    "Motrix": [1.553, 1.994, 1.552, 1.552, 2.007],
-    "aria2": [2.977, 2.877, 2.79, 2.899, 2.762]
+  "started": {
+   "default": {
+    "The site limits each connection": {
+     "disk": 168,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.49, 0.476, 0.475, 0.87, 0.588],
+      "AB Download Manager": [7.235, 4.977, 4.983, 4.979, 4.976],
+      "Gopeed": [2.655, 2.643, 2.639, 2.647, 2.645],
+      "Motrix": [3.41, 2.789, 2.729, 2.649, 2.722],
+      "aria2": [40.138, 40.012, 40.013, 40.013, 40.014]
+     }
+    },
+    "Same, with a 1 GB file": {
+     "disk": 160,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [3.569, 3.88, 3.423, 3.339, 3.381],
+      "AB Download Manager": [50.013, 50.002, 50.014, 49.998, 50.051],
+      "Gopeed": [25.237, 25.238, 25.235, 25.241, 25.236],
+      "Motrix": [28.036, 28.561, 28.837, 28.732, 28.747],
+      "aria2": [400.032, 399.988, 400.025, 400.031, 399.989]
+     }
+    },
+    "Same, with a 3 GB file": {
+     "disk": 146,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [21.17, 21.747, 19.865, 19.827, 12.007],
+      "AB Download Manager": [150.129, 149.994, 149.991, 149.99, 150.022],
+      "Gopeed": [75.641, 77.507, 76.186, 75.39, 92.181],
+      "Motrix": [75.426, 75.204, 75.42, 77.479, 75.328],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, with a 10 GB file": {
+     "disk": 167,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [69.259, 59.805, 59.024, 58.918, 59.014],
+      "AB Download Manager": [500.001, 499.996, 499.989, 500.33, 499.988],
+      "Gopeed": [250.148, 250.152, 250.152, 250.316, 250.145],
+      "Motrix": [250.397, 250.532, 250.393, 250.567, 250.398],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Limit of 1 MB/s per connection": {
+     "disk": 119,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [1.116, 1.058, 1.599, 1.088, 1.058],
+      "AB Download Manager": [12.5, 12.508, null, 12.504, 12.506],
+      "Gopeed": [6.489, 6.504, 17.387, 6.486, 6.63],
+      "Motrix": [6.47, 6.594, 7.39, 6.468, 6.462],
+      "aria2": [100.01, 100.064, 99.991, 100.003, 100.005]
+     }
+    },
+    "Limit of 10 MB/s per connection, 300 MB": {
+     "disk": 168,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.446, 0.441, 0.48, 0.449, 0.446],
+      "AB Download Manager": [4.066, 3.778, 3.794, 3.787, 4.031],
+      "Gopeed": [2.914, 2.989, 2.897, 2.918, 2.872],
+      "Motrix": [3.975, 3.946, 3.962, 4.101, 3.856],
+      "aria2": [30.037, 30.037, 30.039, 30.04, 30.036]
+     }
+    },
+    "Same, with 100 ms delay": {
+     "disk": 165,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.62, 0.556, 0.557, 0.567, 0.556],
+      "AB Download Manager": [5.196, 5.187, 5.192, 5.182, 5.178],
+      "Gopeed": [3.108, 3.109, 3.111, 4.722, 3.12],
+      "Motrix": [2.855, 2.902, 2.92, 2.922, 2.902],
+      "aria2": [40.107, 40.13, 40.129, 40.379, 40.107]
+     }
+    },
+    "Same, with 100 ms delay, 3 GB": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [18.395, 10.912, 11.175, 11.236, 10.939],
+      "AB Download Manager": [150.195, 150.185, 150.188, 150.183, 150.184],
+      "Gopeed": [75.627, 75.61, 76.039, 75.602, 75.6],
+      "Motrix": [75.369, 77.857, 75.385, 75.404, 77.869],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and connections keep breaking": {
+     "disk": 151,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.605, 0.583, 0.585, 0.583, 0.583],
+      "AB Download Manager": [7.02, 7.017, 8.014, 7.628, 7.002],
+      "Gopeed": [3.715, 3.715, 3.714, 3.719, 4.732],
+      "Motrix": [2.998, 3.007, 2.679, 2.882, 2.802],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and connections keep breaking, 3 GB": {
+     "disk": 125,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [17.744, 18.552, 18.221, 17.845, 10.37],
+      "AB Download Manager": [247.366, 239.121, 246.717, 240.572, 250.19],
+      "Gopeed": [146.95, 142.427, 133.987, 136.308, 139.449],
+      "Motrix": [null, null, null, null, null],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow": {
+     "disk": 120,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.848, 0.939, 0.68, 0.694, 0.68],
+      "AB Download Manager": [10.994, 13.177, 10.995, 11.021, 10.997],
+      "Gopeed": [6.113, 6.502, 11.45, 6.181, 6.335],
+      "Motrix": [25.218, 25.219, 25.273, 25.229, 25.217],
+      "aria2": [40.056, null, null, 40.04, 40.04]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow, 3 GB": {
+     "disk": 118,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [11.916, 11.758, 11.698, 12.07, 11.823],
+      "AB Download Manager": [200.4, 177.724, 210.865, 177.967, 203.409],
+      "Gopeed": [92.933, 102.022, 96.713, 93.886, 94.11],
+      "Motrix": [113.289, 104.938, 107.673, 113.298, 106.17],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and at most 6 connections": {
+     "disk": 170,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [6.803, 6.932, 6.829, 6.823, 6.824],
+      "AB Download Manager": [7.688, 7.34, 7.762, 7.554, 7.339],
+      "Gopeed": [15.13, 15.166, 9.757, 15.158, 15.136],
+      "Motrix": [27.607, null, null, 27.573, null],
+      "aria2": [40.02, 40.005, 40.768, 40.072, 40.238]
+     }
+    },
+    "Same, and at most 6 connections, 1 GB": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [66.752, 66.735, 66.741, 66.724, 66.754],
+      "AB Download Manager": [67.85, 68.038, 67.995, 68.043, 80.417],
+      "Gopeed": [76.706, 90.909, 76.705, 71.698, 90.915],
+      "Motrix": [87.721, 88.117, 87.741, 87.726, 87.737],
+      "aria2": [399.987, 399.981, 400.014, 399.978, 400.011]
+     }
+    },
+    "Your own connection is the limit (100 Mbit/s)": {
+     "disk": 170,
+     "connections": {
+      "Wormhole": 135,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [8.021, 8.033, 8.027, 8.033, 8.032],
+      "AB Download Manager": [8.245, 7.991, 7.992, 7.993, 7.992],
+      "Gopeed": [9.236, 8.266, 8.266, 8.27, 16.192],
+      "Motrix": [8.664, 8.116, 8.147, 8.105, 8.11],
+      "aria2": [8.595, 8.514, 8.499, 8.534, 10.894]
+     }
+    },
+    "Same, and the server is far away": {
+     "disk": 168,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [8.466, 9.001, 8.454, 8.462, 8.465],
+      "AB Download Manager": [14.269, 8.138, 8.155, 8.14, 8.152],
+      "Gopeed": [10.314, 20.875, 9.363, 9.357, 9.323],
+      "Motrix": [8.817, 8.743, 8.794, 8.757, 8.857],
+      "aria2": [9.086, 12.376, 8.985, 8.955, 8.989]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 1 GB": {
+     "disk": 160,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [7.988, 7.993, 8.088, 7.99, 8.028],
+      "AB Download Manager": [10.031, 10.75, 10.379, 10.742, 11.179],
+      "Gopeed": [14.767, 15.316, 33.758, 16.243, 14.227],
+      "Motrix": [18.576, 18.484, 16.942, 13.066, 18.446],
+      "aria2": [16.81, 17.729, 14.475, 14.634, 17.891]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 10 GB": {
+     "disk": 169,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [82.503, 80.083, 80.11, 80.086, 80.084],
+      "AB Download Manager": [98.497, 98.523, 99.913, 98.378, 98.361],
+      "Gopeed": [176.673, 176.472, 176.586, 177.304, 176.738],
+      "Motrix": [142.005, 137.494, 137.458, 138.603, 141.73],
+      "aria2": [156.74, 145.61, 144.431, 141.749, 144.248]
+     }
+    },
+    "Nothing limits the speed, 1 GB": {
+     "disk": 162,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [0.687, 0.659, 1.531, 0.635, 0.602],
+      "AB Download Manager": [6.304, 7.673, 12.743, 7.518, 7.771],
+      "Gopeed": [11.737, 11.837, 17.36, 12.894, 13.95],
+      "Motrix": [12.564, 13.411, 13.167, 14.837, 12.897],
+      "aria2": [13.274, 14.893, 15.34, 16.917, 14.296]
+     }
+    },
+    "Nothing limits the speed, 3 GB": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [17.583, 17.616, 17.511, 20.657, 17.711],
+      "AB Download Manager": [43.952, 18.004, 16.979, 17.713, 16.466],
+      "Gopeed": [38.745, 38.713, 37.649, 37.466, 37.922],
+      "Motrix": [34.733, 33.436, 33.425, 33.738, 33.394],
+      "aria2": [35.98, 36.145, 38.342, 37.313, 37.065]
+     }
+    },
+    "Nothing limits the speed, 10 GB": {
+     "disk": 163,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 3,
+      "Gopeed": 19,
+      "Motrix": 18,
+      "AB Download Manager": 10
+     },
+     "seconds": {
+      "Wormhole": [61.887, 59.897, 63.009, 63.217, 63.222],
+      "AB Download Manager": [68.472, 67.598, 64.748, 65.006, 64.072],
+      "Gopeed": [148.168, 147.999, 145.536, 156.646, 160.056],
+      "Motrix": [114.716, 113.387, 113.559, 113.841, 144.022],
+      "aria2": [130.435, 127.545, 121.544, 128.987, 122.533]
+     }
+    },
+    "Linux source code, kernel.org": {
+     "disk": 167,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.395, 0.359, 0.411, 1.649, 0.516, 0.38, 0.414, 0.38, 0.389, 0.39, 0.489, 0.423, 0.457, 0.403, 0.43],
+      "AB Download Manager": [0.983, 0.36, 0.427, 1.01, 0.411, 0.391, 0.38, 0.486, 0.302, 0.304, 0.404, 0.429, 0.388, 1.081, 0.412],
+      "Gopeed": [1.535, 1.378, 1.578, 1.585, 2.183, 1.911, 2.1, 1.498, 1.58, 1.521, 2.0, 1.631, 1.602, 2.195, 1.596],
+      "Motrix": [1.957, 1.893, 1.966, 1.939, 1.973, 1.84, 1.823, 2.066, 1.939, 1.987, 1.99, 1.915, 2.052, 2.017, 2.059],
+      "aria2": [2.481, 2.444, 2.193, 2.056, 2.511, 2.218, 2.145, 2.355, 2.267, 2.31, 2.169, 2.184, 2.262, 2.257, 2.516]
+     }
+    },
+    "Go, Google": {
+     "disk": 167,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [1.485, 1.018, 1.152, 1.352, 1.387, 1.279, 1.15, 1.179, 1.293, 1.193, 1.158, 1.0, 1.19, 1.297, 1.102],
+      "AB Download Manager": [1.087, 0.626, 1.069, 0.846, 0.492, 0.919, 1.021, 0.449, 0.5, 0.514, 0.589, 1.138, 0.82, 0.547, 0.611],
+      "Gopeed": [1.304, 1.156, 0.86, 1.317, 1.468, 1.223, 0.827, 0.93, 0.836, 1.281, 1.321, 1.067, 1.103, 1.049, 1.272],
+      "Motrix": [1.776, 2.057, 1.416, 1.606, 1.577, 1.421, 2.537, 2.313, 2.397, 1.826, 1.527, 1.232, 1.992, 2.342, 2.051],
+      "aria2": [1.827, 1.986, 1.77, 2.442, 1.894, 1.834, 1.419, 1.285, 1.263, 2.287, 2.073, 2.139, 2.039, 3.574, 2.525]
+     }
+    },
+    "Firefox, Mozilla": {
+     "disk": 167,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.577, 0.421, 0.407, 0.357, 0.338, 0.443, 0.698, 0.49, 0.578, 0.528, 0.448, 0.51, 0.378, 0.372, 0.396],
+      "AB Download Manager": [0.357, 0.242, 0.165, 0.23, 0.164, 0.225, 0.227, 0.304, 0.218, 0.554, 0.177, 0.209, 0.247, 0.186, 0.27],
+      "Gopeed": [0.781, 0.787, 0.778, 1.153, 0.772, 0.987, 0.941, 0.849, 0.817, 0.807, 0.935, 0.703, 0.821, 0.797, 0.691],
+      "Motrix": [1.117, 1.118, 1.369, 1.159, 1.11, 1.529, 1.194, 1.176, 1.036, 1.09, 1.103, 1.083, 1.16, 1.093, 1.122],
+      "aria2": [1.19, 1.304, 1.13, 1.101, 1.038, 1.057, 1.077, 1.065, 1.145, 1.08, 1.1, 1.124, 0.985, 1.121, 1.128]
+     }
+    },
+    "Android Studio, Google, 1.2 GB": {
+     "disk": 164,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [4.972, 4.497, 3.947, 3.904, 3.938],
+      "AB Download Manager": [11.96, 13.638, 10.4, 10.747, 8.85],
+      "Gopeed": [6.089, 10.897, 5.944, 9.36, 5.864],
+      "Motrix": [15.318, 15.619, 20.149, 16.092, 17.264],
+      "aria2": [22.2, 22.786, 18.124, 19.575, 19.731]
+     }
+    }
    },
-   "Same, with a 1 GB file": {
-    "Wormhole": [8.641, 14.843, 8.559, 8.656, 8.605],
-    "AB Download Manager": [9.21, 13.433, 8.315, 23.175, 8.343],
-    "Gopeed": [10.052, 9.898, 16.01, 10.016, 10.145],
-    "Motrix": [11.775, 11.788, 13.252, 17.303, 11.957],
-    "aria2": [27.818, 27.564, 27.923, 27.632, 28.792]
-   },
-   "Same, with a 3 GB file": {
-    "Wormhole": [21.428, 21.203, 21.505, 21.043, 21.405],
-    "AB Download Manager": [69.211, 52.199, 51.239, 49.634, 47.614],
-    "Gopeed": [37.749, 39.288, 42.586, 38.567, 39.643],
-    "Motrix": [39.377, 39.681, 38.674, 34.649, 49.082],
-    "aria2": [75.623, 77.787, 77.774, 75.652, 75.91]
-   },
-   "Same, with 100 ms delay": {
-    "Wormhole": [2.196, 2.219, 2.175, 2.293, 2.172],
-    "AB Download Manager": [0.703, 0.637, null, 0.601, 0.621],
-    "Gopeed": [1.834, 1.979, 1.474, 1.453, 1.726],
-    "Motrix": [1.978, 1.853, 2.118, 1.683, 2.376],
-    "aria2": [3.052, 3.169, 2.967, 3.155, 2.953]
-   },
-   "Same, and connections keep breaking": {
-    "Wormhole": [1.854, 1.876, 1.824, 1.917, 1.829],
-    "AB Download Manager": [0.675, 0.679, 0.625, 0.915, 0.606],
-    "Gopeed": [1.46, 1.435, 1.114, 1.396, 1.12],
-    "Motrix": [1.513, 1.667, 1.695, 1.892, 1.762],
-    "aria2": [2.8, 3.097, 3.016, 2.814, 3.094]
-   },
-   "Same, and 1 in 5 connections is very slow": {
-    "Wormhole": [2.156, 2.149, 2.173, 2.144, 2.176],
-    "AB Download Manager": [2.27, 2.184, 2.2, 2.164, 2.169],
-    "Gopeed": [3.329, 3.32, 2.178, 3.357, 3.323],
-    "Motrix": [4.288, 4.295, 4.293, 4.292, 4.297],
-    "aria2": [4.282, 6.707, 6.904, 7.122, 6.864]
-   },
-   "Same, and at most 6 connections": {
-    "Wormhole": [6.984, 7.035, 7.067, 7.045, 7.09],
-    "AB Download Manager": [41.823, 40.54, 40.505, 40.594, 42.548],
-    "Gopeed": [15.179, 15.179, 17.456, 17.545, 15.184],
-    "Motrix": [12.501, 12.478, 8.742, 17.787, 17.767],
-    "aria2": [7.748, 8.172, 8.1, 7.813, 7.342]
-   },
-   "Your own connection is the limit (100 Mbit/s)": {
-    "Wormhole": [8.038, 8.044, 8.037, 8.033, 8.033],
-    "AB Download Manager": [8.342, 16.502, 8.198, 7.999, 7.999],
-    "Gopeed": [8.847, 20.139, 8.272, 8.434, 8.752],
-    "Motrix": [8.747, 9.232, 8.552, 8.601, 8.544],
-    "aria2": [8.891, 8.118, 8.127, 8.095, 8.106]
-   },
-   "Your own connection is the limit (1 Gbit/s), 1 GB": {
-    "Wormhole": [9.324, 11.827, 10.109, 12.602, 10.191],
-    "AB Download Manager": [21.028, 14.997, 27.245, 45.684, 17.382],
-    "Gopeed": [16.82, 28.051, 11.802, 18.328, 24.585],
-    "Motrix": [18.282, 17.36, 19.373, 21.801, 15.892],
-    "aria2": [16.709, 17.505, 16.951, 17.076, 16.366]
-   },
-   "Nothing limits the speed, 1 GB": {
-    "Wormhole": [6.801, 6.223, 6.124, 6.471, 7.042],
-    "AB Download Manager": [22.228, 19.842, 23.292, 19.535, 25.676],
-    "Gopeed": [12.567, 17.074, 14.655, 10.324, 14.175],
-    "Motrix": [16.263, 12.313, 12.529, 12.585, 12.896],
-    "aria2": [16.081, 19.616, 13.673, 13.663, 23.441]
-   },
-   "Linux source code, kernel.org": {
-    "Wormhole": [1.079, 1.102, 1.09, 1.13, 1.112],
-    "AB Download Manager": [3.425, 2.845, 2.951, 3.881, 2.512],
-    "Gopeed": [1.699, 1.714, 2.207, 1.665, 1.721],
-    "Motrix": [2.728, 2.627, 2.572, 2.706, 2.667],
-    "aria2": [2.405, 2.217, 2.305, 2.342, 2.377]
-   },
-   "Go, Google": {
-    "Wormhole": [1.518, 0.825, 0.855, 0.751, 0.761],
-    "AB Download Manager": [1.185, 1.0, 0.905, 0.81, 0.759],
-    "Gopeed": [1.361, 1.299, 1.927, 1.312, 1.272],
-    "Motrix": [2.079, 2.209, 2.079, 2.222, 2.276],
-    "aria2": [1.672, 1.727, 1.484, 1.417, 1.315]
-   },
-   "Firefox, Mozilla": {
-    "Wormhole": [0.821, 0.663, 0.862, 0.645, 0.637],
-    "AB Download Manager": [0.678, 0.52, 0.403, 1.4, 0.834],
-    "Gopeed": [1.274, 1.063, 1.028, 1.014, 1.419],
-    "Motrix": [2.322, 2.217, 2.141, 2.159, 2.219],
-    "aria2": [1.484, 1.367, 1.289, 1.224, 1.301]
+   "highest": {
+    "The site limits each connection": {
+     "disk": 118,
+     "connections": {
+      "Wormhole": 130,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [0.569, 0.474, 1.044, 0.492, 0.473],
+      "AB Download Manager": [0.355, 0.29, 0.31, 0.289, 0.269],
+      "Gopeed": [1.894, 1.497, 2.036, 1.758, 1.952],
+      "Motrix": [1.89, 2.033, 1.905, 2.074, 2.04],
+      "aria2": [3.136, 3.038, 3.304, 2.988, 3.269]
+     }
+    },
+    "Same, with a 1 GB file": {
+     "disk": 120,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 20,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [3.891, 3.883, 3.863, 4.231, 3.874],
+      "AB Download Manager": [9.964, 9.855, 20.133, 11.206, 11.76],
+      "Gopeed": [27.23, 17.742, 18.591, 16.35, 16.923],
+      "Motrix": [16.138, 17.46, 17.459, 17.064, 18.044],
+      "aria2": [28.35, 37.659, 47.441, 27.903, 28.634]
+     }
+    },
+    "Same, with a 3 GB file": {
+     "disk": 167,
+     "connections": {
+      "Wormhole": 130,
+      "aria2": 20,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [10.162, 10.541, 19.783, 10.135, 10.507],
+      "AB Download Manager": [27.49, 27.399, 24.906, 30.238, 31.496],
+      "Gopeed": [75.267, 41.25, 40.604, 49.668, 42.003],
+      "Motrix": [43.06, 43.118, 43.409, 43.387, 46.246],
+      "aria2": [75.826, 75.594, 77.884, 77.993, 77.805]
+     }
+    },
+    "Same, with a 10 GB file": {
+     "disk": 162,
+     "connections": {
+      "Wormhole": 135,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [59.183, 68.877, 59.544, 64.713, 59.607],
+      "AB Download Manager": [174.33, 184.106, 179.263, 171.395, 172.663],
+      "Gopeed": [186.573, 167.012, 158.647, 175.765, 156.491],
+      "Motrix": [116.743, 122.038, 116.265, 146.062, 121.874],
+      "aria2": [252.32, 251.782, 250.629, 252.182, 250.988]
+     }
+    },
+    "Limit of 1 MB/s per connection": {
+     "disk": 154,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 257
+     },
+     "seconds": {
+      "Wormhole": [1.062, 1.06, 1.063, 1.063, 1.062],
+      "AB Download Manager": [0.847, 0.715, 0.664, 0.672, 0.652],
+      "Gopeed": [1.148, 3.098, 1.502, 1.452, 1.074],
+      "Motrix": [2.83, 2.738, 2.653, 2.732, 2.652],
+      "aria2": [6.552, 11.052, 6.492, 6.505, 6.525]
+     }
+    },
+    "Limit of 10 MB/s per connection, 300 MB": {
+     "disk": 166,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 250
+     },
+     "seconds": {
+      "Wormhole": [0.457, 0.447, 0.449, 0.459, 1.284],
+      "AB Download Manager": [5.856, 5.806, 3.665, 3.825, 3.644],
+      "Gopeed": [4.956, 3.352, 4.742, 4.634, 4.561],
+      "Motrix": [3.967, 3.755, 3.415, 3.418, 3.693],
+      "aria2": [3.741, 3.876, 3.795, 3.799, 3.409]
+     }
+    },
+    "Same, with 100 ms delay": {
+     "disk": 167,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [0.562, 0.558, 0.562, 0.557, 0.562],
+      "AB Download Manager": [0.516, 0.485, null, 0.486, 2.615],
+      "Gopeed": [1.326, 1.167, 1.171, 1.232, 1.276],
+      "Motrix": [2.036, 2.042, 2.005, 2.028, 2.057],
+      "aria2": [2.977, 3.056, 3.073, 3.08, 3.053]
+     }
+    },
+    "Same, with 100 ms delay, 3 GB": {
+     "disk": 168,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [11.276, 18.177, 10.895, 18.108, 11.996],
+      "AB Download Manager": [39.611, 40.69, 40.253, 39.344, 39.196],
+      "Gopeed": [38.157, 45.111, 37.439, 39.314, 39.651],
+      "Motrix": [39.873, 35.912, 38.24, 40.95, 43.34],
+      "aria2": [95.168, 78.071, 75.975, 75.787, 78.094]
+     }
+    },
+    "Same, and connections keep breaking": {
+     "disk": 169,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [0.484, 0.535, 0.486, 0.592, 0.604],
+      "AB Download Manager": [0.776, 2.339, 2.148, 2.29, 0.6],
+      "Gopeed": [1.551, 1.208, 1.199, 1.202, 1.204],
+      "Motrix": [1.778, 1.823, 1.822, 1.777, 1.73],
+      "aria2": [2.854, 2.755, 3.025, 2.722, 3.05]
+     }
+    },
+    "Same, and connections keep breaking, 3 GB": {
+     "disk": 151,
+     "connections": {
+      "Wormhole": 133,
+      "aria2": 20,
+      "Gopeed": 259,
+      "Motrix": 66,
+      "AB Download Manager": 252
+     },
+     "seconds": {
+      "Wormhole": [10.564, 18.278, 10.521, 17.989, 10.578],
+      "AB Download Manager": [48.916, 45.878, 46.291, 49.394, 49.473],
+      "Gopeed": [43.631, 45.674, 46.241, 43.214, 39.0],
+      "Motrix": [null, null, null, null, null],
+      "aria2": [null, null, null, null, null]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow": {
+     "disk": 83,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [0.723, 1.099, 0.781, 0.818, 0.677],
+      "AB Download Manager": [2.198, 2.185, 2.157, 2.142, 2.147],
+      "Gopeed": [3.307, 3.302, 2.196, 2.211, 3.435],
+      "Motrix": [4.287, 4.6, 4.411, 4.319, 4.557],
+      "aria2": [7.068, 6.731, 4.262, 6.966, 4.27]
+     }
+    },
+    "Same, and 1 in 5 connections is very slow, 3 GB": {
+     "disk": 171,
+     "connections": {
+      "Wormhole": 142,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 68,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [11.959, 11.98, 12.006, 11.888, 22.107],
+      "AB Download Manager": [33.166, 33.869, 40.372, 32.78, 31.18],
+      "Gopeed": [47.04, 42.692, 47.032, 39.883, 47.032],
+      "Motrix": [44.629, 44.325, 45.098, 45.16, 39.144],
+      "aria2": [94.951, 115.259, 94.719, 94.919, 94.349]
+     }
+    },
+    "Same, and at most 6 connections": {
+     "disk": 163,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 18,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [6.86, 6.825, 6.838, 6.867, 6.905],
+      "AB Download Manager": [54.799, 40.802, null, 40.581, 40.378],
+      "Gopeed": [17.389, 21.711, 10.598, 15.147, 15.136],
+      "Motrix": [9.753, 13.256, 9.68, 12.542, 12.483],
+      "aria2": [7.873, 32.854, 18.773, null, 27.381]
+     }
+    },
+    "Same, and at most 6 connections, 1 GB": {
+     "disk": 161,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 257
+     },
+     "seconds": {
+      "Wormhole": [66.747, 66.915, 80.261, 80.197, 66.744],
+      "AB Download Manager": [105.136, null, null, 111.327, 106.886],
+      "Gopeed": [98.731, 110.609, 129.239, 106.549, 148.469],
+      "Motrix": [368.566, 368.555, 368.587, 374.812, 368.574],
+      "aria2": [87.81, 70.981, 84.375, 83.47, 87.669]
+     }
+    },
+    "Your own connection is the limit (100 Mbit/s)": {
+     "disk": 151,
+     "connections": {
+      "Wormhole": 131,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [8.015, 8.029, 8.025, 8.032, 8.025],
+      "AB Download Manager": [8.478, 7.978, 8.141, 7.979, 7.974],
+      "Gopeed": [8.665, 8.183, 8.655, 8.663, 8.662],
+      "Motrix": [8.571, 8.526, 8.578, 8.513, 8.502],
+      "aria2": [8.117, 8.104, 8.125, 8.112, 8.105]
+     }
+    },
+    "Same, and the server is far away": {
+     "disk": 165,
+     "connections": {
+      "Wormhole": 134,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 256
+     },
+     "seconds": {
+      "Wormhole": [8.453, 8.454, 8.455, 8.455, 8.456],
+      "AB Download Manager": [8.673, 8.583, 8.212, 8.274, 8.275],
+      "Gopeed": [9.482, 9.454, 9.6, 9.346, 9.353],
+      "Motrix": [8.954, 8.947, 8.838, 8.827, 8.857],
+      "aria2": [8.936, 9.034, 8.749, 8.939, 8.906]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 1 GB": {
+     "disk": 136,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 225
+     },
+     "seconds": {
+      "Wormhole": [7.99, 8.033, 8.693, 8.024, 8.004],
+      "AB Download Manager": [21.358, 18.425, 22.193, 30.87, 16.914],
+      "Gopeed": [11.743, 14.783, 18.573, 11.812, 11.773],
+      "Motrix": [18.0, 20.907, 17.695, 13.563, 17.984],
+      "aria2": [15.178, 17.285, 16.592, 15.079, 14.897]
+     }
+    },
+    "Your own connection is the limit (1 Gbit/s), 10 GB": {
+     "disk": 163,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [87.381, 80.069, 80.058, 80.095, 80.044],
+      "AB Download Manager": [107.842, 102.027, 115.767, 93.02, 98.916],
+      "Gopeed": [203.592, 159.33, 182.963, 163.274, 187.054],
+      "Motrix": [144.434, 143.758, 139.672, 143.713, 144.834],
+      "aria2": [204.205, 182.623, 166.446, 164.599, 161.004]
+     }
+    },
+    "Nothing limits the speed, 1 GB": {
+     "disk": 81,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 257
+     },
+     "seconds": {
+      "Wormhole": [3.891, 2.376, 0.574, 0.595, 0.627],
+      "AB Download Manager": [17.372, 13.815, 39.249, 17.398, 11.895],
+      "Gopeed": [19.783, 20.365, 10.334, 12.215, 12.629],
+      "Motrix": [14.115, 13.025, 13.25, 12.182, 13.074],
+      "aria2": [13.84, 13.628, 23.274, 13.405, 12.649]
+     }
+    },
+    "Nothing limits the speed, 3 GB": {
+     "disk": 164,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 258
+     },
+     "seconds": {
+      "Wormhole": [1.823, 1.815, 1.975, 17.417, 1.809],
+      "AB Download Manager": [29.337, 30.226, 28.344, null, 22.754],
+      "Gopeed": [44.025, 36.579, 40.041, 43.644, 38.865],
+      "Motrix": [39.794, 37.214, 37.886, 35.516, 37.11],
+      "aria2": [39.192, 38.39, 34.141, 38.615, 37.061]
+     }
+    },
+    "Nothing limits the speed, 10 GB": {
+     "disk": 165,
+     "connections": {
+      "Wormhole": 132,
+      "aria2": 19,
+      "Gopeed": 259,
+      "Motrix": 67,
+      "AB Download Manager": 256
+     },
+     "seconds": {
+      "Wormhole": [58.944, 58.081, 58.404, 58.3, 58.043],
+      "AB Download Manager": [160.356, 161.181, 157.894, 158.134, 177.204],
+      "Gopeed": [153.587, 152.879, 151.146, 156.161, 154.495],
+      "Motrix": [116.035, 116.496, 118.978, 116.497, 118.853],
+      "aria2": [178.494, 134.214, 137.994, 130.986, 135.854]
+     }
+    },
+    "Linux source code, kernel.org": {
+     "disk": 168,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.321, 0.322, 0.348, 0.331, 0.299, 0.302, 0.322, 0.318, 0.35, 0.418, 0.327, 0.327, 0.322, 0.348, 0.32],
+      "AB Download Manager": [4.031, 3.004, null, 2.268, 3.225, 3.065, 2.966, 2.065, 3.256, 2.856, 3.095, 3.067, 2.013, 2.799, 2.035],
+      "Gopeed": [2.778, 2.379, 2.373, 2.56, 2.147, 1.987, 2.457, 2.563, 2.465, 2.328, 2.704, 2.342, 2.591, 1.985, 2.598],
+      "Motrix": [2.706, 2.815, 2.886, 2.831, 2.595, 2.689, 2.569, 2.75, 2.612, 2.718, 2.76, 2.654, 2.775, 2.775, 2.784],
+      "aria2": [2.468, 2.368, 2.406, 2.222, 2.424, 2.23, 2.414, 2.379, 2.38, 2.526, 2.37, 2.334, 2.383, 2.258, 2.388]
+     }
+    },
+    "Go, Google": {
+     "disk": 168,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [1.001, 0.937, 0.642, 0.703, 0.658, 0.568, 0.581, 0.679, 0.597, 0.601, 0.751, 0.731, 0.589, 0.739, 0.703],
+      "AB Download Manager": [3.601, 3.419, 2.93, 2.772, 4.131, 3.857, 4.263, 4.636, 2.864, 5.672, 5.223, 4.164, 3.17, 2.223, 2.734],
+      "Gopeed": [1.076, 1.046, 0.834, 0.935, 0.879, 0.905, 1.059, 0.877, 0.853, 0.904, 0.861, 0.976, 0.933, 0.871, 0.845],
+      "Motrix": [2.27, 2.27, 2.178, 2.366, 2.294, 2.271, 2.233, 2.296, 2.262, 2.47, 2.291, 2.14, 2.271, 2.302, 2.384],
+      "aria2": [1.508, 1.29, 1.551, 1.456, 1.479, 1.483, 1.512, 1.408, 1.472, 1.496, 1.369, 1.493, 1.383, 1.433, 1.399]
+     }
+    },
+    "Firefox, Mozilla": {
+     "disk": 168,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.49, 0.451, 0.758, 0.443, 0.509, 0.402, 0.774, 0.436, 0.442, 0.582, 0.458, 0.37, 0.324, 0.241, 0.257],
+      "AB Download Manager": [1.621, 0.644, 0.859, 0.656, 0.651, 0.652, 0.629, 0.716, 0.644, 1.305, 0.606, 0.643, 0.614, 0.647, 0.65],
+      "Gopeed": [1.181, 1.152, 1.182, 1.44, 1.182, 1.49, 1.148, 1.468, 1.429, 1.503, 1.169, 1.114, 1.107, 0.893, 1.322],
+      "Motrix": [2.433, 2.421, 2.384, 2.459, 2.39, 2.394, 2.391, 2.425, 2.408, 2.358, 2.39, 2.393, 2.467, 2.416, 2.502],
+      "aria2": [1.175, 1.277, 1.211, 1.206, 1.27, 1.112, 1.126, 1.257, 1.347, 1.167, 1.16, 1.245, 1.219, 1.237, 1.265]
+     }
+    },
+    "Android Studio, Google, 1.2 GB": {
+     "disk": 165,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [1.773, 2.344, 2.759, 1.855, 4.058],
+      "AB Download Manager": [23.112, 26.457, 47.611, 24.909, 24.451],
+      "Gopeed": [6.459, 4.003, 4.665, 3.593, 4.109],
+      "Motrix": [17.415, 15.683, 16.007, 14.766, 16.372],
+      "aria2": [19.147, 19.647, 20.88, 19.801, 19.961]
+     }
+    }
    }
   }
  }

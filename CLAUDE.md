@@ -47,7 +47,7 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - The command line tool leaves the marks to a second process (`wormhole unmark`), because a process cannot end while one of its threads waits for the disk.
 - A finished download leaves up to 6 connections open for 50 s for the next file from the same site (`warm.rs`).
 - Going from many to fewer connections is judged only once the surplus ones have finished their pieces, and never below 8 (`FEW`). A single refusal below a number that has worked does not lower the limit, because servers still count a connection that has just closed.
-- 192 and 256 connections were measured on 29 December 2026: slower in most tests than 128.
+- 192 and 256 connections were measured against 128 on 29 December 2026 (11 tests). Slower: 100 MB with 2.5 MB/s per connection (0.51 to 0.85 s), breaking connections, a distant server. Faster: 1 MB/s per connection, and 1 GB with 2.5 MB/s (3.4 to 2.7 s). The rest was about equal, so 128 stays.
 - Saving the journal of a cached download flushes everything too. It is skipped in the last 10 s, and a finished download does not wait for it.
 - The controller judges the first steps from short readings (`climb_quickly`): 100 kB per connection, at least 45 ms. Half of that misjudged many starts. Servers that are near but reply slowly start with 128 connections (`bold_start`), or 64 on a line known to be slow.
 - Once any byte of a reply is dropped, that reply cannot be used again: everything after it would land in the wrong place. Extend the piece before dropping data (`Ctx::receive`). Breaking this once corrupted files.

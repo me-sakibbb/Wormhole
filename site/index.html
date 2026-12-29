@@ -86,25 +86,37 @@ footer { margin-top: 80px; padding-top: 24px; padding-bottom: 40px; border-top: 
   <h2 id="benchmarks">How fast it is</h2>
   <p>Many sites limit the speed of each connection. Wormhole then opens more of them, as long as that helps. A 3 GB file from such a site took 11.6 s. IDM needed 48.4 s, and it was the next fastest of IDM, FDM, JDownloader and aria2.</p>
   <h3>Against open-source programs, as installed</h3>
-  <p>Wormhole was fastest in 9 of 10 tests on the test server. On real sites, where these files arrived within three seconds, AB Download Manager was faster on two of three.</p>
+  <p>These results are for the next version of Wormhole, which is not released yet. It was fastest in 22 of 25 tests, level in 2 and behind in 1.</p>
   <div class="wide"><table>
 <tr><th>100 MB file, unless noted</th><th>Wormhole</th><th>AB Download Manager</th><th>Gopeed</th><th>Motrix</th><th>aria2</th></tr>
-<tr><th>The site limits each connection to 2.5 MB/s</th><td><b>1.83 s</b></td><td>4.99 s</td><td>2.65 s</td><td>2.80 s</td><td>40.0 s</td></tr>
-<tr><th>Same, with a 1 GB file</th><td><b>10.5 s</b></td><td>50.0 s</td><td>25.2 s</td><td>28.0 s</td><td>not finished</td></tr>
-<tr><th>Same, with a 3 GB file</th><td><b>20.5 s</b></td><td>150.0 s</td><td>75.2 s</td><td>75.2 s</td><td>not finished</td></tr>
-<tr><th>Same, with 100 ms delay</th><td><b>2.17 s</b></td><td>5.19 s</td><td>3.17 s</td><td>2.97 s</td><td>40.1 s</td></tr>
-<tr><th>Same, and connections keep breaking</th><td><b>1.84 s</b></td><td>7.03 s</td><td>3.85 s</td><td>2.80 s</td><td>not finished</td></tr>
-<tr><th>Same, and 1 in 5 connections is very slow</th><td><b>2.10 s</b></td><td>11.0 s</td><td>5.95 s</td><td>25.2 s</td><td>40.0 s †</td></tr>
-<tr><th>Same, and at most 6 connections</th><td><b>7.06 s</b></td><td>7.55 s</td><td>10.1 s</td><td>27.4 s †</td><td>40.0 s</td></tr>
-<tr><th>Your own connection is the limit (100 Mbit/s)</th><td>8.04 s</td><td><b>7.99 s</b></td><td>8.27 s</td><td>8.11 s</td><td>8.59 s</td></tr>
-<tr><th>Same, at 1 Gbit/s with a 1 GB file</th><td><b>8.25 s</b></td><td>10.1 s</td><td>14.9 s</td><td>18.5 s</td><td>17.9 s</td></tr>
-<tr><th>Nothing limits the speed, 1 GB file</th><td><b>5.87 s</b></td><td>7.63 s</td><td>13.2 s</td><td>12.2 s</td><td>14.1 s</td></tr>
-<tr><th>Real site: kernel.org, 148 MB</th><td>1.26 s</td><td><b>0.65 s</b></td><td>1.71 s</td><td>2.07 s</td><td>2.17 s</td></tr>
-<tr><th>Real site: Google, 87 MB</th><td>0.88 s</td><td>0.91 s</td><td><b>0.84 s</b></td><td>1.52 s</td><td>1.46 s</td></tr>
-<tr><th>Real site: Mozilla, 73 MB</th><td>0.74 s</td><td><b>0.36 s</b></td><td>1.00 s</td><td>1.40 s</td><td>1.29 s</td></tr>
+<tr><th>The site limits each connection to 2.5 MB/s</th><td><b>0.50 s</b></td><td>5.00 s</td><td>2.52 s</td><td>2.73 s</td><td>40.0 s</td></tr>
+<tr><th>Same, 1 GB</th><td><b>3.41 s</b></td><td>50.0 s</td><td>25.0 s</td><td>28.4 s</td><td>400.0 s</td></tr>
+<tr><th>Same, 3 GB</th><td><b>24.6 s</b></td><td>150.0 s</td><td>75.0 s</td><td>75.4 s</td><td>not finished</td></tr>
+<tr><th>Same, 10 GB</th><td><b>58.6 s</b></td><td>500.0 s</td><td>250.0 s</td><td>250.5 s</td><td>not finished</td></tr>
+<tr><th>Limit of 1 MB/s per connection</th><td><b>1.04 s</b></td><td>12.5 s</td><td>6.26 s</td><td>6.36 s</td><td>100.0 s</td></tr>
+<tr><th>Limit of 10 MB/s per connection, 300 MB</th><td><b>0.42 s</b></td><td>3.79 s</td><td>2.80 s</td><td>3.57 s</td><td>30.0 s</td></tr>
+<tr><th>Limit of 2.5 MB/s, and 100 ms delay</th><td><b>0.57 s</b></td><td>5.22 s</td><td>2.98 s</td><td>2.93 s</td><td>40.1 s</td></tr>
+<tr><th>Same, 3 GB</th><td><b>11.1 s</b></td><td>150.2 s</td><td>75.5 s</td><td>75.6 s</td><td>not finished</td></tr>
+<tr><th>Limit of 2.5 MB/s, and connections keep breaking</th><td><b>0.52 s</b></td><td>7.00 s †</td><td>3.52 s</td><td>2.77 s</td><td>not finished</td></tr>
+<tr><th>Same, 3 GB</th><td><b>18.9 s</b></td><td>239.4 s</td><td>139.0 s</td><td>not finished</td><td>not finished</td></tr>
+<tr><th>Limit of 2.5 MB/s, and 1 in 5 connections is very slow</th><td><b>0.79 s</b></td><td>11.0 s</td><td>5.97 s</td><td>25.2 s</td><td>40.0 s †</td></tr>
+<tr><th>Same, 3 GB</th><td><b>23.6 s</b></td><td>200.3 s</td><td>94.9 s</td><td>107.6 s</td><td>not finished</td></tr>
+<tr><th>Limit of 2.5 MB/s, and at most 6 connections</th><td><b>6.84 s</b></td><td>7.54 s</td><td>10.4 s</td><td>27.6 s</td><td>40.0 s</td></tr>
+<tr><th>Same, 1 GB</th><td><b>66.7 s</b></td><td>67.9 s</td><td>90.8 s</td><td>75.1 s</td><td>400.0 s</td></tr>
+<tr><th>Your own connection is the limit (100 Mbit/s)</th><td><b>8.02 s</b></td><td><b>7.99 s</b></td><td>8.04 s</td><td>8.08 s</td><td>8.52 s</td></tr>
+<tr><th>Same, and the server is far away</th><td>8.43 s</td><td><b>8.30 s</b></td><td>9.34 s</td><td>9.02 s</td><td>9.15 s</td></tr>
+<tr><th>Your own connection is the limit (1 Gbit/s), 1 GB</th><td><b>7.97 s</b></td><td>10.3 s</td><td>13.9 s</td><td>18.3 s</td><td>14.6 s</td></tr>
+<tr><th>Same, 10 GB</th><td><b>80.2 s</b></td><td>101.0 s</td><td>193.1 s</td><td>140.1 s</td><td>161.1 s</td></tr>
+<tr><th>Nothing limits the speed, 1 GB</th><td><b>0.48 s</b></td><td>8.08 s</td><td>14.3 s</td><td>12.6 s</td><td>14.1 s</td></tr>
+<tr><th>Same, 3 GB</th><td><b>18.9 s</b></td><td>23.6 s</td><td>58.9 s</td><td>39.9 s</td><td>45.5 s</td></tr>
+<tr><th>Same, 10 GB</th><td><b>62.7 s</b></td><td>80.5 s †</td><td>164.4 s</td><td>114.3 s</td><td>118.0 s</td></tr>
+<tr><th>Real site: kernel.org, 148 MB</th><td><b>0.24 s</b></td><td>0.61 s</td><td>1.84 s</td><td>1.85 s</td><td>2.33 s</td></tr>
+<tr><th>Real site: Google, 87 MB</th><td><b>0.41 s</b></td><td>0.69 s</td><td><b>0.45 s</b></td><td>1.23 s</td><td>1.34 s</td></tr>
+<tr><th>Real site: Mozilla, 73 MB</th><td><b>0.20 s</b></td><td>0.35 s</td><td>0.64 s</td><td>0.84 s</td><td>1.06 s</td></tr>
+<tr><th>Real site: Google, 1.2 GB</th><td><b>2.79 s</b></td><td>10.4 s</td><td>6.10 s</td><td>15.9 s</td><td>18.9 s</td></tr>
 </table></div>
-  <p class="dim">Median of 5 runs, in seconds. The fastest is bold. "Not finished" means longer than 90 s, or 250 s for 3 GB. † Some of the 5 runs did not finish, and the median leaves them out.</p>
-  <p>If the others are set to their maximum of 64 to 256 connections, they beat Wormhole at several tests with 100 MB files. Wormhole stays ahead with larger ones. <a href="https://github.com/me-sakibbb/Wormhole#benchmarks">All results, and how they were measured</a></p>
+  <p class="dim">Median of 5 runs, or 15 for the smaller files from real sites. The fastest is bold, and so is anything within 0.05 s of it. "Not finished" means that the program gave up or needed longer than 4 to 15 minutes, depending on the size. † Some runs did not finish, and the median leaves them out.</p>
+  <p>If the others are set to their maximum of 64 to 256 connections, AB Download Manager beats Wormhole with small files from sites that limit each connection strongly. Wormhole stays ahead with larger ones. <a href="https://github.com/me-sakibbb/Wormhole#benchmarks">All results, and how they were measured</a></p>
   <p class="dim">The limits come from a test server that treats all programs alike. If your own internet connection is the limit, no program can be faster than it.</p>
 
   <h2 id="compare">Compared with other download managers</h2>
