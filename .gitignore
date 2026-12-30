@@ -4,3 +4,4 @@ dist
 *.whpart
 *.whmeta
 /app/src-tauri/gen/schemas
+__pycache__/
