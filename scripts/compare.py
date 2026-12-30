@@ -79,11 +79,18 @@ def digest(path):
 
 
 def arrived(path, size, start):
-    """Waits for the finished file and returns the time it took."""
+    """Waits for the finished file and returns the time it took. A file only counts once it can be
+    opened: while a big one is being renamed, its new name appears some time before that."""
+    seen = None
     while time.perf_counter() - start < LIMIT:
         try:
             if os.path.getsize(path) == size:
-                return time.perf_counter() - start
+                seen = seen or time.perf_counter()
+                open(path, "rb").close()
+                now = time.perf_counter()
+                if now - seen > 0.05:
+                    print(f"{path}: could be opened {now - seen:.2f} s after it appeared", flush=True)
+                return now - start
         except OSError:
             pass  # Not there yet.
         time.sleep(0.005)

@@ -11,6 +11,9 @@ from pathlib import Path
 import compare
 from bench import WH, Server
 
+# Only for comparing variants: too slow with eight programs.
+ONLY_HERE = {"Nothing limits the speed, 20 GB": (20000 * compare.MB, "")}
+
 
 class Traced(compare.Command):
     """Starts Wormhole for every download, as earlier versions can only be measured this way."""
@@ -71,7 +74,7 @@ def main():
             size, want = compare.known(url)
             turns(label, lambda tool: compare.once(tool, None, None, size, want, url))
         return
-    size, query = compare.SCENARIOS[a.test]
+    size, query = (compare.SCENARIOS | ONLY_HERE)[a.test]
     with Server() as s:
         want = hashlib.sha256()
         with urllib.request.urlopen(f"{s.base}/f.bin?size={size}") as r:
