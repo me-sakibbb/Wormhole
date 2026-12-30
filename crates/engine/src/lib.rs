@@ -65,6 +65,8 @@ pub struct Options {
     pub adaptive: bool,
     /// Open all connections as soon as short readings show that the site limits each of them.
     pub quick_climb: bool,
+    /// Take a larger first step on a line that has already proved fast.
+    pub big_step: bool,
     /// Begin with eight times the connections on servers that are near but slow to reply.
     pub bold_start: bool,
     /// Use every address the server name resolves to.
@@ -137,6 +139,7 @@ impl Default for Options {
             max_connections: 128,
             adaptive: true,
             quick_climb: true,
+            big_step: false,
             bold_start: true,
             all_addresses: true,
             edges: false,

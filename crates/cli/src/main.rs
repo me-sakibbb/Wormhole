@@ -93,6 +93,8 @@ struct Get {
     #[arg(long, help_heading = "Benchmarking")]
     no_quick_climb: bool,
     #[arg(long, help_heading = "Benchmarking")]
+    big_step: bool,
+    #[arg(long, help_heading = "Benchmarking")]
     no_bold_start: bool,
     #[arg(long, help_heading = "Benchmarking")]
     no_steal: bool,
@@ -209,6 +211,7 @@ async fn main() {
         max_connections: a.max.max(a.start).into(),
         adaptive: !a.fixed,
         quick_climb: !a.no_quick_climb,
+        big_step: a.big_step,
         bold_start: !a.no_bold_start,
         all_addresses: !a.one_address,
         edges: a.edges,

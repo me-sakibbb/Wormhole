@@ -399,6 +399,7 @@ impl Job {
         if o.quick_climb {
             ctl.climb_quickly(p.conn.distance);
         }
+        ctl.big_step = o.big_step;
         if let Some(secs) = o.crowd_from.filter(|_| p.len.is_some()) {
             ctl.crowd(len, secs);
         }

@@ -8,6 +8,8 @@ const KEEP_GAIN: f64 = 1.03;
 const CLEAR_GAIN: f64 = 1.6;
 /// The same, comparing one connection among many with the first while it was alone.
 const UNDISTURBED: f64 = 0.75;
+/// Bytes per second. A line this fast has room for many more connections.
+const FAST: f64 = 30e6;
 /// Data per connection that makes a short reading trustworthy.
 const SAMPLE: u64 = 100_000;
 
@@ -54,6 +56,8 @@ pub struct Controller {
     alone: Option<f64>,
     /// The file's length and the seconds from which twice the connections are worth opening.
     crowd: Option<(u64, f64)>,
+    /// Take a larger first step on a fast line.
+    pub big_step: bool,
 }
 
 impl Controller {
@@ -79,6 +83,7 @@ impl Controller {
             first: None,
             alone: None,
             crowd: None,
+            big_step: false,
         }
     }
 
@@ -233,7 +238,7 @@ impl Controller {
                 let undisturbed = self.alone.is_some_and(|a| rate / connected as f64 >= a * UNDISTURBED);
                 let next = match self.previous {
                     // Nothing to compare with yet, and one more step costs little.
-                    None if !undisturbed => self.target * 2,
+                    None if !undisturbed => self.target * if self.big_step && rate > FAST { 4 } else { 2 },
                     Some((_, before)) if !undisturbed && rate < before * CLEAR_GAIN => return,
                     _ => self.ceiling,
                 };
