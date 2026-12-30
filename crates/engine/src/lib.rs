@@ -97,14 +97,20 @@ pub struct Options {
     pub preconnect: bool,
     /// Leave a few connections open for the next download from the same site. Needs `preconnect`.
     pub keep_connections: bool,
+    /// Leave them open for minutes instead of less than one.
+    pub keep_long: bool,
+    /// Go up to twice `max_connections` where the site limits each connection, if the rest would
+    /// still take this many seconds.
+    pub crowd_from: Option<f64>,
     /// Bytes of RAM for data waiting to be written.
     pub memory: usize,
     pub writer_threads: usize,
     /// Bypass the Windows file cache.
     pub unbuffered: bool,
-    /// Files up to this size use the cache all the same, if they fit in a quarter of the free
+    /// Files up to this size use the cache all the same, if they fit in `cached_share` of the free
     /// memory. They are complete before a slow disk has caught up.
     pub cached_up_to: u64,
+    pub cached_share: f64,
     /// Make cached files sparse too, so that Windows need not fill the gaps with zeros.
     pub sparse_cached: bool,
     /// Hand over the file before its sparse mark is removed, which waits for the disk.
@@ -148,10 +154,13 @@ impl Default for Options {
             warm: true,
             preconnect: true,
             keep_connections: true,
+            keep_long: false,
+            crowd_from: None,
             memory: 512 << 20,
             writer_threads: 4,
             unbuffered: true,
             cached_up_to: 4 << 30,
+            cached_share: 0.25,
             sparse_cached: true,
             unmark_later: true,
             quick_finish: false,

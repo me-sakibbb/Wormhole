@@ -10,6 +10,9 @@ use url::{Origin, Url};
 
 /// Many servers close idle connections after about a minute, some much sooner.
 const KEEP: Duration = Duration::from_secs(50);
+/// The app's next download often comes later than that. A connection this old may have died
+/// without a word, so only the first request uses it, and does not wait long for the answer.
+const KEEP_LONG: Duration = Duration::from_secs(240);
 const MOST: usize = 4;
 /// Connections kept per site, as many as a browser keeps, and in all.
 const MOST_KEPT: usize = 6;
@@ -48,8 +51,8 @@ impl Spares {
         let one = |_| {
             let (url, route) = (url.clone(), route.clone());
             tokio::spawn(async move {
-                if ahead.keep && let Some(conn) = find(&url, |p| p.used && p.conn.route == route).await {
-                    return Ok(conn);
+                if ahead.keep && let Some(p) = find(&url, |p| p.used && p.since.elapsed() < KEEP && p.conn.route == route).await {
+                    return Ok(p.conn);
                 }
                 Conn::open(&url, route).await
             })
@@ -88,11 +91,18 @@ impl Drop for Opening {
 struct Parked {
     origin: Origin,
     since: Instant,
+    keep: Duration,
     conn: Conn,
     /// Left by a download, not opened by `warm`.
     used: bool,
     /// The PC's own address by then. With another one, the connection is dead without anyone saying so.
     from: Option<IpAddr>,
+}
+
+impl Parked {
+    fn fresh(&self) -> bool {
+        self.since.elapsed() < self.keep
+    }
 }
 
 static PARKED: Mutex<Vec<Parked>> = Mutex::new(Vec::new());
@@ -111,54 +121,56 @@ pub async fn warm(url: &Url) {
     let route = |addr| Route { source: 0, addr, via: Via::Direct, protocol: Protocol::H1 };
     if let Ok(conn) = Conn::open_any(url, addrs.into_iter().map(route).collect()).await {
         let mut parked = PARKED.lock().unwrap();
-        parked.retain(|p| p.since.elapsed() < KEEP);
+        parked.retain(Parked::fresh);
         if parked.iter().filter(|p| !p.used).count() >= MOST {
             let oldest = parked.iter().position(|p| !p.used).unwrap();
             parked.remove(oldest);
         }
         let from = local_ip(conn.route.addr);
-        parked.push(Parked { origin, since: Instant::now(), conn, used: false, from });
+        parked.push(Parked { origin, since: Instant::now(), keep: KEEP, conn, used: false, from });
     }
 }
 
 /// Leaves the free connection of a finished download for the next one.
-pub(crate) fn keep(url: &Url, conn: Conn) {
+pub(crate) fn keep(url: &Url, conn: Conn, long: bool) {
     if conn.route.via != Via::Direct || conn.route.protocol != Protocol::H1 {
         return;
     }
     let (origin, from) = (url.origin(), local_ip(conn.route.addr));
+    let keep = if long { KEEP_LONG } else { KEEP };
     let mut parked = PARKED.lock().unwrap();
-    parked.retain(|p| p.since.elapsed() < KEEP);
+    parked.retain(Parked::fresh);
     if parked.iter().filter(|p| p.used && p.origin == origin).count() < MOST_KEPT {
         if parked.iter().filter(|p| p.used).count() >= MOST_IN_ALL {
             let oldest = parked.iter().position(|p| p.used).unwrap();
             parked.remove(oldest);
         }
-        parked.push(Parked { origin, since: Instant::now(), conn, used: true, from });
+        parked.push(Parked { origin, since: Instant::now(), keep, conn, used: true, from });
         // Servers should not have to end what nobody needs.
-        tokio::spawn(async {
-            tokio::time::sleep(KEEP).await;
-            PARKED.lock().unwrap().retain(|p| p.since.elapsed() < KEEP);
+        tokio::spawn(async move {
+            tokio::time::sleep(keep).await;
+            PARKED.lock().unwrap().retain(Parked::fresh);
         });
     }
 }
 
 /// A waiting connection to this very site, if the server has not closed it: one from `warm`,
-/// or one from an earlier download.
-pub(crate) async fn take(url: &Url, warm: bool, kept: bool) -> Option<Conn> {
-    find(url, |p| if p.used { kept } else { warm }).await
+/// or one from an earlier download. Also tells whether it is so old that it may be dead.
+pub(crate) async fn take(url: &Url, warm: bool, kept: bool) -> Option<(Conn, bool)> {
+    find(url, |p| if p.used { kept } else { warm }).await.map(|p| (p.conn, p.since.elapsed() >= KEEP))
 }
 
-async fn find(url: &Url, fits: impl Fn(&Parked) -> bool) -> Option<Conn> {
+async fn find(url: &Url, fits: impl Fn(&Parked) -> bool) -> Option<Parked> {
     let origin = url.origin();
     loop {
         let mut found = {
             let mut parked = PARKED.lock().unwrap();
-            let i = parked.iter().position(|p| p.origin == origin && fits(p))?;
+            // The latest is the most likely to be alive.
+            let i = parked.iter().rposition(|p| p.origin == origin && fits(p))?;
             parked.remove(i)
         };
-        if found.since.elapsed() < KEEP && found.from == local_ip(found.conn.route.addr) && found.conn.reusable().await {
-            return Some(found.conn);
+        if found.fresh() && found.from == local_ip(found.conn.route.addr) && found.conn.reusable().await {
+            return Some(found);
         }
     }
 }

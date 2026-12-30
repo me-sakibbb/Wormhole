@@ -125,6 +125,14 @@ struct Get {
     /// Files up to this many MiB use the Windows file cache
     #[arg(long, default_value_t = 4096, help_heading = "Benchmarking")]
     cached_up_to: u64,
+    /// The part of the free memory that such a file may fill
+    #[arg(long, default_value_t = 0.25, help_heading = "Benchmarking")]
+    cached_share: f64,
+    #[arg(long, help_heading = "Benchmarking")]
+    keep_long: bool,
+    /// Double the connections if the rest would take this many seconds
+    #[arg(long, help_heading = "Benchmarking")]
+    crowd_from: Option<f64>,
     #[arg(long, help_heading = "Benchmarking")]
     no_sparse_cached: bool,
     #[arg(long, help_heading = "Benchmarking")]
@@ -221,6 +229,9 @@ async fn main() {
         writer_threads: a.writers,
         unbuffered: !a.buffered,
         cached_up_to: a.cached_up_to << 20,
+        cached_share: a.cached_share,
+        keep_long: a.keep_long,
+        crowd_from: a.crowd_from,
         early_tls: !a.no_early_tls,
         sparse_cached: !a.no_sparse_cached,
         unmark_later: !a.no_unmark_later,

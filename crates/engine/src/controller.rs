@@ -52,6 +52,8 @@ pub struct Controller {
     first: Option<(Instant, u64)>,
     /// Speed of the first connection while it was the only one.
     alone: Option<f64>,
+    /// The file's length and the seconds from which twice the connections are worth opening.
+    crowd: Option<(u64, f64)>,
 }
 
 impl Controller {
@@ -76,6 +78,7 @@ impl Controller {
             quick: None,
             first: None,
             alone: None,
+            crowd: None,
         }
     }
 
@@ -83,6 +86,23 @@ impl Controller {
     /// slowly and need several round trips to reach their speed.
     pub fn climb_quickly(&mut self, distance: Duration) {
         self.quick = Some((distance * 4).clamp(Duration::from_millis(45), Duration::from_millis(500)));
+    }
+
+    /// Allows twice the connections where each has a limit of its own, if the rest of the `len`
+    /// bytes would still take `secs` seconds.
+    pub fn crowd(&mut self, len: u64, secs: f64) {
+        self.crowd = Some((len, secs));
+    }
+
+    fn widen(&mut self, bytes: u64, each: f64) {
+        if let Some((len, secs)) = self.crowd
+            && self.ceiling == self.max
+            && len.saturating_sub(bytes) as f64 > each * self.max as f64 * secs
+        {
+            self.crowd = None;
+            self.max *= 2;
+            self.ceiling = self.max;
+        }
     }
 
     pub fn target(&self) -> usize {
@@ -218,6 +238,12 @@ impl Controller {
                     _ => self.ceiling,
                 };
                 self.previous = Some((self.target, rate));
+                let next = if next == self.ceiling {
+                    self.widen(bytes, rate / connected.max(1) as f64);
+                    self.ceiling
+                } else {
+                    next
+                };
                 self.set(now, next);
             }
             return;
@@ -322,6 +348,25 @@ mod tests {
         // The first connection was alone long enough to serve as the measure.
         let l = quick(1, 100, |n, _| n as f64 * 2.5e6);
         assert_eq!(l.iter().map(|x| x.1).collect::<Vec<_>>(), [16, 128], "{l:?}");
+    }
+
+    #[test]
+    fn a_long_download_from_a_limiting_site_gets_twice_the_connections() {
+        let run = |len: u64, rate: fn(usize) -> f64| {
+            let t0 = Instant::now();
+            let mut c = Controller::new(t0, 16, 128, false);
+            c.climb_quickly(Duration::from_millis(1));
+            c.crowd(len, 0.5);
+            let mut bytes = 0.0;
+            for i in 0..80 {
+                bytes += rate(c.target()) / 40.0;
+                c.tick(t0 + Duration::from_millis(25 * i), bytes as u64, c.target());
+            }
+            c.target()
+        };
+        assert_eq!(run(1_000_000_000, |n| n as f64 * 2.5e6), 256);
+        assert_eq!(run(100_000_000, |n| n as f64 * 2.5e6), 128, "nearly done");
+        assert!(run(1_000_000_000, |_| 1e8) <= 32, "the line is the limit");
     }
 
     #[test]

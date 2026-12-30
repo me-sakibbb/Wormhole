@@ -345,7 +345,8 @@ impl Job {
         }
         let part = with_suffix(&target, PART);
         let o = &self.opts;
-        let cached = p.len.is_some_and(|len| len <= o.cached_up_to && platform::free_memory().is_some_and(|free| len <= free / 4));
+        let cached = p.len.is_some_and(|len| len <= o.cached_up_to && platform::free_memory().is_some_and(|free| len as f64 <= free as f64 * o.cached_share));
+        mark(|| format!("{} the Windows cache, {:.1} GB free", if cached { "through" } else { "past" }, platform::free_memory().unwrap_or(0) as f64 / 1e9));
         writer::prepare(&part, p.len, !cached || o.sparse_cached)?;
         platform::mark_of_the_web(&part, &p.url); // Renaming keeps it.
         platform::set_temporary(&part, cached && o.write_later);
@@ -398,6 +399,9 @@ impl Job {
         if o.quick_climb {
             ctl.climb_quickly(p.conn.distance);
         }
+        if let Some(secs) = o.crowd_from.filter(|_| p.len.is_some()) {
+            ctl.crowd(len, secs);
+        }
         if !resumable || single {
             ctl.force_single();
         }
@@ -440,6 +444,7 @@ impl Job {
             cut_off: Mutex::new(None),
             spares: Mutex::new(if resumable && !single { p.spares } else { Spares::default() }),
             keep: o.keep_connections,
+            keep_long: o.keep_long,
             no_ranges: AtomicBool::new(false),
             first_alive: AtomicBool::new(true),
         });
@@ -769,6 +774,7 @@ struct Ctx {
     spares: Mutex<Spares>,
     /// Leave free connections open at the end.
     keep: bool,
+    keep_long: bool,
     no_ranges: AtomicBool,
     first_alive: AtomicBool,
 }
@@ -1227,7 +1233,7 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         && ctx.keep
         && lease.route.source == 0
     {
-        crate::warm::keep(&ctx.sources.read().unwrap()[0].url, conn);
+        crate::warm::keep(&ctx.sources.read().unwrap()[0].url, conn, ctx.keep_long);
     }
 }
 

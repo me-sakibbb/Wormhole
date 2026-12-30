@@ -92,6 +92,9 @@ async fn connect(url: &Url, found: Result<Vec<SocketAddr>>, proxies: &[Arc<Url>]
     }
 }
 
+/// How long a connection that waited for minutes may take to answer before a new one is opened.
+const OLD_REPLY: std::time::Duration = std::time::Duration::from_millis(1500);
+
 /// Proxies are only used here if the site cannot be reached directly.
 pub async fn probe(start: &Url, headers: &HeaderMap, offset: u64, proxies: &[Arc<Url>]) -> Result<Probe> {
     probe_part(start, headers, offset, None, proxies, false, None).await
@@ -123,9 +126,11 @@ pub async fn probe_part(
         let more = |conn: &Conn| ahead.map(|a| Spares::open(&url, &conn.route, a, hop > 0)).unwrap_or_default();
         // The server may close a waiting connection just as it is used; then connect as usual.
         let early = match waiting {
-            Some(mut conn) => {
+            Some((mut conn, old)) => {
                 let spares = more(&conn);
-                conn.get(&url, &headers, range).await.ok().map(|reply| (conn, reply, spares))
+                let wait = if old { OLD_REPLY } else { std::time::Duration::MAX };
+                let reply = tokio::time::timeout(wait, conn.get(&url, &headers, range)).await;
+                reply.ok().and_then(|r| r.ok()).map(|reply| (conn, reply, spares))
             }
             None => None,
         };
