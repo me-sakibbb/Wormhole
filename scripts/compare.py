@@ -4,7 +4,8 @@ usage: compare.py OUT.json [--runs N] [--only TEXT] [--web] [--defaults] [--runn
                   [--aria2 PATH] [--gopeed PATH] [--motrix FOLDER] [--ab FOLDER] [--idm] [--fdm] [--jd]
 
 The programs take turns, and the contents of every file are checked. Windows only.
-Prepare them first, each at its own maximum of connections per file:
+scripts/rivals.py prepares IDM, FDM and JDownloader on GitHub's machines. By hand, each at its own maximum
+of connections per file:
   IDM          Options, Connection: 32. Must be running.
   FDM          uses at most 15. Must be running. Its download folder must be the one in FDM_DIR.
   JDownloader  Advanced Settings: GeneralSettings Max Chunks Per File 20, RemoteAPI Deprecated Api
@@ -13,13 +14,14 @@ Prepare them first, each at its own maximum of connections per file:
   Motrix       FOLDER is the unpacked zip. Its own aria2 runs with the options of its "maximum" profile: 64.
   AB Download Manager  FOLDER is the unpacked zip. This script writes its settings, with 256 connections, and
                starts it. Use it only on a PC where nobody uses that program, such as GitHub's.
---defaults leaves each program at the connections it uses when nobody changes a setting.
+--defaults leaves each program at the connections it uses when nobody changes a setting. IDM, FDM and
+JDownloader keep whatever they are set to, so prepare them with "rivals.py default".
 --running measures programs that are already open, as people use them. PATH of Gopeed is then its server,
 built from cmd/web. Without it, starting the program counts too, except for those with a window.
 --web downloads files from large public servers instead, a big one with --only "web, big file". The line of the PC decides those results.
 The clock starts when a program is told to begin. JDownloader first inspects a link, which is not counted.
 """
-import argparse, ctypes, hashlib, http.client, json, os, shutil, statistics, subprocess, tempfile, time, urllib.parse, urllib.request
+import argparse, ctypes, hashlib, http.client, json, os, shutil, sqlite3, statistics, subprocess, tempfile, time, urllib.parse, urllib.request
 from ctypes import wintypes
 from pathlib import Path
 
@@ -230,6 +232,11 @@ class Idm:
             time.sleep(4)
 
 
+def start_fdm():
+    subprocess.Popen([FDM, "--hidden"])
+    time.sleep(6)
+
+
 class Fdm:
     def get(self, url, name, d, size):
         t = time.perf_counter()
@@ -237,6 +244,15 @@ class Fdm:
         return arrived(FDM_DIR / name, size, t), FDM_DIR / name
 
     def tidy(self, failed):
+        if failed:
+            # Otherwise it would go on in the background and disturb the next program.
+            subprocess.run(["taskkill", "/f", "/im", "fdm.exe"], capture_output=True)
+            time.sleep(2)
+            db = sqlite3.connect(Path(os.environ["LOCALAPPDATA"]) / "Softdeluxe" / "Free Download Manager" / "db.sqlite")
+            db.execute("delete from downloads")
+            db.commit()
+            db.close()
+            start_fdm()
         for f in FDM_DIR.iterdir():
             f.unlink(missing_ok=True)
 
@@ -382,11 +398,23 @@ def once(tool, base, query, size, want, url=None):
                 t = None
                 return None
             if digest(path) != want:
-                raise SystemExit(f"{type(tool).__name__}: wrong contents, or looked at too early")
+                print(f"{type(tool).__name__}: WRONG CONTENTS, or looked at too early; counts as failed", flush=True)
+                t = None
         return t and round(t, 3)
     finally:
         tool.tidy(t is None)
         shutil.rmtree(d, ignore_errors=True)
+
+
+def versions():
+    """What was measured, as far as the workflow and rivals.py say."""
+    names = {"AB Download Manager": "AB", "Gopeed": "GOPEED", "Motrix": "MOTRIX", "aria2": "ARIA2"}
+    found = {n: os.environ[v].lstrip("v") for n, v in names.items() if os.environ.get(v)}
+    if os.path.exists("rivals.json"):
+        found |= json.loads(Path("rivals.json").read_text())
+    own = subprocess.run([WH, "--version"], capture_output=True, text=True).stdout.split()
+    commit = os.environ.get("GITHUB_SHA", "")[:7]
+    return {"Wormhole": (own[-1] if own else "unknown") + (f", commit {commit}" if commit else ""), **found}
 
 
 def main():
@@ -432,22 +460,26 @@ def main():
     ctypes.windll.kernel32.SetThreadExecutionState(0x80000001)  # Keeps the PC awake until this ends.
     results, sums, used = {}, {}, {}
 
-    def turns(label, get):
+    def turns(label, get, runs=a.runs):
         times = {n: [] for n in tools}
-        for i in range(a.runs):
+        for i in range(runs):
             order = list(tools.items())
             for name, tool in order[i % len(order):] + order[: i % len(order)]:
-                times[name].append(get(tool))
+                if times[name] != [None, None]:  # After two failures the rest would only cost hours.
+                    times[name].append(get(tool))
         results[label] = times
         for name, ts in times.items():
             good = [t for t in ts if t]
             print(f"{label:46} {name:22} {statistics.median(good) if good else float('nan'):6.2f} s  {len(good)}/{len(ts)}  {ts}", flush=True)
-        Path(a.out).write_text(json.dumps({"disk": DISK, "connections": used, "seconds": results}, indent=1))
+        Path(a.out).write_text(json.dumps({
+            "method": "running" if a.running else "started", "setting": "default" if a.defaults else "highest",
+            "versions": versions(), "disk": DISK, "connections": used, "seconds": results}, indent=1))
 
     if a.web:
         for label, url in WEB[a.only or "web"].items():
             size, want = known(url)
-            turns(label, lambda tool: once(tool, None, None, size, want, url))
+            # Small files on real servers vary the most.
+            turns(label, lambda tool: once(tool, None, None, size, want, url), a.runs * (3 if size < 500 * MB else 1))
         return
     # Shows that every program really has the setting it should have.
     for name, tool in tools.items():
@@ -468,7 +500,9 @@ def main():
                 with urllib.request.urlopen(f"{s.base}/f.bin?size={size}") as r:
                     while part := r.read(1 << 20):
                         sums[size].update(part)
-            turns(label, lambda tool: once(tool, s.base, query, size, sums[size].hexdigest()))
+            # With the settings after installing, 10 GB takes some programs 8 minutes each time.
+            runs = min(a.runs, 3) if a.defaults and size > 5000 * MB else a.runs
+            turns(label, lambda tool: once(tool, s.base, query, size, sums[size].hexdigest()), runs)
 
 
 if __name__ == "__main__":

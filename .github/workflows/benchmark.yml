@@ -1,6 +1,6 @@
 # Measures Wormhole. Started by hand. Every test has a machine of its own, and on each
 # machine the programs take turns.
-#   full         against other open-source download managers
+#   full         against other download managers; scripts/benchmark.py starts it and publishes the results
 #   lab          variants of Wormhole against each other, see scripts/lab.py
 #   correctness  checks every byte under bad conditions
 name: Benchmark
@@ -147,6 +147,11 @@ jobs:
         with:
           name: ours
           path: target/release
+      # From their makers' servers on every machine, because an artifact here would pass them on to others.
+      - name: Install IDM, FDM and JDownloader
+        shell: bash
+        timeout-minutes: 20
+        run: python scripts/rivals.py "${{ matrix.settings }}"
       - name: Measure
         shell: bash
         env:
@@ -159,7 +164,7 @@ jobs:
           gopeed=tools/gopeed.exe
           if [ "${{ inputs.method }}" = running ]; then what+=(--running); gopeed=$PWD/tools/gopeed-server.exe; fi
           python scripts/compare.py "result-${{ matrix.settings }}-${{ strategy.job-index }}.json" --runs "$RUNS" "${what[@]}" \
-            --aria2 "$PWD/tools/aria2c.exe" --gopeed "$gopeed" --motrix tools/motrix --ab tools/ab/ABDownloadManager
+            --aria2 "$PWD/tools/aria2c.exe" --gopeed "$gopeed" --motrix tools/motrix --ab tools/ab/ABDownloadManager --idm --fdm --jd
       - uses: actions/upload-artifact@v7
         if: always()
         with:
