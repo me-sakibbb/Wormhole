@@ -41,6 +41,9 @@ const DISCOVER_FROM: u64 = 8 << 20;
 const SAVE_EVERY: Duration = Duration::from_secs(3);
 /// The most progress a crash may cost a download that is kept in the Windows cache.
 const ENDING: Duration = Duration::from_secs(10);
+/// The same with mapped memory. It takes data so much faster than the disk that a record begun
+/// earlier can hold up the end for a minute.
+const ENDING_MAPPED: Duration = Duration::from_secs(60);
 /// A link refused for good within this time has run out of requests. Later on, it has
 /// more likely expired, and fewer connections would not help.
 const USED_UP_WITHIN: Duration = Duration::from_secs(60);
@@ -604,7 +607,7 @@ impl Job {
             });
             // A record makes Windows write out everything it has cached, and the end of the download
             // waits for that. Not worth it for one that is about to end.
-            let ending = cached && ((len - received.min(len)) as f64) < rate * ENDING.as_secs_f64();
+            let ending = cached && ((len - received.min(len)) as f64) < rate * if map.is_some() { ENDING_MAPPED } else { ENDING }.as_secs_f64();
             if resumable && !ending && last_save.elapsed() >= SAVE_EVERY && saving.as_ref().is_none_or(|s| s.is_finished()) {
                 last_save = now;
                 let mut j = journal.clone();
