@@ -215,7 +215,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [direct, cached]
+        mode: [direct, cached, mapped]
         query: ["lie&cap=8000000", norange, chunked, reset=700001, maxconn=2, "cap=2500000&slow=5", crash]
     steps:
       - uses: actions/checkout@v7

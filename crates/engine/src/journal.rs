@@ -1,5 +1,6 @@
 //! Crash-safe progress record kept next to a partial download.
 use crate::rangeset::RangeSet;
+use crate::writer::Mapped;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -59,12 +60,15 @@ impl Journal {
 
     /// `self.done` must describe writes issued before this call: the data is flushed
     /// to disk first, so the record never claims bytes a power cut could lose.
-    pub fn save(&self, target: &Path) -> io::Result<()> {
-        self.save_unless(target, &Mutex::new(false))
+    pub fn save(&self, target: &Path, map: Option<&Mapped>) -> io::Result<()> {
+        self.save_unless(target, map, &Mutex::new(false))
     }
 
     /// Like `save`, but does nothing if `obsolete` was set while the data was being flushed.
-    pub fn save_unless(&self, target: &Path, obsolete: &Mutex<bool>) -> io::Result<()> {
+    pub fn save_unless(&self, target: &Path, map: Option<&Mapped>, obsolete: &Mutex<bool>) -> io::Result<()> {
+        if let Some(m) = map {
+            m.flush()?;
+        }
         OpenOptions::new().write(true).open(with_suffix(target, PART))?.sync_data()?;
         let obsolete = obsolete.lock().unwrap();
         if *obsolete {

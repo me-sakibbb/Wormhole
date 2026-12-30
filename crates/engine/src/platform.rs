@@ -87,6 +87,27 @@ pub fn is_sparse(f: &File) -> bool {
     }
 }
 
+/// Whether the file is on a drive that belongs to this PC. Memory mapped to a network drive or a
+/// memory card can lose data without a word.
+pub fn on_fixed_drive(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetVolumePathNameW};
+        const FIXED: u32 = 3;
+        let Ok(path) = std::path::absolute(path) else { return false };
+        let wide: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let mut root = vec![0u16; wide.len() + 2];
+        // SAFETY: both texts end with a zero, and the length given is that of `root`.
+        unsafe { GetVolumePathNameW(wide.as_ptr(), root.as_mut_ptr(), root.len() as u32) != 0 && GetDriveTypeW(root.as_ptr()) == FIXED }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 static LATER: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(Vec::new());
 
 /// Whether Windows should keep the file in memory while there is room. Counts for handles opened
@@ -128,8 +149,14 @@ pub fn unmark(path: &Path) {
     o.write(true);
     // This right is enough, and the user can already start the file meanwhile.
     #[cfg(windows)]
-    std::os::windows::fs::OpenOptionsExt::access_mode(&mut o, windows_sys::Win32::Storage::FileSystem::FILE_WRITE_ATTRIBUTES);
-    if let Ok(f) = o.open(path) {
+    std::os::windows::fs::OpenOptionsExt::access_mode(&mut o, {
+        use windows_sys::Win32::Storage::FileSystem::{FILE_READ_ATTRIBUTES, FILE_WRITE_ATTRIBUTES};
+        FILE_READ_ATTRIBUTES | FILE_WRITE_ATTRIBUTES
+    });
+    // Asking for it writes the whole file to disk, even if there is no mark.
+    if let Ok(f) = o.open(path)
+        && is_sparse(&f)
+    {
         set_sparse(&f, false);
     }
 }

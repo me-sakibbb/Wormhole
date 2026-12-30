@@ -80,6 +80,7 @@ pub struct Writer {
     /// Data to collect before it is written. The cache takes small amounts well, and data
     /// that is written early is not in the way at the end.
     pub batch: usize,
+    pub map: Option<Arc<Mapped>>,
 }
 
 fn open(path: &Path, unbuffered: bool) -> io::Result<File> {
@@ -123,6 +124,9 @@ impl Mapped {
         {
             use std::os::windows::io::AsRawHandle;
             use windows_sys::Win32::System::Memory::{CreateFileMappingW, PAGE_READWRITE};
+            if !crate::platform::on_fixed_drive(path) {
+                return Err(io::ErrorKind::Unsupported.into());
+            }
             let f = open(path, false)?;
             // SAFETY: valid handle; the section keeps its own reference to the file.
             let h = unsafe { CreateFileMappingW(f.as_raw_handle(), std::ptr::null(), PAGE_READWRITE, 0, 0, std::ptr::null()) };
@@ -133,6 +137,25 @@ impl Mapped {
             let _ = path;
             Err(io::ErrorKind::Unsupported.into())
         }
+    }
+
+    /// Hands everything written so far to the file system. Flushing the file itself then brings
+    /// it to the disk.
+    pub fn flush(&self) -> io::Result<()> {
+        #[cfg(windows)]
+        // SAFETY: a view of the whole file, only used to name the range.
+        unsafe {
+            use windows_sys::Win32::System::Memory::{FILE_MAP_WRITE, FlushViewOfFile, MapViewOfFile, UnmapViewOfFile};
+            let view = MapViewOfFile(self.0, FILE_MAP_WRITE, 0, 0, 0);
+            if view.Value.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            let result = if FlushViewOfFile(view.Value, 0) == 0 { Err(io::Error::last_os_error()) } else { Ok(()) };
+            UnmapViewOfFile(view);
+            result
+        }
+        #[cfg(not(windows))]
+        Ok(())
     }
 
     fn write(&self, data: &[u8], offset: u64) -> io::Result<()> {
@@ -260,6 +283,7 @@ impl Writer {
             pool,
             failure,
             give_up,
+            map,
             batch: if unbuffered { BUF } else { 128 << 10 },
         })
     }
@@ -317,6 +341,7 @@ mod tests {
             m.write(p, i as u64 * 100_001).unwrap();
         }
         assert!(m.write(&[1; 10], len as u64 + (1 << 20)).is_err(), "past the end");
+        m.flush().unwrap();
         drop(m);
         assert!(std::fs::read(&path).unwrap() == want);
     }

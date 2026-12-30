@@ -1,5 +1,5 @@
 //! Downloads repeatedly with the CPU kept busy, and checks every byte.
-//! usage: stress <seconds> <cached|direct> <query> [bounded]
+//! usage: stress <seconds> <cached|direct|mapped> <query> [bounded]
 //! "bounded" limits every request to 1 MiB, the first one included.
 use std::time::{Duration, Instant};
 use wormhole_engine::{Options, Progress, Request, download};
@@ -19,7 +19,7 @@ async fn main() {
         let d = tempfile::tempdir().unwrap();
         let url = format!("http://{}/f.bin?size={size}&{query}", s.addr);
         let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![], key: None };
-        let mut opts = Options { remember_hosts: false, unbuffered: direct, cached_up_to: 0, ..Default::default() };
+        let mut opts = Options { remember_hosts: false, unbuffered: direct, cached_up_to: if a[2] == "mapped" { u64::MAX } else { 0 }, ..Default::default() };
         if a.get(4).is_some_and(|x| x == "bounded") {
             (opts.bounded_start, opts.max_chunk) = (true, 1 << 20);
         }

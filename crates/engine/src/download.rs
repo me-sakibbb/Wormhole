@@ -419,8 +419,9 @@ impl Job {
             sha256: None,
         };
         if resumable {
-            journal.save(target)?;
+            journal.save(target, None)?;
         }
+        let map = writer.map.clone();
 
         let first = p.conn.route.clone();
         let found = mirrors::from_headers(&p.about, &p.url);
@@ -611,7 +612,8 @@ impl Job {
                 j.sha256 = ctx.mirror_sha();
                 let t = target.to_path_buf();
                 let complete = complete.clone();
-                saving = Some(tokio::task::spawn_blocking(move || j.save_unless(&t, &complete)));
+                let map = map.clone();
+                saving = Some(tokio::task::spawn_blocking(move || j.save_unless(&t, map.as_deref(), &complete)));
             }
         };
 
@@ -664,7 +666,7 @@ impl Job {
         let done = sched.done();
         if resumable && result.is_err() {
             journal.done = done.to_vec();
-            journal.save(target)?;
+            journal.save(target, map.as_deref())?;
             // The last report may be a moment old.
             self.progress.send_modify(|p| {
                 p.done = done.total();
