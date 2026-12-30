@@ -385,7 +385,7 @@ impl Job {
         let sched = Arc::new(Sched::new(len, done, tuning));
         let memory = o.memory.max(2 * o.max_connections * BUF);
         let part = with_suffix(target, PART);
-        let writer = Writer::new(&part, sched.clone(), o.writer_threads, memory, o.unbuffered && !cached)?;
+        let writer = Writer::new(&part, sched.clone(), o.writer_threads, memory, o.unbuffered && !cached, o.mapped && cached)?;
 
         let known = o.remember_hosts.then(|| hosts::recall(&host)).flatten();
         let start = if o.adaptive { known.unwrap_or(o.start_connections) } else { o.start_connections };
@@ -655,6 +655,7 @@ impl Job {
         mark(|| "connections ended".into());
         let ctx = Arc::into_inner(ctx).expect("all workers have stopped");
         let closed = tokio::task::spawn_blocking(move || ctx.writer.close()).await;
+        mark(|| "writers closed".into());
         let result = result.and(closed.unwrap_or(Ok(())));
 
         if let Some(f) = follower {
@@ -710,6 +711,7 @@ fn finish(
 ) -> Result<PathBuf> {
     let by_handle = own.is_some();
     let f = own.map_or_else(|| fs::OpenOptions::new().read(true).write(true).open(part), Ok)?;
+    mark(|| "opened".into());
     if let Some(bytes) = bytes
         && f.metadata()?.len() != bytes
     {

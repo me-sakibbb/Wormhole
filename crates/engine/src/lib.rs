@@ -113,6 +113,9 @@ pub struct Options {
     /// memory. They are complete before a slow disk has caught up.
     pub cached_up_to: u64,
     pub cached_share: f64,
+    /// Fill cached files through mapped memory. Windows slows ordinary writes down once much is
+    /// waiting for the disk.
+    pub mapped: bool,
     /// Make cached files sparse too, so that Windows need not fill the gaps with zeros.
     pub sparse_cached: bool,
     /// Hand over the file before its sparse mark is removed, which waits for the disk.
@@ -164,6 +167,7 @@ impl Default for Options {
             unbuffered: true,
             cached_up_to: 4 << 30,
             cached_share: 0.25,
+            mapped: false,
             sparse_cached: true,
             unmark_later: true,
             quick_finish: false,

@@ -131,6 +131,8 @@ struct Get {
     #[arg(long, default_value_t = 0.25, help_heading = "Benchmarking")]
     cached_share: f64,
     #[arg(long, help_heading = "Benchmarking")]
+    mapped: bool,
+    #[arg(long, help_heading = "Benchmarking")]
     keep_long: bool,
     /// Double the connections if the rest would take this many seconds
     #[arg(long, help_heading = "Benchmarking")]
@@ -233,6 +235,7 @@ async fn main() {
         unbuffered: !a.buffered,
         cached_up_to: a.cached_up_to << 20,
         cached_share: a.cached_share,
+        mapped: a.mapped,
         keep_long: a.keep_long,
         crowd_from: a.crowd_from,
         early_tls: !a.no_early_tls,
