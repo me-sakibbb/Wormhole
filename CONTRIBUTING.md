@@ -39,7 +39,9 @@ Build once, in this order. The app packs the interface and the browser helper, s
 cargo test --workspace
 node tests/browser/capture.mjs chrome <folder with wormhole-app.exe and wormhole-host.exe>
 python scripts/bench.py capped|line|raw|crash|ablate|recycle|disk|web [--aria2 path/to/aria2c.exe]
+python scripts/benchmark.py run
 ```
+The last one compares Wormhole with seven other download managers. It runs on GitHub's machines, also in your own copy of this repository, takes several hours, and then updates the graph and tables in `docs`. It needs GitHub's command line tool `gh`.
 
 ## Before a pull request
 - `cargo clippy --workspace --all-targets` shows no warnings, and `cargo test --workspace` passes. GitHub runs both as well.
