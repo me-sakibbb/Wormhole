@@ -23,6 +23,9 @@ on:
       old:
         description: For lab, an earlier version to compare with, such as v0.3.0
         default: ""
+      pause:
+        description: For lab, seconds between two rounds
+        default: "0"
       method:
         description: For full. running measures programs that are already open, started counts their start too
         type: choice
@@ -194,10 +197,11 @@ jobs:
           TEST: ${{ matrix.test }}
           RUNS: ${{ inputs.runs }}
           VARIANTS: ${{ inputs.variants }}
+          PAUSE: ${{ inputs.pause }}
         run: |
           df -h . "$TEMP"
           IFS=';' read -ra variants <<< "$VARIANTS"
-          python scripts/lab.py "lab-${{ strategy.job-index }}.json" --test "$TEST" --runs "$RUNS" --old target/release/old.exe "${variants[@]}" | tee "lab-${{ strategy.job-index }}.txt"
+          python scripts/lab.py "lab-${{ strategy.job-index }}.json" --test "$TEST" --runs "$RUNS" --pause "$PAUSE" --old target/release/old.exe "${variants[@]}" | tee "lab-${{ strategy.job-index }}.txt"
       - uses: actions/upload-artifact@v7
         if: always()
         with:

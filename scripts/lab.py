@@ -1,6 +1,6 @@
 """Compares variants of Wormhole with each other, in turns on one machine.
 
-usage: lab.py OUT.json --test TEXT [--runs N] [--old PATH] NAME=SWITCHES...
+usage: lab.py OUT.json --test TEXT [--runs N] [--old PATH] [--pause SECONDS] NAME=SWITCHES...
 example: lab.py out.json --test "The site limits each connection" now= many="-s 128" cached=--buffered
 TEXT is a test of compare.py, or "web" or "web, big file". "old" as NAME uses the program given with --old.
 Prints the medians, and for each variant what one download spent its time on.
@@ -30,6 +30,7 @@ def main():
     ap.add_argument("--test", required=True)
     ap.add_argument("--runs", type=int, default=5)
     ap.add_argument("--old")
+    ap.add_argument("--pause", type=float, default=0, help="seconds between two rounds, as a user's downloads do not follow at once")
     ap.add_argument("variants", nargs="+")
     a = ap.parse_args()
     compare.DISK = compare.disk_speed()
@@ -45,6 +46,7 @@ def main():
     def turns(label, get):
         times = {n: [] for n in kinds}
         for i in range(a.runs):
+            time.sleep(a.pause if i else 0)
             order = list(kinds.items())
             for name, tool in order[i % len(order):] + order[: i % len(order)]:
                 times[name].append(get(tool))
