@@ -1,9 +1,7 @@
 """Draws docs/benchmark-light.svg and -dark.svg with the big files of the comparison
-on GitHub's machines, every program at the most connections it allows.
-
-usage: compare_chart.py docs/benchmarks-ci.json
+on GitHub's machines, every program at the most connections it allows. Used by benchmark.py.
 """
-import json, statistics, sys
+import statistics
 from pathlib import Path
 
 DOCS = Path(__file__).resolve().parent.parent / "docs"
@@ -31,22 +29,25 @@ def bar(x, y, w, colour):
 
 def panel(title, times, x, y, c):
     out = [f'<text x="{x}" y="{y + 14}" font-weight="600" fill="{c["text"]}">{title}</text>']
-    middle = {n: statistics.median([t for t in ts if t]) for n, ts in times.items()}
-    scale = (COLUMN - LEFT - 62) / max(middle.values())
+    good = {n: [t for t in ts if t] for n, ts in times.items()}
+    middle = {n: statistics.median(ts) if ts else float("inf") for n, ts in good.items()}
+    scale = (COLUMN - LEFT - 62) / max(statistics.median(ts) for ts in good.values() if ts)
     top = y + HEAD
     for i, (name, m) in enumerate(sorted(middle.items(), key=lambda p: p[1])):
         own = name == "Wormhole"
         row, weight = top + i * ROW, ' font-weight="600"' if own else ""
         ink = c["text"] if own else c["soft"]
         out.append(f'<text x="{x + LEFT - 10}" y="{row + 11.5}" text-anchor="end"{weight} fill="{ink}">{name}</text>')
+        if not good[name]:
+            out.append(f'<text x="{x + LEFT + 8}" y="{row + 11.5}" fill="{ink}">not finished</text>')
+            continue
         out.append(bar(x + LEFT, row, m * scale, c["accent" if own else "bar"]))
         out.append(f'<text x="{x + LEFT + m * scale + 8:.1f}" y="{row + 11.5}"{weight} fill="{ink}">{m:.1f} s</text>')
     out.append(f'<path stroke="{c["line"]}" d="M{x + LEFT - .5} {top - 4}V{top + len(middle) * ROW - 6}"/>')
     return out
 
 
-def main():
-    tests = json.loads(Path(sys.argv[1]).read_text())["results"]["running"]["highest"]
+def draw(tests):
     results = {title: tests[t]["seconds"] for t, title in SHOWN.items()}
     step = HEAD + ROW * len(next(iter(results.values()))) + 26
     rows = (len(results) + 1) // 2
@@ -62,7 +63,3 @@ def main():
         for i, (title, times) in enumerate(results.items()):
             out += panel(title, times, 24 + (i % 2) * (COLUMN + GAP), 58 + i // 2 * step, c)
         (DOCS / f"benchmark-{theme}.svg").write_text("\n".join(out) + "\n</svg>\n", encoding="utf-8", newline="\n")
-
-
-if __name__ == "__main__":
-    main()

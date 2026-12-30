@@ -11,6 +11,7 @@ Measured with Wormhole 0.4.0. AB Download Manager, Gopeed, Motrix and aria2 were
 
 **As installed**
 
+<!-- running default, written by scripts/benchmark.py -->
 | 100 MB file, unless noted | Wormhole | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
 |---|---|---|---|---|---|---|
 | The site limits each connection to 2.5 MB/s | **0.50 s** | 5.00 s | 2.52 s | 2.73 s | 40.0 s | 161 MB/s |
@@ -38,10 +39,12 @@ Measured with Wormhole 0.4.0. AB Download Manager, Gopeed, Motrix and aria2 were
 | Real site: Google, 87 MB | **0.41 s** | 0.69 s | **0.45 s** | 1.23 s | 1.34 s | 162 MB/s |
 | Real site: Mozilla, 73 MB | **0.20 s** | 0.35 s | 0.64 s | 0.84 s | 1.06 s | 162 MB/s |
 | Real site: Google, 1.2 GB | **2.79 s** | 10.4 s | 6.10 s | 15.9 s | 18.9 s | 165 MB/s |
+<!-- end -->
 
 <details>
 <summary><b>With the most connections each program allows</b></summary>
 
+<!-- running highest, written by scripts/benchmark.py -->
 | 100 MB file, unless noted | Wormhole | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
 |---|---|---|---|---|---|---|
 | The site limits each connection to 2.5 MB/s | **0.49 s** | **0.46 s** | 0.99 s | 1.88 s | 2.81 s | 164 MB/s |
@@ -69,6 +72,7 @@ Measured with Wormhole 0.4.0. AB Download Manager, Gopeed, Motrix and aria2 were
 | Real site: Google, 87 MB | **0.78 s** | 6.02 s | 0.91 s | 2.57 s | 1.63 s | 166 MB/s |
 | Real site: Mozilla, 73 MB | **0.55 s** | 1.06 s | 1.07 s | 1.09 s | 1.14 s | 166 MB/s |
 | Real site: Google, 1.2 GB | **5.07 s** | 55.3 s | 8.55 s | 17.5 s | 21.4 s | 165 MB/s |
+<!-- end -->
 
 AB Download Manager 256, Gopeed 256, Motrix 64, aria2 16. Wormhole 128, its normal setting.
 
@@ -81,6 +85,7 @@ This is how earlier results were measured. AB Download Manager has no command li
 
 **As installed**
 
+<!-- started default, written by scripts/benchmark.py -->
 | 100 MB file, unless noted | Wormhole | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
 |---|---|---|---|---|---|---|
 | The site limits each connection to 2.5 MB/s | **0.49 s** | 4.98 s | 2.65 s | 2.73 s | 40.0 s | 168 MB/s |
@@ -108,9 +113,11 @@ This is how earlier results were measured. AB Download Manager has no command li
 | Real site: Google, 87 MB | 1.19 s | **0.63 s** | 1.16 s | 1.83 s | 1.99 s | 167 MB/s |
 | Real site: Mozilla, 73 MB | 0.44 s | **0.23 s** | 0.81 s | 1.12 s | 1.10 s | 167 MB/s |
 | Real site: Google, 1.2 GB | **3.95 s** | 10.7 s | 6.09 s | 16.1 s | 19.7 s | 164 MB/s |
+<!-- end -->
 
 **With the most connections each program allows**
 
+<!-- started highest, written by scripts/benchmark.py -->
 | 100 MB file, unless noted | Wormhole | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
 |---|---|---|---|---|---|---|
 | The site limits each connection to 2.5 MB/s | 0.49 s | **0.29 s** | 1.89 s | 2.03 s | 3.14 s | 118 MB/s |
@@ -138,6 +145,7 @@ This is how earlier results were measured. AB Download Manager has no command li
 | Real site: Google, 87 MB | **0.68 s** | 3.60 s | 0.90 s | 2.27 s | 1.47 s | 168 MB/s |
 | Real site: Mozilla, 73 MB | **0.44 s** | 0.65 s | 1.18 s | 2.41 s | 1.22 s | 168 MB/s |
 | Real site: Google, 1.2 GB | **2.34 s** | 24.9 s | 4.11 s | 16.0 s | 19.8 s | 165 MB/s |
+<!-- end -->
 
 </details>
 
