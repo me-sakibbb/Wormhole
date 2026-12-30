@@ -234,8 +234,12 @@ impl Controller {
         let rate = (bytes - b0) as f64 / (now - t0).as_secs_f64().max(0.001);
         if now - t0 < length {
             let enough = quick.is_some_and(|q| now - t0 >= q && bytes - b0 >= SAMPLE * connected as u64);
+            let undisturbed = self.alone.is_some_and(|a| rate / connected as f64 >= a * UNDISTURBED);
+            if enough && undisturbed && self.target == self.ceiling {
+                // A download that began with all its connections.
+                self.widen(bytes, rate / connected as f64);
+            }
             if enough && self.target < self.ceiling {
-                let undisturbed = self.alone.is_some_and(|a| rate / connected as f64 >= a * UNDISTURBED);
                 let next = match self.previous {
                     // Nothing to compare with yet, and one more step costs little.
                     None if !undisturbed => self.target * if self.big_step && rate > FAST { 4 } else { 2 },
@@ -260,6 +264,9 @@ impl Controller {
                     Some((_, before)) if before > 0.0 => rate / before,
                     _ => f64::INFINITY,
                 };
+                if self.target == self.ceiling && gain.is_finite() && gain >= CLEAR_GAIN {
+                    self.widen(bytes, rate / connected.max(1) as f64);
+                }
                 if gain >= GOOD_GAIN && self.target < self.ceiling {
                     self.previous = Some((self.target, rate));
                     let next = self.target * 2;
@@ -370,6 +377,26 @@ mod tests {
             c.target()
         };
         assert_eq!(run(1_000_000_000, |n| n as f64 * 2.5e6), 256);
+        // Begun with 128 at once, and all but the first deliver later.
+        let t0 = Instant::now();
+        let mut c = Controller::new(t0, 128, 128, false);
+        c.climb_quickly(Duration::from_millis(1));
+        c.crowd(3_000_000_000, 0.5);
+        let (mut bytes, mut most) = (0.0, 0);
+        for i in 0..40 {
+            let connected = if i < 5 { 1 } else { c.target() };
+            bytes += connected as f64 * 2.5e6 / 40.0;
+            c.tick(t0 + Duration::from_millis(25 * i), bytes as u64, connected);
+            most = most.max(c.target());
+        }
+        assert_eq!(most, 256);
+        // Without short readings.
+        let mut c = Controller::new(t0, 32, 128, false);
+        c.crowd(9_000_000_000, 0.5);
+        for i in 1..60 {
+            c.tick(t0 + Duration::from_millis(100 * i), i * 250_000 * c.target() as u64, c.target());
+        }
+        assert_eq!(c.ceiling(), 256);
         assert_eq!(run(100_000_000, |n| n as f64 * 2.5e6), 128, "nearly done");
         assert!(run(1_000_000_000, |_| 1e8) <= 32, "the line is the limit");
     }
