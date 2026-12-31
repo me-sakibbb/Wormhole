@@ -41,9 +41,10 @@ const DISCOVER_FROM: u64 = 8 << 20;
 const SAVE_EVERY: Duration = Duration::from_secs(3);
 /// The most progress a crash may cost a download that is kept in the Windows cache.
 const ENDING: Duration = Duration::from_secs(10);
-/// The same with mapped memory. It takes data so much faster than the disk that a record begun
-/// earlier can hold up the end for a minute.
-const ENDING_MAPPED: Duration = Duration::from_secs(60);
+/// The same where data arrives faster than most disks write. A record begun earlier could then
+/// hold up the end for a minute.
+const ENDING_FAST: Duration = Duration::from_secs(60);
+const FASTER_THAN_DISK: f64 = 150e6;
 /// A link refused for good within this time has run out of requests. Later on, it has
 /// more likely expired, and fewer connections would not help.
 const USED_UP_WITHIN: Duration = Duration::from_secs(60);
@@ -348,13 +349,22 @@ impl Job {
         }
         let part = with_suffix(&target, PART);
         let o = &self.opts;
-        let cached = p.len.is_some_and(|len| len <= o.cached_up_to && platform::free_memory().is_some_and(|free| len as f64 <= free as f64 * o.cached_share));
-        mark(|| format!("{} the Windows cache, {:.1} GB free", if cached { "through" } else { "past" }, platform::free_memory().unwrap_or(0) as f64 / 1e9));
-        writer::prepare(&part, p.len, !cached || o.sparse_cached)?;
+        let free = platform::free_memory().unwrap_or(0);
+        let small = p.len.is_some_and(|len| len <= o.cached_up_to && len <= free / 4);
+        let mapped = o.mapped && o.cached_up_to > 0 && platform::on_fixed_drive(&part);
+        let cached = small || mapped && p.len.is_some_and(|len| len as f64 <= free as f64 * o.cached_share);
+        // Windows does not open sparse disc images, and removing marks waits for the disk. Mapped
+        // files do almost as well without any.
+        let plain = cached && mapped && platform::is_disc_image(&target);
+        let sparse = !cached || o.sparse_cached && !plain;
+        let temporary = small && o.write_later && !plain;
+        mark(|| format!("{} the Windows cache, {:.1} GB free", if cached { "through" } else { "past" }, free as f64 / 1e9));
+        writer::prepare(&part, p.len, sparse)?;
         platform::mark_of_the_web(&part, &p.url); // Renaming keeps it.
-        platform::set_temporary(&part, cached && o.write_later);
+        // Of a big file, Windows may write the first part while the rest arrives. That costs no time.
+        platform::set_temporary(&part, temporary);
         // Asked now, because the answers take long while the file is being written to disk.
-        let marked = cached && o.write_later || fs::File::open(&part).is_ok_and(|f| platform::is_sparse(&f));
+        let marked = temporary || fs::File::open(&part).is_ok_and(|f| platform::is_sparse(&f));
         let right_length = p.len.is_some();
         let own = if o.quick_finish { platform::open_to_rename(&part).ok() } else { None };
         let result = self.transfer(p, done, &target, cached).await;
@@ -607,7 +617,7 @@ impl Job {
             });
             // A record makes Windows write out everything it has cached, and the end of the download
             // waits for that. Not worth it for one that is about to end.
-            let ending = cached && ((len - received.min(len)) as f64) < rate * if map.is_some() { ENDING_MAPPED } else { ENDING }.as_secs_f64();
+            let ending = cached && ((len - received.min(len)) as f64) < rate * if map.is_some() && rate > FASTER_THAN_DISK { ENDING_FAST } else { ENDING }.as_secs_f64();
             if resumable && !ending && last_save.elapsed() >= SAVE_EVERY && saving.as_ref().is_none_or(|s| s.is_finished()) {
                 last_save = now;
                 let mut j = journal.clone();
@@ -734,7 +744,7 @@ fn finish(
         }
     }
     mark(|| "checked".into());
-    let later = marked && later && !platform::is_disc_image(target);
+    let later = marked && later && !(platform::is_disc_image(target) && platform::is_sparse(&f));
     if marked && !later {
         platform::unmark(part);
     }

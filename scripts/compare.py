@@ -394,7 +394,7 @@ def once(tool, base, query, size, want, url=None):
     time.sleep(0.5 + 1.5 * size / MB / min(DISK, 150))
     d = tempfile.mkdtemp(prefix="whbench")
     # Some programs always take the name from the address.
-    name = urllib.parse.unquote(url.rsplit("/", 1)[1]) if url else os.path.basename(d) + ".bin"
+    name = urllib.parse.unquote(url.rsplit("/", 1)[1]) if url else os.path.basename(d) + (".iso" if "iso" in query else ".bin")
     t = None
     try:
         t, path = tool.get(url or f"{base}/{name}?size={size}&{query}", name, d, size)

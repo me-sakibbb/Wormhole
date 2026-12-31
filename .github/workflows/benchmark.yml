@@ -69,12 +69,12 @@ jobs:
           restore-keys: bench-${{ hashFiles('Cargo.lock') }}-
       - run: cargo build --locked --release -p wormhole-cli -p wormhole-testserver
       - if: inputs.what == 'correctness'
-        run: cargo build --locked --release -p wormhole-engine --example stress
+        run: cargo build --locked --release -p wormhole-engine --example stress --example pause
       - shell: bash
         run: |
           mkdir ours
           cp target/release/wormhole.exe target/release/wormhole-testserver.exe ours
-          cp target/release/examples/stress.exe ours || true
+          cp target/release/examples/{stress,pause}.exe ours || true
       - if: inputs.old
         uses: actions/checkout@v7
         with:
@@ -217,6 +217,9 @@ jobs:
       matrix:
         mode: [direct, cached, mapped]
         query: ["lie&cap=8000000", norange, chunked, reset=700001, maxconn=2, "cap=2500000&slow=5", crash]
+        include:
+          - { mode: mapped, query: pause }
+          - { mode: before, query: pause }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -233,6 +236,11 @@ jobs:
         run: |
           if [ "$QUERY" = crash ]; then
             python scripts/bench.py crash
+          elif [ "$QUERY" = pause ]; then
+            for what in "3000 1.0 x" "3000 12 total=125000000" "10000 40 total=125000000" "10000 4.0 cap=2500000"; do
+              echo "$what"
+              target/release/pause.exe $what "$MODE"
+            done
           else
             target/release/stress.exe 60 "$MODE" "$QUERY" | tee out.txt
             grep -q ": 0 corrupt of [1-9]" out.txt

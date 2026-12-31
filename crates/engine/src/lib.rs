@@ -109,13 +109,15 @@ pub struct Options {
     pub writer_threads: usize,
     /// Bypass the Windows file cache.
     pub unbuffered: bool,
-    /// Files up to this size use the cache all the same, if they fit in `cached_share` of the free
-    /// memory. They are complete before a slow disk has caught up.
+    /// Files up to this size use the cache all the same, if they fit in a quarter of the free
+    /// memory. With 0, nothing uses it, not even through `mapped`. They are complete before a slow disk has caught up.
     pub cached_up_to: u64,
-    pub cached_share: f64,
     /// Fill cached files through mapped memory. Windows slows ordinary writes down once much is
     /// waiting for the disk.
     pub mapped: bool,
+    /// Files of any size that fit in this part of the free memory are mapped. Bigger ones gain
+    /// nothing: once the memory is full, everything waits for the disk.
+    pub cached_share: f64,
     /// Make cached files sparse too, so that Windows need not fill the gaps with zeros.
     pub sparse_cached: bool,
     /// Hand over the file before its sparse mark is removed, which waits for the disk.
@@ -166,8 +168,8 @@ impl Default for Options {
             writer_threads: 4,
             unbuffered: true,
             cached_up_to: 4 << 30,
-            cached_share: 0.25,
             mapped: true,
+            cached_share: 0.75,
             sparse_cached: true,
             unmark_later: true,
             quick_finish: false,

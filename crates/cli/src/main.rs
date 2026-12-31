@@ -127,8 +127,8 @@ struct Get {
     /// Files up to this many MiB use the Windows file cache
     #[arg(long, default_value_t = 4096, help_heading = "Benchmarking")]
     cached_up_to: u64,
-    /// The part of the free memory that such a file may fill
-    #[arg(long, default_value_t = 0.25, help_heading = "Benchmarking")]
+    /// Files that fit in this part of the free memory are written through mapped memory
+    #[arg(long, default_value_t = 0.75, help_heading = "Benchmarking")]
     cached_share: f64,
     #[arg(long, help_heading = "Benchmarking")]
     no_mapped: bool,

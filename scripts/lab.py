@@ -12,7 +12,10 @@ import compare
 from bench import WH, Server
 
 # Only for comparing variants: too slow with eight programs.
-ONLY_HERE = {"Nothing limits the speed, 20 GB": (20000 * compare.MB, "")}
+ONLY_HERE = {
+    "Nothing limits the speed, 20 GB": (20000 * compare.MB, ""),
+    "Nothing limits the speed, 3 GB disc image": (3000 * compare.MB, "iso"),
+}
 
 
 class Traced(compare.Command):

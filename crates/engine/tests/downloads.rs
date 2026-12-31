@@ -231,10 +231,10 @@ async fn connections_open_during_the_first_request() {
 #[tokio::test(flavor = "multi_thread")]
 async fn cached_and_direct_writes_are_correct() {
     // Which one is the default depends on the size of the file and the free memory.
-    for (unbuffered, cached_up_to) in [(false, 0), (true, 0), (true, u64::MAX)] {
+    for (unbuffered, cached_up_to, mapped) in [(false, 0, true), (true, 0, true), (true, u64::MAX, false), (true, u64::MAX, true)] {
         let (s, d) = (server().await, TempDir::new().unwrap());
         let r = request(&s, &format!("size={}&reset=700001", 50 * MB + 123), &d);
-        let o = get(r, Options { unbuffered, cached_up_to, ..options() }).await.unwrap();
+        let o = get(r, Options { unbuffered, cached_up_to, mapped, ..options() }).await.unwrap();
         check(&o, 50 * MB + 123, 0);
     }
 }
