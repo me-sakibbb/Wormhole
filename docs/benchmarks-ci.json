@@ -1,9 +1,12 @@
 {
  "about": {
-  "date": "2026-12-29",
-  "where": "GitHub Actions, windows-latest, runs 52384927032, 52384944126, 52384961592, 52384978739, 52384995410, 52385013139",
+  "date": "2026-12-31",
+  "where": "GitHub Actions, windows-latest, 16 GB of memory. Each test names its run, date and versions, or else it is from 2026-12-29: runs 52384927032, 52384944126, 52384961592, 52384978739, 52384995410, 52385013139",
   "versions": {
-   "Wormhole": "after 0.3.0, commit bbb8afa",
+   "Wormhole": "0.5.0, commit c2d8132, which still calls itself 0.4.0",
+   "IDM": "6.43.21.8 (trial)",
+   "Free Download Manager": "6.38.0.7290",
+   "JDownloader": "2, revision 50639",
    "AB Download Manager": "1.12.0",
    "Gopeed": "2.0.0",
    "Motrix": "2.7.2 (its aria2)",
@@ -11,14 +14,20 @@
   },
   "connections setting": {
    "default": {
-    "Wormhole": 128,
+    "Wormhole": "128, up to 256 for long downloads",
+    "IDM": 8,
+    "Free Download Manager": 15,
+    "JDownloader": 1,
     "AB Download Manager": 8,
     "Gopeed": 16,
     "Motrix": 16,
     "aria2": 1
    },
    "highest": {
-    "Wormhole": 128,
+    "Wormhole": "128, up to 256 for long downloads",
+    "IDM": 32,
+    "Free Download Manager": 15,
+    "JDownloader": 20,
     "AB Download Manager": 256,
     "Gopeed": 256,
     "Motrix": 64,
@@ -29,813 +38,1689 @@
    "running": "every program was already open and was told what to download",
    "started": "the time includes starting the program, except for AB Download Manager, which was already open"
   },
-  "note": "null: the program gave up, or needed longer than the limit of 4 to 15 minutes, which grows with the size. disk: MB/s this machine's disk wrote. connections: opened for a 200 MB file"
+  "note": "null: the program gave up, or needed longer than the limit of 4 to 15 minutes, which grows with the size. disk: MB/s this machine's disk wrote. connections: opened for a 200 MB file. After two failures at the start a program was not tried again"
  },
  "results": {
   "running": {
    "default": {
     "The site limits each connection": {
-     "disk": 161,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 309,
+      "Free Download Manager": 39,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 14
      },
      "seconds": {
-      "Wormhole": [0.565, 0.545, 0.463, 0.468, 0.502],
-      "AB Download Manager": [5.009, 4.987, 5.007, 4.986, 5.004],
-      "Gopeed": [2.511, 2.517, 2.515, 2.512, 2.52],
-      "Motrix": [2.727, 2.621, 2.752, 2.751, 2.712],
-      "aria2": [39.959, 39.987, 39.986, 39.998, 39.99]
+      "Wormhole": [0.567, 0.594, 0.588, 0.486, 0.494],
+      "IDM": [8.701, 8.994, 8.85, 8.844, 8.696],
+      "Free Download Manager": [2.865, 3.704, 2.866, 2.848, 3.089],
+      "JDownloader": [40.044, 40.018, 40.019, 40.088, 40.067],
+      "AB Download Manager": [5.006, 4.997, 4.997, 4.992, 4.99],
+      "Gopeed": [2.512, 2.514, 2.514, 2.512, 2.512],
+      "Motrix": [2.801, 2.687, 2.648, 2.757, 2.624],
+      "aria2": [39.986, 40.0, 40.0, 39.991, 40.008]
      }
     },
     "Same, with a 1 GB file": {
-     "disk": 148,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 129,
      "connections": {
-      "Wormhole": 133,
+      "Wormhole": 305,
+      "Free Download Manager": 27,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [3.411, 3.624, 3.368, 3.289, 3.482],
-      "AB Download Manager": [50.079, 50.006, 49.99, 49.998, 50.058],
-      "Gopeed": [25.012, 25.009, 25.007, 25.012, 25.007],
-      "Motrix": [28.412, 28.797, 27.307, 29.6, 27.59],
-      "aria2": [399.971, 399.977, 399.975, 400.008, 400.11]
+      "Wormhole": [1.93, 1.863, 1.946, 1.947, 1.944],
+      "IDM": [54.419, 54.836, 54.772, 54.512, 54.911],
+      "Free Download Manager": [26.939, 27.0, 27.182, 26.977, 26.937],
+      "JDownloader": [400.034, 400.003, 400.021, 400.014, 400.027],
+      "AB Download Manager": [50.008, 50.004, 50.01, 49.998, 50.006],
+      "Gopeed": [25.012, 25.013, 25.012, 25.178, 25.014],
+      "Motrix": [27.899, 27.968, 26.332, 26.923, 25.294],
+      "aria2": [399.985, 400.0, 399.97, 400.005, 399.974]
      }
     },
     "Same, with a 3 GB file": {
-     "disk": 130,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 120,
      "connections": {
-      "Wormhole": 133,
+      "Wormhole": 287,
+      "Free Download Manager": 27,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 14
      },
      "seconds": {
-      "Wormhole": [24.606, 10.251, 30.425, 25.82, 22.371],
-      "AB Download Manager": [150.085, 149.996, 150.495, 150.001, 150.03],
-      "Gopeed": [75.01, 75.012, 75.009, 75.013, 123.069],
-      "Motrix": [75.179, 75.236, 75.375, 78.11, 75.362],
-      "aria2": [null, null, null, null, null]
+      "Wormhole": [5.152, 5.157, 5.163, 5.089, 5.172],
+      "IDM": [170.932, 171.676, 174.413, 173.811, 173.814],
+      "Free Download Manager": [80.483, 81.292, 80.965, 80.303, 81.414],
+      "JDownloader": [null, null],
+      "AB Download Manager": [150.018, 150.005, 150.012, 150.017, 150.011],
+      "Gopeed": [75.786, 75.456, 75.022, 75.24, 75.219],
+      "Motrix": [75.355, 75.313, 78.059, 75.391, 75.378],
+      "aria2": [null, null]
      }
     },
     "Same, with a 10 GB file": {
-     "disk": 166,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 151,
      "connections": {
-      "Wormhole": 131,
+      "Wormhole": 320,
+      "Free Download Manager": 35,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [59.771, 58.569, 58.523, 58.554, 61.247],
-      "AB Download Manager": [499.997, 499.991, 499.988, 499.99, 499.997],
-      "Gopeed": [250.01, 250.892, 250.009, 251.765, 250.009],
-      "Motrix": [250.514, 250.503, 250.523, 250.395, 250.499],
-      "aria2": [null, null, null, null, null]
+      "Wormhole": [16.649, 70.554, 16.917],
+      "IDM": [569.085, 567.473, 568.404],
+      "Free Download Manager": [268.71, 268.881, 268.477],
+      "JDownloader": [null, null],
+      "AB Download Manager": [499.996, 500.93, 500.67],
+      "Gopeed": [250.632, 250.62, 251.336],
+      "Motrix": [250.479, 250.502, 250.534],
+      "aria2": [null, null]
      }
     },
     "Limit of 1 MB/s per connection": {
-     "disk": 166,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 97,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 306,
+      "Free Download Manager": 29,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [1.439, 1.035, 1.04, 1.401, 1.035],
-      "AB Download Manager": [12.509, 12.496, 12.495, 12.508, 12.498],
-      "Gopeed": [6.265, 6.263, 8.009, 6.267, 6.262],
-      "Motrix": [6.36, 6.362, 6.319, 7.055, 6.396],
-      "aria2": [99.965, 99.964, 99.986, 99.985, 99.981]
+      "Wormhole": [0.831, 0.906, 0.914, 0.867, 0.848],
+      "IDM": [16.254, 16.394, 16.502, 16.339, 16.192],
+      "Free Download Manager": [6.927, 7.035, 6.983, 7.004, 6.9],
+      "JDownloader": [100.035, 100.033, 100.009, 100.021, 100.03],
+      "AB Download Manager": [12.516, 12.51, 12.506, 12.5, 12.492],
+      "Gopeed": [6.26, 6.26, 6.262, 6.26, 6.262],
+      "Motrix": [6.369, 6.359, 6.361, 6.415, 6.359],
+      "aria2": [99.966, 100.134, 99.965, 99.965, 99.965]
      }
     },
     "Limit of 10 MB/s per connection, 300 MB": {
-     "disk": 167,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 163,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 322,
+      "Free Download Manager": 31,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [0.418, 0.514, 0.419, 0.421, 0.417],
-      "AB Download Manager": [3.791, 3.776, 4.211, 3.821, 3.774],
-      "Gopeed": [2.871, 2.891, 2.799, 2.742, 2.767],
-      "Motrix": [3.565, 3.551, 3.603, 3.598, 3.571],
-      "aria2": [30.023, 30.023, 30.025, 30.027, 30.023]
+      "Wormhole": [0.496, 0.538, 0.515, 0.496, 0.503],
+      "IDM": [7.7, 7.974, 7.875, 7.836, 8.047],
+      "Free Download Manager": [2.488, 2.258, 2.446, 2.648, 2.704],
+      "JDownloader": [30.163, 30.148, 30.057, 32.035, 30.124],
+      "AB Download Manager": [3.808, 3.803, 3.801, 3.796, 3.884],
+      "Gopeed": [2.628, 3.41, 2.683, 2.402, 2.638],
+      "Motrix": [3.829, 3.904, 3.789, 3.976, 3.935],
+      "aria2": [30.697, 41.397, 30.025, 30.027, 31.183]
      }
     },
     "Same, with 100 ms delay": {
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
      "disk": 168,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 312,
+      "Free Download Manager": 31,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [0.558, 0.57, 0.571, 0.61, 0.558],
-      "AB Download Manager": [5.249, 5.218, 8.32, 5.208, 5.212],
-      "Gopeed": [2.974, 2.977, 3.338, 2.973, 2.978],
-      "Motrix": [2.917, 3.402, 2.928, 2.849, 2.939],
-      "aria2": [40.101, 40.094, 40.113, 40.101, 40.123]
+      "Wormhole": [0.588, 0.585, 0.623, 3.036, 0.576],
+      "IDM": [9.437, 9.24, 9.205, 9.075, 9.137],
+      "Free Download Manager": [4.156, 4.192, 4.402, 4.189, 4.089],
+      "JDownloader": [40.223, 40.213, 40.274, 43.847, 40.224],
+      "AB Download Manager": [5.212, 5.297, 5.208, 9.082, 5.276],
+      "Gopeed": [2.977, 2.977, 2.976, 6.154, 2.978],
+      "Motrix": [2.953, 2.92, 2.94, 2.912, 3.015],
+      "aria2": [40.078, 40.115, 40.081, 40.084, 40.082]
      }
     },
     "Same, with 100 ms delay, 3 GB": {
-     "disk": 49,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 164,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 297,
+      "Free Download Manager": 20,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [10.808, 11.133, 11.076, 11.097, 11.01],
-      "AB Download Manager": [150.222, 150.299, 150.246, 150.208, 150.206],
-      "Gopeed": [75.478, 75.485, 75.481, 76.143, 75.915],
-      "Motrix": [75.453, 75.574, 75.546, 78.442, 77.849],
-      "aria2": [null, null, null, null, null]
+      "Wormhole": [5.732, 5.615, 5.619, 5.598, 5.607],
+      "IDM": [163.804, 161.894, 162.198, 164.937, 162.884],
+      "Free Download Manager": [81.743, 81.691, 82.068, 82.128, 81.926],
+      "JDownloader": [null, null],
+      "AB Download Manager": [150.207, 150.204, 150.206, 150.199, 150.195],
+      "Gopeed": [75.471, 75.473, 75.477, 75.473, 75.475],
+      "Motrix": [79.086, 78.54, 75.423, 77.906, 78.484],
+      "aria2": [null, null]
      }
     },
     "Same, and connections keep breaking": {
-     "disk": 170,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 167,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 312,
+      "Free Download Manager": 31,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [0.568, 0.565, 0.473, 0.462, 0.523],
-      "AB Download Manager": [7.002, null, 8.0, 7.008, 7.002],
-      "Gopeed": [3.516, 3.512, 3.549, 3.511, 4.518],
-      "Motrix": [2.796, 2.839, 2.759, 2.768, 2.731],
-      "aria2": [null, null, null, null, null]
+      "Wormhole": [0.586, 0.537, 0.586, 0.593, 0.59],
+      "IDM": [8.849, 9.317, 8.861, 9.127, 9.09],
+      "Free Download Manager": [3.458, 3.152, 3.805, 5.012, 2.997],
+      "JDownloader": [null, null],
+      "AB Download Manager": [7.017, 9.041, 7.037, 7.0, 8.01],
+      "Gopeed": [3.514, 3.575, 3.597, 3.516, 4.477],
+      "Motrix": [2.8, 2.746, 2.652, 2.609, 2.686],
+      "aria2": [null, null]
      }
     },
     "Same, and connections keep breaking, 3 GB": {
-     "disk": 164,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 167,
      "connections": {
-      "Wormhole": 135,
+      "Wormhole": 313,
+      "Free Download Manager": 40,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [20.826, 18.027, 17.878, 18.872, 19.005],
-      "AB Download Manager": [236.578, 239.351, 238.574, 243.485, 239.485],
-      "Gopeed": [148.898, 141.03, 137.873, 139.005, 138.6],
-      "Motrix": [null, null, null, null, null],
-      "aria2": [null, null, null, null, null]
+      "Wormhole": [5.223, 5.251, 5.171, 5.26, 5.213],
+      "IDM": [171.157, 156.533, 157.435, 156.49, 157.148],
+      "Free Download Manager": [161.559, 173.927, 173.802, 164.292, 169.102],
+      "JDownloader": [null, null],
+      "AB Download Manager": [245.688, 249.74, 241.543, 248.508, 245.31],
+      "Gopeed": [140.19, 138.359, 143.701, 139.26, 157.615],
+      "Motrix": [null, null],
+      "aria2": [null, null]
      }
     },
     "Same, and 1 in 5 connections is very slow": {
-     "disk": 166,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 161,
      "connections": {
-      "Wormhole": 136,
+      "Wormhole": 298,
+      "Free Download Manager": 29,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [0.69, 0.78, 1.151, 0.787, 1.23],
-      "AB Download Manager": [10.988, 10.995, 11.0, 10.999, 10.991],
-      "Gopeed": [5.82, 5.866, 6.117, 6.065, 5.966],
-      "Motrix": [25.18, 25.176, 25.179, 25.18, 25.175],
-      "aria2": [39.982, null, 40.0, 40.035, 39.994]
+      "Wormhole": [0.811, 0.776, 0.712, 0.736, 0.817],
+      "IDM": [10.374, 10.332, 10.232, 10.133, 11.236],
+      "Free Download Manager": [4.443, 4.524, 4.713, 4.206, 13.749],
+      "JDownloader": [null, null],
+      "AB Download Manager": [11.018, 11.069, 11.006, 11.004, 11.005],
+      "Gopeed": [5.815, 6.129, 5.821, 5.821, 5.716],
+      "Motrix": [25.18, 28.78, 25.178, 25.182, 25.18],
+      "aria2": [39.983, 40.904, 39.99, null, null]
      }
     },
     "Same, and 1 in 5 connections is very slow, 3 GB": {
-     "disk": 119,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 165,
      "connections": {
-      "Wormhole": 135,
+      "Wormhole": 306,
+      "Free Download Manager": 32,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [20.75, 23.631, 24.646, 25.001, 11.512],
-      "AB Download Manager": [205.053, 200.346, 175.697, 200.345, 213.233],
-      "Gopeed": [94.915, 94.855, 95.448, 95.363, 94.58],
-      "Motrix": [107.649, 107.615, 104.888, 107.623, 108.614],
-      "aria2": [null, null, null, null, null]
+      "Wormhole": [6.52, 6.822, 6.63, 6.44, 6.328],
+      "IDM": [213.488, 185.787, 224.572, 209.004, 220.413],
+      "Free Download Manager": [102.119, 100.878, 100.991, 101.276, 103.207],
+      "JDownloader": [null, null],
+      "AB Download Manager": [216.868, 200.351, 200.842, 175.686, 180.148],
+      "Gopeed": [93.877, 93.895, 93.893, 123.174, 94.462],
+      "Motrix": [113.308, 113.237, 113.228, 113.229, 113.23],
+      "aria2": [null, null]
      }
     },
     "Same, and at most 6 connections": {
-     "disk": 163,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 169,
      "connections": {
-      "Wormhole": 131,
+      "Wormhole": 323,
+      "Free Download Manager": 38,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [6.869, 6.841, 6.831, 7.119, 6.836],
-      "AB Download Manager": [7.531, 7.53, 7.538, 7.554, 7.549],
-      "Gopeed": [10.414, 9.917, 9.319, 14.966, 14.964],
-      "Motrix": [27.574, 27.335, 27.569, 27.335, 27.573],
-      "aria2": [39.989, 39.987, 39.997, 39.98, 39.963]
+      "Wormhole": [6.857, 6.83, 6.861, 6.863, 6.833],
+      "IDM": [10.301, 10.406, 10.156, 10.364, 10.233],
+      "Free Download Manager": [7.91, 8.174, 8.01, 7.972, 7.991],
+      "JDownloader": [40.082, 40.075, 40.111, 40.092, 40.107],
+      "AB Download Manager": [9.822, null, 7.562, 11.737, 7.544],
+      "Gopeed": [14.97, 11.62, 14.98, 14.975, 14.969],
+      "Motrix": [27.374, 27.405, 27.29, 27.336, null],
+      "aria2": [40.069, 39.981, 39.978, 39.977, 39.983]
      }
     },
     "Same, and at most 6 connections, 1 GB": {
-     "disk": 164,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 167,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 304,
+      "Free Download Manager": 38,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [66.745, 66.733, 66.741, 66.728, 66.722],
-      "AB Download Manager": [67.869, 67.943, 69.868, 68.016, 67.859],
-      "Gopeed": [70.984, 114.981, 90.8, 90.786, 72.034],
-      "Motrix": [75.109, 71.507, 88.101, 88.524, 69.083],
-      "aria2": [399.999, 400.003, 399.985, 399.998, 399.996]
+      "Wormhole": [66.778, 66.705, 66.741, 66.863, 66.758],
+      "IDM": [70.608, 71.217, 70.804, 70.673, 70.981],
+      "Free Download Manager": [72.742, 75.289, 69.198, 69.707, 75.159],
+      "JDownloader": [400.059, 400.066, 400.052, 400.072, 400.078],
+      "AB Download Manager": [67.999, 67.859, 68.264, 67.858, 67.856],
+      "Gopeed": [75.029, 76.58, 73.115, 76.571, 77.367],
+      "Motrix": [88.373, 87.702, 109.066, 75.955, 88.138],
+      "aria2": [399.978, 399.982, 399.972, 399.961, 399.959]
      }
     },
     "Your own connection is the limit (100 Mbit/s)": {
-     "disk": 137,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 171,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 314,
+      "Free Download Manager": 39,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [8.016, 8.017, 8.015, 8.02, 8.01],
-      "AB Download Manager": [7.989, 7.994, 7.98, 7.99, 8.002],
-      "Gopeed": [8.045, 8.044, 8.045, 8.04, 8.047],
-      "Motrix": [8.108, 8.119, 8.078, 8.076, 8.065],
-      "aria2": [8.885, 8.617, 8.491, 8.518, 8.512]
+      "Wormhole": [8.021, 8.039, 8.014, 8.007, 8.007],
+      "IDM": [11.067, 11.214, 11.191, 11.119, 11.146],
+      "Free Download Manager": [8.608, 8.81, 8.9, 8.97, 8.704],
+      "JDownloader": [8.071, 8.118, 8.143, 8.154, 8.099],
+      "AB Download Manager": [8.178, 7.981, 8.109, 7.976, 8.304],
+      "Gopeed": [8.042, 34.848, 8.04, 8.163, 8.056],
+      "Motrix": [8.379, 8.049, 8.06, 8.052, 8.033],
+      "aria2": [8.786, 10.268, 8.624, 8.547, 8.475]
      }
     },
     "Same, and the server is far away": {
-     "disk": 124,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 133,
+      "Wormhole": 296,
+      "Free Download Manager": 25,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [8.43, 8.428, 8.34, 8.978, 8.811],
-      "AB Download Manager": [11.036, 8.301, 8.239, 8.136, 8.815],
-      "Gopeed": [9.136, 9.15, 9.448, 9.338, 9.404],
-      "Motrix": [9.031, 9.043, 8.836, 9.017, 8.773],
-      "aria2": [8.984, 9.031, 9.151, 9.164, 9.252]
+      "Wormhole": [8.465, 8.323, 8.31, 8.389, 8.296],
+      "IDM": [12.417, 12.47, 12.502, 12.37, 12.202],
+      "Free Download Manager": [9.317, 8.61, 9.153, 8.807, 8.624],
+      "JDownloader": [9.028, 10.942, 8.947, 8.92, 8.977],
+      "AB Download Manager": [8.633, 13.211, 8.225, 8.295, 8.229],
+      "Gopeed": [9.135, 9.17, 9.146, 9.107, 9.189],
+      "Motrix": [8.652, 10.62, 8.78, 8.657, 8.713],
+      "aria2": [8.985, 9.034, 8.962, 8.96, 9.142]
      }
     },
     "Your own connection is the limit (1 Gbit/s), 1 GB": {
-     "disk": 164,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 135,
+      "Wormhole": 318,
+      "Free Download Manager": 39,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [7.973, 7.969, 7.967, 8.018, 7.969],
-      "AB Download Manager": [11.105, 9.593, 9.992, 10.298, 12.347],
-      "Gopeed": [15.473, 13.944, 13.105, 14.984, 13.303],
-      "Motrix": [17.407, 18.305, 18.687, 14.231, 19.627],
-      "aria2": [14.466, 14.26, 18.072, 16.222, 14.645]
+      "Wormhole": [7.973, 8.054, 10.345, 7.965, 7.98],
+      "IDM": [11.724, 13.279, 12.473, 14.164, 12.73],
+      "Free Download Manager": [8.339, 8.314, 8.46, 8.334, 8.922],
+      "JDownloader": [8.333, 8.688, 8.155, 11.48, 8.778],
+      "AB Download Manager": [10.438, 9.961, 10.224, 10.164, 10.71],
+      "Gopeed": [15.344, 14.55, 35.341, 14.295, 13.96],
+      "Motrix": [17.905, 18.337, 20.407, 18.23, 16.483],
+      "aria2": [14.39, 20.441, 19.849, 17.804, 16.643]
      }
     },
     "Your own connection is the limit (1 Gbit/s), 10 GB": {
-     "disk": 94,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 169,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 310,
+      "Free Download Manager": 31,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [80.046, 80.294, 80.154, 80.088, 82.368],
-      "AB Download Manager": [103.372, 99.166, 100.968, 107.805, 99.102],
-      "Gopeed": [188.793, 193.068, 207.588, 196.89, 174.75],
-      "Motrix": [139.866, 141.535, 146.082, 140.139, 137.82],
-      "aria2": [166.411, 148.011, 161.134, 158.337, 167.037]
+      "Wormhole": [80.073, 80.064, 80.011],
+      "IDM": [152.145, 159.233, 151.208],
+      "Free Download Manager": [83.729, null, 83.673],
+      "JDownloader": [83.007, 91.375, 87.156],
+      "AB Download Manager": [102.287, 99.913, 104.569],
+      "Gopeed": [179.696, 177.666, 194.126],
+      "Motrix": [140.773, 140.997, 137.498],
+      "aria2": [143.103, 153.444, 147.745]
      }
     },
     "Nothing limits the speed, 1 GB": {
-     "disk": 156,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 157,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 304,
+      "Free Download Manager": 30,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [0.45, 0.48, 0.527, 1.303, 0.462],
-      "AB Download Manager": [8.518, 8.083, 6.279, 25.808, 7.843],
-      "Gopeed": [14.306, 14.213, 14.46, 24.316, 9.93],
-      "Motrix": [13.482, 12.997, 12.293, 11.179, 12.627],
-      "aria2": [13.818, 14.995, 13.286, 16.706, 14.062]
+      "Wormhole": [0.632, 0.737, 0.674, 0.7, 0.705],
+      "IDM": [9.337, 9.147, 8.307, 5.315, 6.017],
+      "Free Download Manager": [18.145, 9.128, 13.512, 10.902, 13.222],
+      "JDownloader": [8.511, 14.405, 8.962, 9.246, 8.474],
+      "AB Download Manager": [5.352, 7.845, 6.606, 7.371, 6.711],
+      "Gopeed": [31.99, 9.734, 11.828, 10.82, 9.282],
+      "Motrix": [11.569, 12.057, 12.3, 12.136, 11.077],
+      "aria2": [21.754, 14.549, 14.571, 12.886, 13.943]
      }
     },
     "Nothing limits the speed, 3 GB": {
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
      "disk": 167,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 322,
+      "Free Download Manager": 41,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [18.862, 23.215, 20.852, 18.113, 18.142],
-      "AB Download Manager": [27.0, 22.347, 24.403, 20.318, 23.619],
-      "Gopeed": [57.283, 60.652, 56.741, 64.779, 58.87],
-      "Motrix": [44.088, 44.287, 38.515, 39.922, 33.556],
-      "aria2": [45.488, 58.893, 42.092, 39.063, 46.509]
+      "Wormhole": [1.899, 1.858, 1.878, 1.925, 1.976],
+      "IDM": [22.342, 32.69, 33.863, 37.112, 30.607],
+      "Free Download Manager": [37.487, 33.726, 33.409, 50.486, 33.43],
+      "JDownloader": [18.435, 21.162, 19.1, 18.004, 18.883],
+      "AB Download Manager": [19.058, 23.502, 20.742, 22.315, 22.293],
+      "Gopeed": [56.153, 53.58, 47.132, 54.267, 51.821],
+      "Motrix": [33.71, 35.22, 33.739, 34.875, 35.575],
+      "aria2": [52.341, 37.896, 37.246, 36.874, 41.992]
      }
     },
     "Nothing limits the speed, 10 GB": {
-     "disk": 167,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 127,
      "connections": {
-      "Wormhole": 135,
+      "Wormhole": 309,
+      "Free Download Manager": 24,
       "aria2": 3,
       "Gopeed": 19,
       "Motrix": 18,
-      "AB Download Manager": 10
+      "AB Download Manager": 10,
+      "JDownloader": 6,
+      "IDM": 11
      },
      "seconds": {
-      "Wormhole": [90.809, 62.981, 58.359, 58.309, 62.677],
-      "AB Download Manager": [80.132, 79.882, 84.164, null, 80.882],
-      "Gopeed": [164.425, 164.112, 167.587, 163.17, 164.54],
-      "Motrix": [113.361, 114.937, 114.777, 113.315, 114.291],
-      "aria2": [119.514, 117.884, 117.962, 118.275, 117.414]
+      "Wormhole": [89.95, 7.136, 6.685],
+      "IDM": [133.933, 133.359, 125.945],
+      "Free Download Manager": [102.359, null, 114.114],
+      "JDownloader": [60.067, 60.416, 66.169],
+      "AB Download Manager": [76.778, 75.048, 77.587],
+      "Gopeed": [168.859, 160.54, 169.4],
+      "Motrix": [116.548, 115.495, 115.917],
+      "aria2": [130.557, 121.605, 129.183]
      }
     },
     "Linux source code, kernel.org": {
-     "disk": 162,
-     "connections": {},
-     "seconds": {
-      "Wormhole": [0.327, 0.229, 0.282, 0.342, 0.237, 0.24, 0.223, 0.239, 0.19, 0.208, 0.251, 0.23, 0.217, 0.223, 0.462],
-      "AB Download Manager": [1.657, 0.637, 1.508, 1.422, 0.638, 0.611, 0.584, 0.579, 0.588, 0.607, 0.608, 0.601, 0.597, 0.825, 0.608],
-      "Gopeed": [2.242, 1.406, 1.449, 1.571, 1.869, 2.199, 1.852, 1.869, 1.64, 1.719, 1.692, 1.73, 1.876, 2.116, 1.84],
-      "Motrix": [2.096, 2.113, 1.892, 2.103, 1.878, 1.848, 1.89, 1.754, 1.807, 1.826, 1.888, 1.851, 1.825, 1.849, 1.799],
-      "aria2": [2.899, 2.664, 2.434, 2.272, 1.938, 2.322, 2.52, 2.165, 1.936, 2.329, 2.392, 2.436, 2.333, 2.364, 2.157]
-     }
-    },
-    "Go, Google": {
-     "disk": 162,
-     "connections": {},
-     "seconds": {
-      "Wormhole": [0.714, 0.633, 0.752, 0.44, 0.393, 0.452, 0.398, 0.353, 0.405, 0.389, 0.413, 0.394, 0.38, 0.665, 0.766],
-      "AB Download Manager": [1.026, 0.503, 0.78, 0.578, 0.656, 0.701, 0.579, 0.57, 0.659, 0.962, 0.688, 0.714, 0.602, 0.728, 0.691],
-      "Gopeed": [0.453, 0.665, 0.531, 0.553, 0.46, 0.44, 0.451, 0.472, 0.425, 0.438, 0.425, 0.424, 0.424, 0.513, 0.415],
-      "Motrix": [1.35, 1.268, 2.866, 1.227, 1.554, 1.191, 1.143, 1.175, 1.232, 1.372, 1.221, 1.154, 1.214, 1.925, 1.418],
-      "aria2": [1.6, 1.137, 2.2, 1.304, 1.31, 1.091, 1.415, 1.447, 1.336, 1.292, 1.195, 1.361, 1.73, 1.416, 1.326]
-     }
-    },
-    "Firefox, Mozilla": {
-     "disk": 162,
-     "connections": {},
-     "seconds": {
-      "Wormhole": [0.32, 0.373, 0.248, 0.14, 0.474, 0.194, 0.142, 0.215, 0.264, 0.201, 0.393, 0.156, 0.14, 0.145, 0.145],
-      "AB Download Manager": [0.471, 0.351, 0.344, 0.326, 0.314, 0.559, 0.316, 0.375, 0.318, 0.333, 0.523, 0.655, 0.313, 0.36, 0.601],
-      "Gopeed": [0.615, 14.453, 6.247, 0.491, 0.596, 0.872, 0.619, 0.574, 0.452, 0.388, 0.743, 0.639, 0.693, 0.643, 0.739],
-      "Motrix": [1.127, 1.529, 1.628, 0.856, 1.21, 0.773, 0.845, 0.824, 0.831, 1.204, 0.81, 0.813, 0.773, 0.739, 1.124],
-      "aria2": [1.203, 1.814, 1.325, 1.015, 1.059, 1.119, 1.053, 1.105, 1.059, 1.021, 0.893, 1.013, 1.131, 1.066, 1.063]
-     }
-    },
-    "Android Studio, Google, 1.2 GB": {
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
      "disk": 165,
      "connections": {},
      "seconds": {
-      "Wormhole": [4.495, 2.66, 2.174, 2.792, 3.359],
-      "AB Download Manager": [10.087, 20.036, 10.38, 9.407, 11.908],
-      "Gopeed": [9.173, 5.947, 6.096, 5.373, 7.595],
-      "Motrix": [17.649, 15.499, 15.371, 15.862, 16.218],
-      "aria2": [16.925, 18.242, 18.885, 31.105, 21.824]
+      "Wormhole": [0.338, 0.486, 0.241, 0.326, 0.442, 0.249, 0.298, 0.375, 0.275, 0.259, 0.288, 0.315, 0.266, 0.3, 0.304],
+      "IDM": [3.603, 3.51, 3.52, 3.577, 3.715, 3.566, 3.547, 3.685, null, 3.545, 4.214, 3.515, 3.591, 3.589, 3.58],
+      "Free Download Manager": [0.994, 1.472, 1.016, 2.705, 1.031, 0.98, 1.981, 1.127, 1.179, 1.145, 0.972, 1.025, 1.619, 1.084, 1.08],
+      "JDownloader": [3.008, 1.171, 1.094, 2.119, 4.877, 2.217, 2.176, 9.616, 2.002, 2.156, 2.319, 1.206, 2.3, 1.763, 2.181],
+      "AB Download Manager": [1.393, 0.578, 0.479, 0.44, 0.468, 0.475, 0.455, 0.451, 0.433, 0.452, 1.337, 0.44, 0.434, 1.127, 0.44],
+      "Gopeed": [1.888, 1.515, 1.512, 1.465, 1.473, 1.376, 1.755, 1.442, 4.027, 1.914, 2.12, 1.651, 1.525, 1.461, 2.021],
+      "Motrix": [1.97, 2.051, 2.07, 2.017, 2.662, 2.121, 2.06, 2.054, 1.86, 1.792, 2.294, 1.785, 1.772, 2.074, 1.757],
+      "aria2": [2.096, 2.385, 2.456, 2.311, 2.307, 2.498, 2.634, 2.353, 12.272, 2.084, 2.322, 2.101, 2.378, 2.292, 2.789]
+     }
+    },
+    "Go, Google": {
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 165,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.703, 0.616, 0.509, 0.514, 0.753, 0.506, 0.836, 0.395, 0.457, 0.44, 0.541, 0.343, 0.319, 0.34, 0.374],
+      "IDM": [3.975, 3.562, 3.565, 3.566, 3.508, 3.596, 3.441, 3.492, 3.435, 3.845, 3.543, 3.561, 3.415, 3.65, 3.419],
+      "Free Download Manager": [2.253, 2.682, 1.887, 2.027, 1.923, 2.03, 1.953, 1.983, 1.95, 2.104, 1.941, 1.904, 2.05, 1.911, 2.0],
+      "JDownloader": [1.558, 1.97, 2.035, 1.52, 1.486, 1.039, 1.502, 1.496, 1.515, 1.475, 1.509, 0.875, 1.263, 0.875, 1.334],
+      "AB Download Manager": [0.737, 0.835, 0.494, 0.477, 0.784, 0.439, 0.446, 0.403, 0.529, 0.714, 0.448, 0.43, 0.449, 0.389, 0.732],
+      "Gopeed": [0.82, 0.517, 0.518, 0.584, 0.53, 0.545, 0.675, 0.545, 0.557, 0.785, 0.539, 0.546, 0.79, 0.534, 0.843],
+      "Motrix": [1.494, 1.371, 1.659, 1.412, 1.357, 1.468, 1.537, 1.365, 1.402, 1.548, 1.371, 1.362, 1.262, 1.403, 1.359],
+      "aria2": [1.222, 1.851, 2.1, 1.447, 1.405, 1.825, 1.643, 1.312, 1.388, 1.162, 1.291, 1.309, 1.156, 1.413, 1.241]
+     }
+    },
+    "Firefox, Mozilla": {
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 165,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [0.326, 0.245, 0.211, 0.232, 0.245, 0.192, 0.213, 0.216, 0.221, 0.267, 0.189, 0.265, 0.174, 0.285, 0.217],
+      "IDM": [null, 3.372, 3.32, 3.639, 3.275, 3.282, 3.295, 3.278, 3.291, 3.338, 3.341, 3.265, 3.555, 3.521, 3.413],
+      "Free Download Manager": [1.164, 0.904, 1.073, 1.012, 1.011, 1.165, 1.099, 0.847, 1.41, 0.879, 1.048, 0.938, 1.071, 0.836, 1.068],
+      "JDownloader": [0.9, 1.335, 1.274, 1.247, 0.934, 1.219, 1.237, 1.265, 0.944, 0.886, 1.261, 1.237, 1.298, 1.285, 1.045],
+      "AB Download Manager": [0.342, 0.634, 0.26, 0.269, 0.273, 0.234, 1.368, 0.22, 0.265, 0.267, 0.24, 0.248, 0.234, 0.231, 0.256],
+      "Gopeed": [0.683, 0.593, 0.557, 0.913, 0.659, 0.56, 0.935, 0.703, 0.292, 0.452, 0.734, 0.598, 0.749, 0.961, 0.471],
+      "Motrix": [1.295, 1.279, 1.342, 1.472, 1.199, 1.644, 1.116, 1.462, 1.472, 1.543, 1.402, 1.312, 1.297, 1.304, 1.541],
+      "aria2": [1.549, 1.196, 1.246, 1.274, 1.045, 1.22, 1.183, 1.202, 1.089, 1.302, 1.248, 1.259, 1.289, 1.152, 1.191]
+     }
+    },
+    "Android Studio, Google, 1.2 GB": {
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 167,
+     "connections": {},
+     "seconds": {
+      "Wormhole": [2.944, 2.163, 1.989, 1.928, 2.323],
+      "IDM": [7.977, 10.598, 8.102, 16.796, 11.228],
+      "Free Download Manager": [30.82, 31.248, 25.505, 24.025, 25.519],
+      "JDownloader": [8.282, 8.688, 9.732, 13.454, 11.215],
+      "AB Download Manager": [9.844, 20.876, 9.045, 9.254, 8.049],
+      "Gopeed": [8.109, 5.266, 5.805, 6.62, 5.941],
+      "Motrix": [15.568, 16.236, 16.608, 15.294, 13.887],
+      "aria2": [20.649, 17.379, 16.85, 22.649, 22.235]
      }
     }
    },
    "highest": {
     "The site limits each connection": {
-     "disk": 164,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 169,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 301,
+      "Free Download Manager": 29,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 255
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 51
      },
      "seconds": {
-      "Wormhole": [0.499, 0.474, 0.488, 0.488, 0.491],
-      "AB Download Manager": [0.532, 0.509, 0.464, 0.427, 0.429],
-      "Gopeed": [0.987, 1.258, 1.354, 0.984, 0.922],
-      "Motrix": [1.881, 1.921, 1.862, 1.926, 1.486],
-      "aria2": [2.801, 2.876, 2.813, 2.803, 2.864]
+      "Wormhole": [0.531, 0.5, 0.48, 0.482, 0.483],
+      "IDM": [8.445, 7.57, 7.872, 7.325, 7.335],
+      "Free Download Manager": [2.827, 2.78, 2.894, 2.831, 2.834],
+      "JDownloader": [3.85, 3.022, 3.049, 3.067, 2.997],
+      "AB Download Manager": [0.477, 1.43, 0.398, 0.369, 0.363],
+      "Gopeed": [0.69, 0.707, 1.004, 0.808, 1.052],
+      "Motrix": [1.754, 1.361, 1.814, 1.745, 1.713],
+      "aria2": [3.091, 2.781, 2.871, 2.745, 2.684]
      }
     },
     "Same, with a 1 GB file": {
-     "disk": 157,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 144,
      "connections": {
-      "Wormhole": 131,
+      "Wormhole": 308,
+      "Free Download Manager": 31,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 256,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [3.544, 3.402, 3.95, 3.798, 3.316],
-      "AB Download Manager": [11.802, 15.572, 13.958, 44.632, 11.973],
-      "Gopeed": [21.922, 30.091, 25.006, 18.407, 17.238],
-      "Motrix": [11.758, 11.776, 12.573, 11.672, 11.555],
-      "aria2": [26.049, 29.291, 30.622, 25.646, 27.706]
+      "Wormhole": [1.967, 2.081, 2.073, 3.507, 2.004],
+      "IDM": [21.387, 25.034, 21.325, 20.95, 23.915],
+      "Free Download Manager": [26.93, 27.218, 27.137, 26.966, 27.459],
+      "JDownloader": [21.339, 21.551, 21.203, 21.238, 21.397],
+      "AB Download Manager": [28.386, 23.333, 62.367, 22.398, 23.399],
+      "Gopeed": [23.115, 20.829, 56.945, 13.401, 10.463],
+      "Motrix": [16.641, 13.648, 17.579, 16.447, 15.141],
+      "aria2": [27.198, 25.911, 59.657, 26.002, 28.943]
      }
     },
     "Same, with a 3 GB file": {
-     "disk": 150,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 165,
      "connections": {
-      "Wormhole": 131,
+      "Wormhole": 324,
+      "Free Download Manager": 30,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 257
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 51
      },
      "seconds": {
-      "Wormhole": [20.815, 19.166, 20.939, 23.676, 23.717],
-      "AB Download Manager": [50.77, 35.069, 42.607, 35.383, 43.782],
-      "Gopeed": [63.913, 64.27, 61.998, 61.605, 67.614],
-      "Motrix": [42.616, 42.538, 41.69, 40.376, 46.459],
-      "aria2": [84.794, 93.676, 78.699, 79.099, 79.338]
+      "Wormhole": [5.097, 5.07, 5.167, 5.068, 5.105],
+      "IDM": [47.813, 59.27, 59.03, 57.92, 57.103],
+      "Free Download Manager": [80.221, 80.992, 80.218, 80.162, 80.198],
+      "JDownloader": [61.416, 61.172, 61.023, 61.176, 61.127],
+      "AB Download Manager": [28.765, 24.654, 23.223, 23.299, 23.315],
+      "Gopeed": [40.18, 38.895, 41.207, 37.997, 40.709],
+      "Motrix": [36.474, 38.692, 41.847, 36.01, 35.746],
+      "aria2": [78.694, 78.426, 76.569, 78.03, 78.226]
      }
     },
     "Same, with a 10 GB file": {
-     "disk": 155,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 168,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 295,
+      "Free Download Manager": 28,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [61.175, 63.151, 61.122, 62.218, 59.972],
-      "AB Download Manager": [106.712, 104.696, 100.2, 116.296, 99.71],
-      "Gopeed": [186.43, 182.488, 164.285, 180.126, 180.366],
-      "Motrix": [115.695, 121.896, 119.014, 120.274, 116.877],
-      "aria2": [277.039, 250.939, 253.321, 254.114, 253.645]
+      "Wormhole": [79.182, 16.758, 16.595, 16.598, 16.624],
+      "IDM": [185.653, 186.014, 184.842, 186.643, 184.508],
+      "Free Download Manager": [267.212, 268.049, 283.886, 267.351, 266.954],
+      "JDownloader": [201.088, 201.08, 201.05, 201.406, 201.12],
+      "AB Download Manager": [219.719, 224.491, 220.809, 220.594, 226.585],
+      "Gopeed": [166.511, 161.831, 174.956, 161.822, 158.617],
+      "Motrix": [117.879, 116.627, 120.843, 115.89, 118.264],
+      "aria2": [253.448, 251.031, 253.75, 252.796, 250.995]
      }
     },
     "Limit of 1 MB/s per connection": {
-     "disk": 168,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 169,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 293,
+      "Free Download Manager": 36,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 254,
+      "JDownloader": 25,
+      "IDM": 39
      },
      "seconds": {
-      "Wormhole": [1.31, 1.04, 1.04, 1.397, 1.038],
-      "AB Download Manager": [0.767, 0.665, 0.651, null, 2.521],
-      "Gopeed": [0.892, 1.189, 0.903, 1.133, 0.813],
-      "Motrix": [2.581, 2.617, 2.599, 3.0, 2.943],
-      "aria2": [6.472, 6.504, 6.675, 6.449, 6.481]
+      "Wormhole": [1.069, 2.136, 0.943, 0.955, 0.914],
+      "IDM": [10.603, 10.352, 9.718, 10.69, 10.436],
+      "Free Download Manager": [7.154, 8.341, 6.906, 6.882, 7.073],
+      "JDownloader": [10.879, 6.379, 6.252, 6.327, 6.301],
+      "AB Download Manager": [2.66, 0.784, 0.776, 2.627, 0.637],
+      "Gopeed": [2.44, 0.889, 1.167, 0.859, 0.966],
+      "Motrix": [2.75, 2.684, 2.571, 2.639, 2.506],
+      "aria2": [6.5, 6.733, 6.471, 6.455, 6.44]
      }
     },
     "Limit of 10 MB/s per connection, 300 MB": {
-     "disk": 166,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 159,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 294,
+      "Free Download Manager": 30,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 254
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [0.433, 0.427, 0.422, 0.49, 0.441],
-      "AB Download Manager": [5.48, 4.99, 5.484, 3.491, 5.233],
-      "Gopeed": [3.029, 3.535, 3.449, 5.538, 4.291],
-      "Motrix": [3.667, 3.674, 3.598, 3.334, 3.645],
-      "aria2": [3.621, 3.686, 3.732, 5.211, 3.763]
+      "Wormhole": [0.493, 0.498, 0.508, 0.507, 0.499],
+      "IDM": [7.474, 7.682, 7.663, 8.15, 7.446],
+      "Free Download Manager": [2.255, 3.283, 2.457, 2.275, 2.21],
+      "JDownloader": [2.597, 2.67, 2.604, 4.885, 4.005],
+      "AB Download Manager": [3.796, 4.398, 4.568, 3.802, 4.382],
+      "Gopeed": [2.995, 4.618, 3.336, 3.048, 2.992],
+      "Motrix": [4.17, 4.026, 4.449, 3.879, 3.821],
+      "aria2": [3.754, 4.299, 4.359, 4.241, 3.756]
      }
     },
     "Same, with 100 ms delay": {
-     "disk": 152,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 173,
      "connections": {
-      "Wormhole": 131,
-      "aria2": 20,
+      "Wormhole": 312,
+      "Free Download Manager": 27,
+      "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 257
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 51
      },
      "seconds": {
-      "Wormhole": [0.548, 0.547, 0.549, 0.556, 0.599],
-      "AB Download Manager": [1.518, 0.977, 0.568, 0.591, 2.301],
-      "Gopeed": [1.165, 1.093, 1.119, 1.549, 1.494],
-      "Motrix": [2.072, 2.021, 2.018, 1.757, 1.99],
-      "aria2": [3.096, 3.132, 3.041, 3.013, 2.992]
+      "Wormhole": [0.581, 0.577, 0.56, 0.59, 0.589],
+      "IDM": [7.832, 7.866, 8.473, 8.562, 8.354],
+      "Free Download Manager": [4.122, 4.18, 4.173, 3.998, 4.468],
+      "JDownloader": [3.819, 3.412, 3.357, 3.334, 3.555],
+      "AB Download Manager": [0.602, 0.929, 1.004, 2.075, 0.525],
+      "Gopeed": [1.209, 1.218, 1.56, 1.683, 1.212],
+      "Motrix": [1.99, 1.868, 1.99, 1.999, 1.997],
+      "aria2": [3.309, 5.509, 3.011, 2.901, 3.38]
      }
     },
     "Same, with 100 ms delay, 3 GB": {
-     "disk": 168,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 131,
+      "Wormhole": 321,
+      "Free Download Manager": 39,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 257,
+      "JDownloader": 25,
+      "IDM": 51
      },
      "seconds": {
-      "Wormhole": [18.168, 18.037, 18.321, 11.039, 20.271],
-      "AB Download Manager": [53.505, 54.173, 55.527, 54.489, 50.394],
-      "Gopeed": [60.419, 40.382, 41.031, 38.725, 38.997],
-      "Motrix": [34.787, 42.435, 36.135, 35.458, 41.066],
-      "aria2": [78.962, 75.682, 75.844, 76.97, 75.789]
+      "Wormhole": [5.746, 5.699, 5.645, 5.662, 5.671],
+      "IDM": [59.257, 56.628, 57.452, 57.699, 58.797],
+      "Free Download Manager": [81.878, 87.893, 81.926, 81.637, 81.744],
+      "JDownloader": [67.184, 61.594, 61.543, 61.577, 61.519],
+      "AB Download Manager": [115.35, 53.037, 49.395, 53.112, 48.934],
+      "Gopeed": [40.133, 49.369, 38.525, 43.055, 37.985],
+      "Motrix": [37.926, 41.226, 42.872, 43.583, 35.124],
+      "aria2": [79.071, 78.471, 78.595, 78.885, 78.36]
      }
     },
     "Same, and connections keep breaking": {
-     "disk": 137,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 168,
      "connections": {
-      "Wormhole": 139,
-      "aria2": 19,
+      "Wormhole": 307,
+      "Free Download Manager": 34,
+      "aria2": 18,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 251
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [0.489, 0.986, 0.491, 0.486, 0.568],
-      "AB Download Manager": [0.718, 2.24, 2.089, 0.647, 0.662],
-      "Gopeed": [1.27, 0.839, 0.885, 0.873, 0.883],
-      "Motrix": [1.87, 1.845, 1.803, 1.901, 1.858],
-      "aria2": [2.96, 2.77, 2.835, 2.762, 3.11]
+      "Wormhole": [0.592, 0.632, 0.525, 0.599, 0.523],
+      "IDM": [8.059, 7.946, 7.788, 7.561, 7.428],
+      "Free Download Manager": [3.795, 3.734, 3.375, 5.438, 3.692],
+      "JDownloader": [4.408, 4.149, 5.425, 4.061, 3.069],
+      "AB Download Manager": [0.497, 0.419, 0.434, 1.849, 0.41],
+      "Gopeed": [0.822, 1.475, 56.873, 1.662, 1.257],
+      "Motrix": [1.766, 1.755, 2.201, 2.056, 1.832],
+      "aria2": [3.109, 3.39, 2.852, 2.679, 2.813]
      }
     },
     "Same, and connections keep breaking, 3 GB": {
-     "disk": 132,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 168,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 312,
+      "Free Download Manager": 39,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 257
+      "AB Download Manager": 257,
+      "JDownloader": 25,
+      "IDM": 51
      },
      "seconds": {
-      "Wormhole": [11.436, 18.535, 10.344, 18.512, 10.304],
-      "AB Download Manager": [40.267, 43.429, 45.006, 40.701, 41.216],
-      "Gopeed": [43.159, 46.545, 38.152, 39.726, 41.692],
-      "Motrix": [null, null, null, null, null],
-      "aria2": [null, null, null, null, null]
+      "Wormhole": [5.194, 5.193, 5.181, 5.155, 5.226],
+      "IDM": [53.021, 51.046, 50.715, 52.188, 52.026],
+      "Free Download Manager": [158.449, 170.552, 167.696, 174.153, 164.026],
+      "JDownloader": [null, null],
+      "AB Download Manager": [36.134, 30.854, 34.85, 32.482, 33.787],
+      "Gopeed": [44.383, 43.403, 38.848, 41.008, 40.196],
+      "Motrix": [null, null],
+      "aria2": [null, null]
      }
     },
     "Same, and 1 in 5 connections is very slow": {
-     "disk": 159,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 164,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 294,
+      "Free Download Manager": 39,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [0.934, 1.14, 0.746, 1.042, 0.777],
-      "AB Download Manager": [2.254, 2.14, 2.496, 2.14, 2.141],
-      "Gopeed": [3.112, 3.308, 3.128, 2.151, 3.139],
-      "Motrix": [4.557, 4.241, 4.318, 4.278, 4.231],
-      "aria2": [6.908, 6.828, 4.478, 4.337, 4.26]
+      "Wormhole": [0.721, 0.685, 1.382, 0.72, 0.791],
+      "IDM": [9.335, 9.375, 10.747, 9.38, 8.58],
+      "Free Download Manager": [4.406, 4.842, 4.389, 3.816, 3.685],
+      "JDownloader": [20.972, 20.814, 20.862, 21.023, 21.033],
+      "AB Download Manager": [2.262, 2.256, 2.25, 2.195, 2.166],
+      "Gopeed": [3.109, 3.113, 3.151, 10.263, 1.994],
+      "Motrix": [4.266, 4.627, 4.745, 4.214, 4.265],
+      "aria2": [4.699, 6.909, 6.839, 4.442, 4.271]
      }
     },
     "Same, and 1 in 5 connections is very slow, 3 GB": {
-     "disk": 152,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 167,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 311,
+      "Free Download Manager": 39,
       "aria2": 19,
       "Gopeed": 259,
-      "Motrix": 68,
-      "AB Download Manager": 258
+      "Motrix": 67,
+      "AB Download Manager": 254,
+      "JDownloader": 25,
+      "IDM": 51
      },
      "seconds": {
-      "Wormhole": [11.453, 19.794, 12.005, 11.75, 18.022],
-      "AB Download Manager": [33.955, 32.743, 30.617, 30.706, 30.619],
-      "Gopeed": [49.477, 43.414, 42.862, 46.906, 41.322],
-      "Motrix": [45.418, 39.97, 38.168, 37.301, 48.323],
-      "aria2": [92.554, 97.935, 94.21, 94.723, 101.734]
+      "Wormhole": [6.424, 6.489, 6.478, 6.472, 6.497],
+      "IDM": [59.305, 67.942, 62.856, 69.652, 76.131],
+      "Free Download Manager": [100.763, 100.873, 100.636, 106.689, 100.703],
+      "JDownloader": [600.87, 600.823, 600.868, 600.911, 600.91],
+      "AB Download Manager": [41.198, 40.584, 40.453, 40.428, 40.608],
+      "Gopeed": [44.922, 48.269, 58.563, 46.945, 48.026],
+      "Motrix": [37.882, 42.253, 44.456, 35.213, 40.273],
+      "aria2": [108.025, 92.465, 94.526, 92.619, 100.683]
      }
     },
     "Same, and at most 6 connections": {
-     "disk": 158,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 293,
+      "Free Download Manager": 25,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [6.785, 6.841, 6.805, 6.862, 6.809],
-      "AB Download Manager": [41.786, null, 40.425, 40.394, 40.559],
-      "Gopeed": [14.97, 36.341, 9.575, 14.98, 14.967],
-      "Motrix": [9.906, 12.945, 12.468, 18.012, 17.719],
-      "aria2": [8.11, 9.751, 14.173, 7.28, 7.668]
+      "Wormhole": [6.86, 6.904, 6.883, 6.85, 6.801],
+      "IDM": [11.59, 10.425, 10.428, 10.719, 10.464],
+      "Free Download Manager": [7.835, 9.012, 8.048, 7.994, 7.943],
+      "JDownloader": [40.723, 40.852, 48.758, 40.5, 49.158],
+      "AB Download Manager": [41.722, 42.923, 40.593, null, 40.496],
+      "Gopeed": [14.97, 36.395, 9.753, 10.423, 14.969],
+      "Motrix": [12.489, 34.953, 12.483, 9.631, 12.477],
+      "aria2": [7.318, 16.35, 7.773, 8.051, 7.301]
      }
     },
     "Same, and at most 6 connections, 1 GB": {
-     "disk": 159,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 134,
+      "Wormhole": 312,
+      "Free Download Manager": 31,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 257,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [66.723, 66.8, 67.067, 66.743, 66.745],
-      "AB Download Manager": [null, 112.386, null, null, null],
-      "Gopeed": [143.104, 295.744, 105.493, 115.512, 111.088],
-      "Motrix": [368.498, 374.827, 368.529, 368.554, 368.759],
-      "aria2": [76.115, 93.939, 70.7, 75.283, 67.848]
+      "Wormhole": [66.759, 100.053, 66.72, 66.729, 80.203],
+      "IDM": [71.057, 103.681, 71.05, 70.92, 84.281],
+      "Free Download Manager": [75.209, 75.157, 75.161, 75.345, 91.152],
+      "JDownloader": [401.691, 400.461, null, null, null],
+      "AB Download Manager": [null, 113.028, 104.899, null, 106.204],
+      "Gopeed": [76.386, 98.972, 126.694, 133.193, 296.718],
+      "Motrix": [368.529, 368.526, 381.08, 368.535, 368.553],
+      "aria2": [72.362, 75.175, 174.924, 75.137, 83.475]
      }
     },
     "Your own connection is the limit (100 Mbit/s)": {
-     "disk": 84,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 164,
      "connections": {
-      "Wormhole": 132,
-      "aria2": 19,
+      "Wormhole": 299,
+      "Free Download Manager": 31,
+      "aria2": 20,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 255,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [8.02, 8.012, 8.001, 8.014, 8.007],
-      "AB Download Manager": [7.999, 8.385, 9.322, 9.247, 8.13],
-      "Gopeed": [8.683, 8.02, 8.017, 8.016, 8.02],
-      "Motrix": [8.78, 8.523, 8.573, 8.384, 8.559],
-      "aria2": [8.087, 8.056, 8.045, 8.042, 8.055]
+      "Wormhole": [8.022, 8.034, 8.076, 8.032, 8.017],
+      "IDM": [11.715, 12.0, 11.83, 11.842, 12.019],
+      "Free Download Manager": [8.716, 9.028, 9.055, 8.836, 9.027],
+      "JDownloader": [8.312, 8.308, 8.261, 8.284, 8.285],
+      "AB Download Manager": [8.004, 7.987, 8.02, 14.542, 7.989],
+      "Gopeed": [8.209, 8.039, 8.039, 14.603, 8.125],
+      "Motrix": [8.327, 8.361, 8.487, 8.685, 8.433],
+      "aria2": [8.069, 8.07, 8.989, 8.158, 8.072]
      }
     },
     "Same, and the server is far away": {
-     "disk": 138,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 134,
-      "aria2": 19,
+      "Wormhole": 275,
+      "Free Download Manager": 30,
+      "aria2": 20,
       "Gopeed": 259,
-      "Motrix": 67,
-      "AB Download Manager": 258
+      "Motrix": 66,
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 51
      },
      "seconds": {
-      "Wormhole": [8.442, 8.453, 8.464, 8.385, 9.214],
-      "AB Download Manager": [8.473, 8.58, 9.894, 8.171, 8.153],
-      "Gopeed": [9.25, 9.397, 9.261, 9.587, 9.385],
-      "Motrix": [8.89, 8.972, 8.704, 8.981, 8.727],
-      "aria2": [9.026, 9.233, 9.344, 10.05, 8.993]
+      "Wormhole": [8.442, 8.308, 8.294, 8.306, 8.293],
+      "IDM": [12.11, 12.165, 12.405, 12.192, 12.135],
+      "Free Download Manager": [9.109, 8.662, 9.159, 8.644, 8.581],
+      "JDownloader": [9.16, 9.191, 9.128, 9.119, 9.09],
+      "AB Download Manager": [9.238, 8.269, 8.688, 8.92, 9.246],
+      "Gopeed": [9.206, 9.396, 9.259, 20.62, 9.251],
+      "Motrix": [9.306, 8.781, 8.8, 11.694, 8.816],
+      "aria2": [8.85, 8.897, 8.899, 8.815, 8.844]
      }
     },
     "Your own connection is the limit (1 Gbit/s), 1 GB": {
-     "disk": 165,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 140,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 308,
+      "Free Download Manager": 30,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [8.222, 7.98, 7.983, 8.139, 7.99],
-      "AB Download Manager": [11.116, 11.949, 44.898, 12.916, 11.931],
-      "Gopeed": [16.783, 11.879, 11.479, 11.978, 11.511],
-      "Motrix": [15.87, 17.311, 17.823, 13.022, 17.862],
-      "aria2": [15.655, 15.961, 15.643, 15.992, 16.652]
+      "Wormhole": [7.985, 8.056, 7.988, 7.991, 8.059],
+      "IDM": [12.529, 13.371, 13.076, 14.165, 12.801],
+      "Free Download Manager": [8.3, 8.275, 8.381, 8.324, 19.25],
+      "JDownloader": [9.346, 8.539, 14.337, 8.604, 9.621],
+      "AB Download Manager": [21.243, 15.777, 43.134, 12.503, 13.831],
+      "Gopeed": [32.839, 41.13, 78.458, 43.674, 15.09],
+      "Motrix": [27.039, 19.423, 20.644, 17.99, 16.304],
+      "aria2": [34.077, 23.935, 21.036, 17.787, 17.661]
      }
     },
     "Your own connection is the limit (1 Gbit/s), 10 GB": {
-     "disk": 163,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 166,
      "connections": {
-      "Wormhole": 133,
+      "Wormhole": 306,
+      "Free Download Manager": 31,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 254
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [84.335, 80.323, 80.293, 80.155, 80.233],
-      "AB Download Manager": [150.455, 147.195, 152.006, 150.497, 143.985],
-      "Gopeed": [161.359, 159.057, 159.14, 158.109, 163.147],
-      "Motrix": [141.919, 142.79, 141.847, 145.41, 147.743],
-      "aria2": [201.913, 167.84, 175.881, 168.106, 165.75]
+      "Wormhole": [101.716, 80.013, 80.0, 80.151, 79.988],
+      "IDM": [141.168, 143.985, 140.636, 173.253, 137.516],
+      "Free Download Manager": [83.821, 83.871, 85.5, 84.013, 82.911],
+      "JDownloader": [83.611, 84.659, 87.999, 84.48, 85.347],
+      "AB Download Manager": [123.166, 122.704, 119.392, 118.03, 119.289],
+      "Gopeed": [161.685, 158.686, 156.629, 158.159, 163.168],
+      "Motrix": [142.199, 139.752, 141.576, 142.859, 142.173],
+      "aria2": [174.871, 161.156, 162.594, 167.412, 165.143]
      }
     },
     "Nothing limits the speed, 1 GB": {
-     "disk": 162,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 170,
      "connections": {
-      "Wormhole": 133,
+      "Wormhole": 287,
+      "Free Download Manager": 31,
       "aria2": 19,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 256,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [1.23, 0.76, 0.759, 0.672, 1.434],
-      "AB Download Manager": [16.228, 14.487, 16.205, 29.273, 12.99],
-      "Gopeed": [10.101, 13.268, 11.077, 10.013, 10.272],
-      "Motrix": [13.359, 13.4, 13.076, 13.698, 13.324],
-      "aria2": [13.665, 19.843, 16.198, 13.337, 12.938]
+      "Wormhole": [1.168, 1.172, 1.277, 1.169, 1.192],
+      "IDM": [6.69, 9.038, 10.936, 5.72, 5.664],
+      "Free Download Manager": [13.712, 8.404, 17.78, 7.984, 7.564],
+      "JDownloader": [6.724, 9.161, 7.641, 6.928, 6.474],
+      "AB Download Manager": [17.576, 15.863, 40.596, 16.101, 18.002],
+      "Gopeed": [54.502, 11.994, 70.761, 49.261, 12.538],
+      "Motrix": [13.378, 13.382, 12.275, 11.562, 12.575],
+      "aria2": [17.364, 15.209, 15.852, 13.878, 13.289]
      }
     },
     "Nothing limits the speed, 3 GB": {
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
      "disk": 166,
      "connections": {
-      "Wormhole": 132,
-      "aria2": 19,
+      "Wormhole": 294,
+      "Free Download Manager": 45,
+      "aria2": 20,
       "Gopeed": 259,
       "Motrix": 67,
-      "AB Download Manager": 258
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [13.799, 1.672, 1.603, 1.676, 1.64],
-      "AB Download Manager": [31.445, 29.128, 29.741, 28.253, 26.902],
-      "Gopeed": [35.853, 42.023, 44.349, 43.926, 39.797],
-      "Motrix": [46.751, 35.902, 40.019, 35.597, 36.446],
-      "aria2": [41.956, 38.615, 44.208, 38.475, 41.772]
+      "Wormhole": [1.732, 1.674, 1.67, 1.767, 1.682],
+      "IDM": [37.189, 35.285, 37.459, 37.262, 18.72],
+      "Free Download Manager": [25.504, 24.111, 21.89, 26.137, 24.409],
+      "JDownloader": [17.524, 19.365, 17.666, 18.822, 18.426],
+      "AB Download Manager": [24.387, 24.673, 24.335, 24.752, 21.796],
+      "Gopeed": [68.403, 36.267, 37.989, 42.522, 37.159],
+      "Motrix": [35.678, 39.443, 35.86, 34.325, 34.254],
+      "aria2": [39.039, 34.608, 37.922, 37.387, 38.489]
      }
     },
     "Nothing limits the speed, 10 GB": {
-     "disk": 167,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 168,
      "connections": {
-      "Wormhole": 132,
+      "Wormhole": 305,
+      "Free Download Manager": 33,
       "aria2": 19,
       "Gopeed": 259,
-      "Motrix": 67,
-      "AB Download Manager": 258
+      "Motrix": 66,
+      "AB Download Manager": 258,
+      "JDownloader": 25,
+      "IDM": 35
      },
      "seconds": {
-      "Wormhole": [79.885, 63.54, 60.606, 59.672, 58.827],
-      "AB Download Manager": [104.71, 90.726, 103.702, 99.43, 104.325],
-      "Gopeed": [147.757, 149.36, 156.193, 167.639, 147.219],
-      "Motrix": [116.523, 116.144, 117.629, 117.651, 116.452],
-      "aria2": [127.485, 130.044, 124.948, 122.917, 114.416]
+      "Wormhole": [64.359, 6.183, 7.316, 6.35, 6.609],
+      "IDM": [134.387, 123.968, 119.576, 148.127, 135.441],
+      "Free Download Manager": [112.948, 96.226, 91.371, 100.593, 107.282],
+      "JDownloader": [59.525, 58.497, 61.877, 59.364, 71.97],
+      "AB Download Manager": [114.615, null, 286.575, 119.352, 115.885],
+      "Gopeed": [180.584, 154.465, 161.833, 153.939, 157.949],
+      "Motrix": [117.626, 116.127, 118.06, 118.92, 123.059],
+      "aria2": [227.893, 130.15, 135.88, 132.083, 133.034]
      }
     },
     "Linux source code, kernel.org": {
-     "disk": 166,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 163,
      "connections": {},
      "seconds": {
-      "Wormhole": [0.718, 0.629, 1.114, 0.588, 0.688, 0.569, 0.581, 0.625, 0.614, 0.65, 0.596, 0.589, 0.975, 0.625, 0.594],
-      "AB Download Manager": [4.405, 4.307, 3.393, 3.305, 3.53, 3.159, 3.431, 11.218, 3.427, 3.87, 3.642, 3.35, 4.884, 5.081, 3.932],
-      "Gopeed": [1.895, 2.539, 2.735, 1.836, 1.747, 1.774, 2.666, 1.908, 1.779, 1.866, 1.821, 1.853, 2.622, 2.87, 2.722],
-      "Motrix": [3.004, 2.695, 2.815, 2.782, 2.668, 2.597, 2.607, 7.343, 2.764, 2.865, 2.806, 2.839, 2.618, 2.945, 3.278],
-      "aria2": [2.792, 2.577, 2.525, 2.487, 2.4, 2.416, 2.473, 2.42, 2.516, 2.403, 2.41, 2.476, 2.553, 2.401, 2.491]
+      "Wormhole": [0.492, 0.496, 0.476, 0.419, 0.439, 0.511, 0.417, 0.526, 0.354, 0.464, 0.432, 0.44, 0.353, 0.508, 0.357],
+      "IDM": [3.86, 3.816, 4.391, 4.436, 3.856, 3.88, 4.237, null, 3.798, 4.434, 3.767, 3.851, 3.92, 3.844, 3.86],
+      "Free Download Manager": [1.255, 1.187, 1.226, 1.266, 1.253, 1.13, 1.802, 1.651, 1.354, 1.347, 1.377, 1.192, 1.138, 1.179, 1.156],
+      "JDownloader": [3.347, 5.215, 7.449, 4.442, 7.352, 5.284, 7.538, 4.496, 4.591, 5.382, 7.389, 8.259, 7.401, 5.273, 5.195],
+      "AB Download Manager": [5.921, 4.357, 4.615, 4.947, 3.049, 6.674, 11.547, 11.476, 3.42, 2.017, 5.25, 1.842, 4.408, 2.114, 11.462],
+      "Gopeed": [2.656, 1.636, 2.441, 1.629, 2.222, 21.506, 1.634, 2.022, 1.631, 1.615, 1.753, 1.615, 1.543, 1.555, 1.555],
+      "Motrix": [3.174, 3.548, 4.482, 2.522, 3.272, 5.03, 2.655, 3.63, 3.463, 3.56, 3.032, 3.939, 3.818, 4.239, 3.229],
+      "aria2": [2.567, 2.496, 2.368, 2.364, 3.116, 2.4, 2.341, 2.295, 2.363, 2.422, 2.391, 2.465, 2.413, 2.415, 2.4]
      }
     },
     "Go, Google": {
-     "disk": 166,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 163,
      "connections": {},
      "seconds": {
-      "Wormhole": [0.966, 0.929, 0.777, 0.825, 0.699, 0.886, 0.791, 0.731, 0.684, 0.81, 1.069, 0.744, 0.756, 0.688, 0.773],
-      "AB Download Manager": [7.264, 24.15, 14.209, 5.947, 5.486, 4.852, 6.017, 6.673, 6.295, 4.867, 4.43, 2.865, 4.91, 6.118, 6.326],
-      "Gopeed": [1.017, 0.909, 0.902, 1.006, 0.844, 0.905, 0.94, 0.964, 0.918, 0.879, 0.902, 0.863, 0.985, 0.888, 0.921],
-      "Motrix": [2.462, 2.575, 3.5, 2.263, 2.868, 1.591, 1.718, 2.585, 2.616, 2.573, 1.761, 1.723, 1.731, 2.595, 2.636],
-      "aria2": [2.22, 1.634, 1.5, 1.825, 1.89, 1.308, 1.632, 1.713, 1.756, 1.4, 1.395, 1.474, 1.62, 1.709, 1.623]
+      "Wormhole": [2.243, 0.776, 0.82, 0.657, 0.946, 1.359, 0.663, 0.668, 1.537, 0.904, 0.875, 1.337, 0.676, 0.768, 0.798],
+      "IDM": [4.34, 3.648, 4.041, 4.265, 3.64, 3.984, 3.664, 3.763, 3.804, 3.565, 3.471, 3.834, 3.515, 3.724, 3.589],
+      "Free Download Manager": [2.104, 1.94, 2.356, 1.968, 1.885, 2.013, 1.977, 2.038, 1.962, 2.07, 1.827, 1.943, 1.992, 1.949, 1.956],
+      "JDownloader": [3.216, 3.225, 3.222, 3.133, 3.084, 3.289, 3.13, 3.233, 3.203, 3.145, 3.126, 3.089, 3.308, 3.139, 3.112],
+      "AB Download Manager": [2.678, 7.793, 10.279, 2.527, 2.421, 4.136, 2.488, 4.218, 4.229, 2.004, 2.422, 3.985, 2.422, 3.943, 2.344],
+      "Gopeed": [1.178, 0.727, 0.819, 0.658, 0.699, 0.776, 0.6, 0.858, 0.955, 0.895, 0.8, 0.88, 0.734, 0.737, 0.72],
+      "Motrix": [2.583, 2.305, 2.171, 2.413, 2.507, 2.699, 2.176, 2.26, 2.335, 2.19, 2.157, 2.467, 2.144, 2.169, 2.131],
+      "aria2": [1.807, 1.491, 8.3, 1.41, 1.454, 1.66, 1.658, 1.475, 1.603, 1.725, 1.493, 1.756, 1.611, 1.473, 1.579]
      }
     },
     "Firefox, Mozilla": {
-     "disk": 166,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 163,
      "connections": {},
      "seconds": {
-      "Wormhole": [0.826, 0.537, 0.526, 0.573, 0.561, 0.532, 0.446, 0.572, 0.534, 0.711, 0.546, 0.557, 0.782, 0.539, 0.533],
-      "AB Download Manager": [1.91, 0.733, 3.072, 1.601, 0.714, 0.659, 0.851, 1.223, 0.776, 2.494, 2.481, 0.752, 1.438, 1.056, 0.703],
-      "Gopeed": [1.087, 1.341, 1.127, 1.089, 1.008, 1.315, 1.327, 1.072, 1.013, 0.975, 1.008, 1.124, 0.927, 0.9, 1.005],
-      "Motrix": [2.665, 1.147, 1.1, 1.093, 2.535, 1.091, 0.926, 1.111, 1.016, 2.557, 1.055, 1.023, 1.013, 1.019, 2.437],
-      "aria2": [1.387, 1.151, 1.289, 1.328, 1.088, 1.031, 1.347, 1.373, 1.123, 1.089, 1.139, 1.038, 1.413, 1.053, 1.045]
+      "Wormhole": [0.55, 0.303, 0.2, 0.276, 0.318, 0.4, 0.499, 0.327, 0.398, 0.435, 0.427, 0.413, 0.388, 0.405, 0.759],
+      "IDM": [null, 3.493, 3.737, 3.362, 3.612, 3.493, 3.449, 3.555, 3.527, 3.425, 3.445, 3.466, 3.418, 3.422, 3.458],
+      "Free Download Manager": [1.126, 1.258, 0.862, 1.159, 0.881, 0.972, 1.499, 0.94, 1.401, 1.287, 1.111, 0.871, 0.883, 1.617, 1.171],
+      "JDownloader": [2.028, 2.173, 2.862, 2.833, 2.958, 2.807, 2.852, 2.619, 2.854, 2.864, 2.978, 2.707, 3.016, 2.903, 2.901],
+      "AB Download Manager": [0.7, 1.804, 0.938, 0.918, 1.296, 2.869, 0.804, 2.081, 0.752, 1.009, 1.555, 2.005, 0.611, 0.672, 0.969],
+      "Gopeed": [1.103, 0.829, 0.839, 0.789, 0.686, 0.89, 1.136, 0.88, 1.159, 1.14, 0.928, 1.266, 0.92, 0.809, 1.13],
+      "Motrix": [3.252, 3.183, 3.106, 3.176, 3.317, 3.223, 3.324, 3.257, 3.391, 3.25, 3.106, 2.852, 3.241, 3.339, 3.441],
+      "aria2": [1.194, 1.222, 1.111, 1.124, 1.163, 1.203, 1.296, 1.227, 1.224, 1.072, 1.12, 1.246, 1.162, 1.152, 1.239]
      }
     },
     "Android Studio, Google, 1.2 GB": {
-     "disk": 165,
+     "run": 52901911015,
+     "date": "2026-12-31",
+     "versions": {
+      "Wormhole": "0.4.0, commit c2d8132",
+      "AB Download Manager": "1.12.0",
+      "Gopeed": "2.0.0",
+      "Motrix": "2.7.2",
+      "aria2": "1.37.0",
+      "IDM": "6.43.21.8",
+      "Free Download Manager": "6.38.0.7290",
+      "JDownloader": "2, revision 50639"
+     },
+     "disk": 167,
      "connections": {},
      "seconds": {
-      "Wormhole": [5.257, 5.07, 4.065, 8.716, 4.407],
-      "AB Download Manager": [88.837, 58.225, 55.26, 52.846, 47.572],
-      "Gopeed": [8.554, 8.763, 5.753, 5.23, 9.77],
-      "Motrix": [19.995, 17.471, 17.227, 17.479, 17.857],
-      "aria2": [21.225, 21.4, 21.776, 21.666, 21.237]
+      "Wormhole": [2.6, 2.08, 2.284, 2.021, 2.027],
+      "IDM": [10.147, 9.084, 9.105, 11.549, 11.314],
+      "Free Download Manager": [38.674, 45.033, 44.031, 50.052, 47.536],
+      "JDownloader": [10.631, 22.393, 8.439, 21.837, 21.558],
+      "AB Download Manager": [57.571, 52.292, 133.792, 56.1, 52.336],
+      "Gopeed": [5.728, 5.4, 6.734, 5.563, 6.308],
+      "Motrix": [17.116, 17.373, 18.013, 19.306, 17.355],
+      "aria2": [19.932, 20.241, 48.434, 20.75, 20.739]
      }
     }
    }

@@ -1,141 +1,213 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 928 782" width="928" height="782" role="img" font-family="Segoe UI, system-ui, sans-serif" font-size="13">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 928 1070" width="928" height="1070" role="img" font-family="Segoe UI, system-ui, sans-serif" font-size="13">
 <title>Download times of Wormhole and other download managers. docs/BENCHMARKS.md has the same figures.</title>
-<rect width="928" height="782" rx="8" fill="#161616"/>
+<rect width="928" height="1070" rx="8" fill="#161616"/>
 <text x="24" y="34" fill="#a3a3a3">Seconds to finish the download, shorter is better. Each group has its own scale, starting at zero.</text>
 <text x="24" y="72" font-weight="600" fill="#ececec">Site limits each connection, 1 GB</text>
 <text x="166" y="103.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M176 92h22.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-22.4z"/>
-<text x="210.4" y="103.5" font-weight="600" fill="#ececec">3.5 s</text>
+<path fill="#d98d6b" d="M176 92h11.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-11.7z"/>
+<text x="199.7" y="103.5" font-weight="600" fill="#ececec">2.1 s</text>
 <text x="166" y="127.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M176 116h83.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-83.4z"/>
-<text x="271.4" y="127.5" fill="#a3a3a3">11.8 s</text>
-<text x="166" y="151.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M176 140h99.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-99.8z"/>
-<text x="287.8" y="151.5" fill="#a3a3a3">14.0 s</text>
-<text x="166" y="175.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M176 164h159.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-159.0z"/>
-<text x="347.0" y="175.5" fill="#a3a3a3">21.9 s</text>
-<text x="166" y="199.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M176 188h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="390.0" y="199.5" fill="#a3a3a3">27.7 s</text>
-<path stroke="#363636" d="M175.5 88V206"/>
+<path fill="#6b6b6b" d="M176 116h120.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-120.6z"/>
+<text x="308.6" y="127.5" fill="#a3a3a3">16.4 s</text>
+<text x="166" y="151.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
+<path fill="#6b6b6b" d="M176 140h153.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-153.8z"/>
+<text x="341.8" y="151.5" fill="#a3a3a3">20.8 s</text>
+<text x="166" y="175.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M176 164h157.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-157.6z"/>
+<text x="345.6" y="175.5" fill="#a3a3a3">21.3 s</text>
+<text x="166" y="199.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M176 188h158.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-158.0z"/>
+<text x="346.0" y="199.5" fill="#a3a3a3">21.4 s</text>
+<text x="166" y="223.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M176 212h173.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-173.2z"/>
+<text x="361.2" y="223.5" fill="#a3a3a3">23.4 s</text>
+<text x="166" y="247.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M176 236h201.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-201.5z"/>
+<text x="389.5" y="247.5" fill="#a3a3a3">27.1 s</text>
+<text x="166" y="271.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M176 260h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="390.0" y="271.5" fill="#a3a3a3">27.2 s</text>
+<path stroke="#363636" d="M175.5 88V278"/>
 <text x="484" y="72" font-weight="600" fill="#ececec">Site limits each connection, 3 GB</text>
 <text x="626" y="103.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M636 92h50.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-50.4z"/>
-<text x="698.4" y="103.5" font-weight="600" fill="#ececec">20.9 s</text>
-<text x="626" y="127.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M636 116h106.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-106.4z"/>
-<text x="754.4" y="127.5" fill="#a3a3a3">42.5 s</text>
-<text x="626" y="151.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M636 140h106.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-106.6z"/>
-<text x="754.6" y="151.5" fill="#a3a3a3">42.6 s</text>
+<path fill="#d98d6b" d="M636 92h9.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-9.1z"/>
+<text x="657.1" y="103.5" font-weight="600" fill="#ececec">5.1 s</text>
+<text x="626" y="127.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M636 116h55.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-55.9z"/>
+<text x="703.9" y="127.5" fill="#a3a3a3">23.3 s</text>
+<text x="626" y="151.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
+<path fill="#6b6b6b" d="M636 140h89.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-89.7z"/>
+<text x="737.7" y="151.5" fill="#a3a3a3">36.5 s</text>
 <text x="626" y="175.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M636 164h161.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-161.9z"/>
-<text x="809.9" y="175.5" fill="#a3a3a3">63.9 s</text>
-<text x="626" y="199.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M636 188h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="850.0" y="199.5" fill="#a3a3a3">79.3 s</text>
-<path stroke="#363636" d="M635.5 88V206"/>
-<text x="24" y="252" font-weight="600" fill="#ececec">Site limits each connection, 10 GB</text>
-<text x="166" y="283.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M176 272h45.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-45.7z"/>
-<text x="233.7" y="283.5" font-weight="600" fill="#ececec">61.2 s</text>
-<text x="166" y="307.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M176 296h81.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-81.0z"/>
-<text x="269.0" y="307.5" fill="#a3a3a3">104.7 s</text>
-<text x="166" y="331.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M176 320h92.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-92.7z"/>
-<text x="280.7" y="331.5" fill="#a3a3a3">119.0 s</text>
-<text x="166" y="355.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M176 344h142.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-142.5z"/>
-<text x="330.5" y="355.5" fill="#a3a3a3">180.4 s</text>
-<text x="166" y="379.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M176 368h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="390.0" y="379.5" fill="#a3a3a3">253.6 s</text>
-<path stroke="#363636" d="M175.5 268V386"/>
-<text x="484" y="252" font-weight="600" fill="#ececec">Same, 1 in 5 connections very slow, 3 GB</text>
-<text x="626" y="283.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M636 272h22.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-22.1z"/>
-<text x="670.1" y="283.5" font-weight="600" fill="#ececec">12.0 s</text>
-<text x="626" y="307.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M636 296h62.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-62.8z"/>
-<text x="710.8" y="307.5" fill="#a3a3a3">30.7 s</text>
-<text x="626" y="331.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M636 320h82.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-82.9z"/>
-<text x="730.9" y="331.5" fill="#a3a3a3">40.0 s</text>
-<text x="626" y="355.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M636 344h90.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-90.4z"/>
-<text x="738.4" y="355.5" fill="#a3a3a3">43.4 s</text>
-<text x="626" y="379.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M636 368h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="850.0" y="379.5" fill="#a3a3a3">94.7 s</text>
-<path stroke="#363636" d="M635.5 268V386"/>
-<text x="24" y="432" font-weight="600" fill="#ececec">Your own line is the limit (1 Gbit/s), 10 GB</text>
-<text x="166" y="463.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M176 452h94.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-94.4z"/>
-<text x="282.4" y="463.5" font-weight="600" fill="#ececec">80.3 s</text>
-<text x="166" y="487.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M176 476h171.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-171.0z"/>
-<text x="359.0" y="487.5" fill="#a3a3a3">142.8 s</text>
-<text x="166" y="511.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M176 500h180.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-180.4z"/>
-<text x="368.4" y="511.5" fill="#a3a3a3">150.5 s</text>
-<text x="166" y="535.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M176 524h191.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-191.0z"/>
-<text x="379.0" y="535.5" fill="#a3a3a3">159.1 s</text>
-<text x="166" y="559.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M176 548h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="390.0" y="559.5" fill="#a3a3a3">168.1 s</text>
-<path stroke="#363636" d="M175.5 448V566"/>
-<text x="484" y="432" font-weight="600" fill="#ececec">Nothing limits the speed, 3 GB</text>
-<text x="626" y="463.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M636 452h4.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-4.2z"/>
-<text x="652.2" y="463.5" font-weight="600" fill="#ececec">1.7 s</text>
-<text x="626" y="487.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M636 476h138.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-138.8z"/>
-<text x="786.8" y="487.5" fill="#a3a3a3">29.1 s</text>
-<text x="626" y="511.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M636 500h174.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-174.7z"/>
-<text x="822.7" y="511.5" fill="#a3a3a3">36.4 s</text>
-<text x="626" y="535.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M636 524h200.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-200.8z"/>
-<text x="848.8" y="535.5" fill="#a3a3a3">41.8 s</text>
-<text x="626" y="559.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M636 548h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="850.0" y="559.5" fill="#a3a3a3">42.0 s</text>
-<path stroke="#363636" d="M635.5 448V566"/>
-<text x="24" y="612" font-weight="600" fill="#ececec">Nothing limits the speed, 10 GB</text>
-<text x="166" y="643.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M176 632h79.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-79.6z"/>
-<text x="267.6" y="643.5" font-weight="600" fill="#ececec">60.6 s</text>
-<text x="166" y="667.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M176 656h139.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-139.0z"/>
-<text x="327.0" y="667.5" fill="#a3a3a3">103.7 s</text>
-<text x="166" y="691.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M176 680h156.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-156.7z"/>
-<text x="344.7" y="691.5" fill="#a3a3a3">116.5 s</text>
-<text x="166" y="715.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M176 704h168.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-168.3z"/>
-<text x="356.3" y="715.5" fill="#a3a3a3">124.9 s</text>
-<text x="166" y="739.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M176 728h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="390.0" y="739.5" fill="#a3a3a3">149.4 s</text>
-<path stroke="#363636" d="M175.5 628V746"/>
-<text x="484" y="612" font-weight="600" fill="#ececec">Real site: Google, 1.2 GB</text>
-<text x="626" y="643.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
-<path fill="#d98d6b" d="M636 632h14.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-14.9z"/>
-<text x="662.9" y="643.5" font-weight="600" fill="#ececec">5.1 s</text>
-<text x="626" y="667.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
-<path fill="#6b6b6b" d="M636 656h27.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-27.9z"/>
-<text x="675.9" y="667.5" fill="#a3a3a3">8.6 s</text>
-<text x="626" y="691.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
-<path fill="#6b6b6b" d="M636 680h61.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-61.2z"/>
-<text x="709.2" y="691.5" fill="#a3a3a3">17.5 s</text>
-<text x="626" y="715.5" text-anchor="end" fill="#a3a3a3">aria2</text>
-<path fill="#6b6b6b" d="M636 704h75.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-75.8z"/>
-<text x="723.8" y="715.5" fill="#a3a3a3">21.4 s</text>
-<text x="626" y="739.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
-<path fill="#6b6b6b" d="M636 728h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
-<text x="850.0" y="739.5" fill="#a3a3a3">55.3 s</text>
-<path stroke="#363636" d="M635.5 628V746"/>
+<path fill="#6b6b6b" d="M636 164h99.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-99.2z"/>
+<text x="747.2" y="175.5" fill="#a3a3a3">40.2 s</text>
+<text x="626" y="199.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M636 188h144.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-144.7z"/>
+<text x="792.7" y="199.5" fill="#a3a3a3">57.9 s</text>
+<text x="626" y="223.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M636 212h153.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-153.1z"/>
+<text x="801.1" y="223.5" fill="#a3a3a3">61.2 s</text>
+<text x="626" y="247.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M636 236h196.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-196.9z"/>
+<text x="844.9" y="247.5" fill="#a3a3a3">78.2 s</text>
+<text x="626" y="271.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M636 260h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="850.0" y="271.5" fill="#a3a3a3">80.2 s</text>
+<path stroke="#363636" d="M635.5 88V278"/>
+<text x="24" y="324" font-weight="600" fill="#ececec">Site limits each connection, 10 GB</text>
+<text x="166" y="355.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
+<path fill="#d98d6b" d="M176 344h8.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-8.8z"/>
+<text x="196.8" y="355.5" font-weight="600" fill="#ececec">16.6 s</text>
+<text x="166" y="379.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
+<path fill="#6b6b6b" d="M176 368h86.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-86.8z"/>
+<text x="274.8" y="379.5" fill="#a3a3a3">117.9 s</text>
+<text x="166" y="403.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
+<path fill="#6b6b6b" d="M176 392h120.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-120.7z"/>
+<text x="308.7" y="403.5" fill="#a3a3a3">161.8 s</text>
+<text x="166" y="427.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M176 416h139.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-139.0z"/>
+<text x="327.0" y="427.5" fill="#a3a3a3">185.7 s</text>
+<text x="166" y="451.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M176 440h150.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-150.9z"/>
+<text x="338.9" y="451.5" fill="#a3a3a3">201.1 s</text>
+<text x="166" y="475.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M176 464h166.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-166.1z"/>
+<text x="354.1" y="475.5" fill="#a3a3a3">220.8 s</text>
+<text x="166" y="499.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M176 488h190.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-190.8z"/>
+<text x="378.8" y="499.5" fill="#a3a3a3">252.8 s</text>
+<text x="166" y="523.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M176 512h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="390.0" y="523.5" fill="#a3a3a3">267.4 s</text>
+<path stroke="#363636" d="M175.5 340V530"/>
+<text x="484" y="324" font-weight="600" fill="#ececec">Same, 1 in 5 connections very slow, 3 GB</text>
+<text x="626" y="355.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
+<path fill="#d98d6b" d="M636 344h1.1a1.1104465192138064 1.1104465192138064 0 0 1 1.1104465192138064 1.1104465192138064v11.779106961572387a1.1104465192138064 1.1104465192138064 0 0 1 -1.1104465192138064 1.1104465192138064h-1.1z"/>
+<text x="646.2" y="355.5" font-weight="600" fill="#ececec">6.5 s</text>
+<text x="626" y="379.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
+<path fill="#6b6b6b" d="M636 368h9.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-9.8z"/>
+<text x="657.8" y="379.5" fill="#a3a3a3">40.3 s</text>
+<text x="626" y="403.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M636 392h9.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-9.9z"/>
+<text x="657.9" y="403.5" fill="#a3a3a3">40.6 s</text>
+<text x="626" y="427.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
+<path fill="#6b6b6b" d="M636 416h12.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-12.5z"/>
+<text x="660.5" y="427.5" fill="#a3a3a3">48.0 s</text>
+<text x="626" y="451.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M636 440h19.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-19.3z"/>
+<text x="667.3" y="451.5" fill="#a3a3a3">67.9 s</text>
+<text x="626" y="475.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M636 464h28.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-28.4z"/>
+<text x="676.4" y="475.5" fill="#a3a3a3">94.5 s</text>
+<text x="626" y="499.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M636 488h30.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-30.5z"/>
+<text x="678.5" y="499.5" fill="#a3a3a3">100.8 s</text>
+<text x="626" y="523.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M636 512h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="850.0" y="523.5" fill="#a3a3a3">600.9 s</text>
+<path stroke="#363636" d="M635.5 340V530"/>
+<text x="24" y="576" font-weight="600" fill="#ececec">Your own line is the limit (1 Gbit/s), 10 GB</text>
+<text x="166" y="607.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
+<path fill="#d98d6b" d="M176 596h95.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-95.8z"/>
+<text x="283.8" y="607.5" font-weight="600" fill="#ececec">80.0 s</text>
+<text x="166" y="631.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M176 620h100.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-100.6z"/>
+<text x="288.6" y="631.5" fill="#a3a3a3">83.9 s</text>
+<text x="166" y="655.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M176 644h101.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-101.6z"/>
+<text x="289.6" y="655.5" fill="#a3a3a3">84.7 s</text>
+<text x="166" y="679.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M176 668h144.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-144.9z"/>
+<text x="332.9" y="679.5" fill="#a3a3a3">119.4 s</text>
+<text x="166" y="703.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M176 692h172.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-172.1z"/>
+<text x="360.1" y="703.5" fill="#a3a3a3">141.2 s</text>
+<text x="166" y="727.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
+<path fill="#6b6b6b" d="M176 716h173.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-173.3z"/>
+<text x="361.3" y="727.5" fill="#a3a3a3">142.2 s</text>
+<text x="166" y="751.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
+<path fill="#6b6b6b" d="M176 740h193.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-193.9z"/>
+<text x="381.9" y="751.5" fill="#a3a3a3">158.7 s</text>
+<text x="166" y="775.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M176 764h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="390.0" y="775.5" fill="#a3a3a3">165.1 s</text>
+<path stroke="#363636" d="M175.5 592V782"/>
+<text x="484" y="576" font-weight="600" fill="#ececec">Nothing limits the speed, 3 GB</text>
+<text x="626" y="607.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
+<path fill="#d98d6b" d="M636 596h5.1a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-5.1z"/>
+<text x="653.1" y="607.5" font-weight="600" fill="#ececec">1.7 s</text>
+<text x="626" y="631.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M636 620h95.9a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-95.9z"/>
+<text x="743.9" y="631.5" fill="#a3a3a3">18.4 s</text>
+<text x="626" y="655.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M636 644h128.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-128.2z"/>
+<text x="776.2" y="655.5" fill="#a3a3a3">24.4 s</text>
+<text x="626" y="679.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M636 668h128.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-128.4z"/>
+<text x="776.4" y="679.5" fill="#a3a3a3">24.4 s</text>
+<text x="626" y="703.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
+<path fill="#6b6b6b" d="M636 692h189.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-189.5z"/>
+<text x="837.5" y="703.5" fill="#a3a3a3">35.7 s</text>
+<text x="626" y="727.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M636 716h197.7a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-197.7z"/>
+<text x="845.7" y="727.5" fill="#a3a3a3">37.2 s</text>
+<text x="626" y="751.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M636 740h201.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-201.6z"/>
+<text x="849.6" y="751.5" fill="#a3a3a3">37.9 s</text>
+<text x="626" y="775.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
+<path fill="#6b6b6b" d="M636 764h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="850.0" y="775.5" fill="#a3a3a3">38.0 s</text>
+<path stroke="#363636" d="M635.5 592V782"/>
+<text x="24" y="828" font-weight="600" fill="#ececec">Nothing limits the speed, 10 GB</text>
+<text x="166" y="859.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
+<path fill="#d98d6b" d="M176 848h4.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-4.6z"/>
+<text x="192.6" y="859.5" font-weight="600" fill="#ececec">6.6 s</text>
+<text x="166" y="883.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M176 872h73.6a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-73.6z"/>
+<text x="261.6" y="883.5" fill="#a3a3a3">59.5 s</text>
+<text x="166" y="907.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M176 896h127.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-127.2z"/>
+<text x="315.2" y="907.5" fill="#a3a3a3">100.6 s</text>
+<text x="166" y="931.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M176 920h149.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-149.4z"/>
+<text x="337.4" y="931.5" fill="#a3a3a3">117.6 s</text>
+<text x="166" y="955.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
+<path fill="#6b6b6b" d="M176 944h150.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-150.0z"/>
+<text x="338.0" y="955.5" fill="#a3a3a3">118.1 s</text>
+<text x="166" y="979.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M176 968h169.5a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-169.5z"/>
+<text x="357.5" y="979.5" fill="#a3a3a3">133.0 s</text>
+<text x="166" y="1003.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M176 992h171.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-171.3z"/>
+<text x="359.3" y="1003.5" fill="#a3a3a3">134.4 s</text>
+<text x="166" y="1027.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
+<path fill="#6b6b6b" d="M176 1016h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="390.0" y="1027.5" fill="#a3a3a3">157.9 s</text>
+<path stroke="#363636" d="M175.5 844V1034"/>
+<text x="484" y="828" font-weight="600" fill="#ececec">Real site: Google, 1.2 GB</text>
+<text x="626" y="859.5" text-anchor="end" font-weight="600" fill="#ececec">Wormhole</text>
+<path fill="#d98d6b" d="M636 848h3.8a3.8188948306595365 3.8188948306595365 0 0 1 3.8188948306595365 3.8188948306595365v6.362210338680927a3.8188948306595365 3.8188948306595365 0 0 1 -3.8188948306595365 3.8188948306595365h-3.8z"/>
+<text x="651.6" y="859.5" font-weight="600" fill="#ececec">2.1 s</text>
+<text x="626" y="883.5" text-anchor="end" fill="#a3a3a3">Gopeed</text>
+<path fill="#6b6b6b" d="M636 872h17.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-17.0z"/>
+<text x="665.0" y="883.5" fill="#a3a3a3">5.7 s</text>
+<text x="626" y="907.5" text-anchor="end" fill="#a3a3a3">IDM</text>
+<path fill="#6b6b6b" d="M636 896h33.3a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-33.3z"/>
+<text x="681.3" y="907.5" fill="#a3a3a3">10.1 s</text>
+<text x="626" y="931.5" text-anchor="end" fill="#a3a3a3">Motrix</text>
+<path fill="#6b6b6b" d="M636 920h59.8a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-59.8z"/>
+<text x="707.8" y="931.5" fill="#a3a3a3">17.4 s</text>
+<text x="626" y="955.5" text-anchor="end" fill="#a3a3a3">aria2</text>
+<path fill="#6b6b6b" d="M636 944h72.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-72.2z"/>
+<text x="720.2" y="955.5" fill="#a3a3a3">20.7 s</text>
+<text x="626" y="979.5" text-anchor="end" fill="#a3a3a3">JDownloader</text>
+<path fill="#6b6b6b" d="M636 968h75.2a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-75.2z"/>
+<text x="723.2" y="979.5" fill="#a3a3a3">21.6 s</text>
+<text x="626" y="1003.5" text-anchor="end" fill="#a3a3a3">Free Download Manager</text>
+<path fill="#6b6b6b" d="M636 992h161.4a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-161.4z"/>
+<text x="809.4" y="1003.5" fill="#a3a3a3">45.0 s</text>
+<text x="626" y="1027.5" text-anchor="end" fill="#a3a3a3">AB Download Manager</text>
+<path fill="#6b6b6b" d="M636 1016h202.0a4 4 0 0 1 4 4v6a4 4 0 0 1 -4 4h-202.0z"/>
+<text x="850.0" y="1027.5" fill="#a3a3a3">56.1 s</text>
+<path stroke="#363636" d="M635.5 844V1034"/>
 </svg>

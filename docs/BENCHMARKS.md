@@ -1,87 +1,91 @@
 # Benchmarks
 
-## Against other open-source programs
-Measured with Wormhole 0.4.0. AB Download Manager, Gopeed, Motrix and aria2 were measured on GitHub's computers on 29 December 2026, once as they are after installing and once with the most connections their settings allow. Wormhole kept its normal settings both times. All programs were already open, as they are in daily use.
+## Against seven other download managers
+Measured on 31 December 2026 on GitHub's computers, with Wormhole 0.5.0, IDM 6.43 (trial), Free Download Manager (FDM) 6.38, JDownloader 2, AB Download Manager 1.12.0, Gopeed 2.0.0, Motrix 2.7.2 and aria2 1.37.0. The others were measured once as they are after installing and once with the most connections their settings allow. Wormhole kept its normal settings both times. All programs were already open, as they are in daily use.
 
-- **As installed:** Wormhole was fastest in 22 of 25 tests, level in 2 and behind in 1.
-- **Others at their maximum of 64 to 256 connections:** Wormhole was fastest in 21 of 25 tests, level in 3 and behind in 1.
-- **Where it is behind:** on a full line with a distant server, AB Download Manager is up to 0.3 s faster. With 100 MB files from sites that limit each connection, its 256 connections can finish sooner than Wormhole's 128. With 256, Wormhole was faster in 2 of 11 tests, slower in 3 and about equal in the rest, so it stays at 128.
+- **As installed:** Wormhole was fastest in 21 of 25 tests, level in 4 and behind in none.
+- **Others at their maximum of 15 to 256 connections:** Wormhole was fastest in 20 of 25 tests, level in 2 and behind in 3.
+- **Where it is behind:** with 100 MB files from sites that limit each connection, AB Download Manager with 256 connections was 0.1 to 0.2 s faster in 3 tests.
+- **Files of 1 GB or more:** Wormhole was fastest in all 13 tests, with both settings.
 - **A full line:** no program can go faster than the line, so differences there are small.
-- **3 GB files vary:** they took Wormhole between 2 and 23 s without a limit, depending on when Windows begins writing to the disk.
+
+**Free memory matters.** Wormhole collects a file in memory if it fits in three quarters of what is free, and Windows writes it to the disk in the background. 10 GB needs about 13 GB free, and the test computers have 16 GB in all. In each of the four 10 GB tests without a full line, one run took 64 to 90 s instead of 7 to 17 s. That is the speed of the disk, so there was probably too little free memory at that moment. The median hides these runs; the single results show them. On a PC with less free memory, expect the speed of the disk for such files.
+
+**What "finished" means.** The complete file can be opened, for every program. Windows may still be writing it to the disk, as with many programs. For Wormhole that took about 18 s with 3 GB and about a minute with 10 GB on these computers. If the power fails in that time, the file can be damaged.
 
 **As installed**
 
 <!-- running default, written by scripts/benchmark.py -->
-| 100 MB file, unless noted | Wormhole | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
-|---|---|---|---|---|---|---|
-| The site limits each connection to 2.5 MB/s | **0.50 s** | 5.00 s | 2.52 s | 2.73 s | 40.0 s | 161 MB/s |
-| Same, 1 GB | **3.41 s** | 50.0 s | 25.0 s | 28.4 s | 400.0 s | 148 MB/s |
-| Same, 3 GB | **24.6 s** | 150.0 s | 75.0 s | 75.4 s | not finished | 130 MB/s |
-| Same, 10 GB | **58.6 s** | 500.0 s | 250.0 s | 250.5 s | not finished | 166 MB/s |
-| Limit of 1 MB/s per connection | **1.04 s** | 12.5 s | 6.26 s | 6.36 s | 100.0 s | 166 MB/s |
-| Limit of 10 MB/s per connection, 300 MB | **0.42 s** | 3.79 s | 2.80 s | 3.57 s | 30.0 s | 167 MB/s |
-| Limit of 2.5 MB/s, and 100 ms delay | **0.57 s** | 5.22 s | 2.98 s | 2.93 s | 40.1 s | 168 MB/s |
-| Same, 3 GB | **11.1 s** | 150.2 s | 75.5 s | 75.6 s | not finished | 49 MB/s |
-| Limit of 2.5 MB/s, and connections keep breaking | **0.52 s** | 7.00 s † | 3.52 s | 2.77 s | not finished | 170 MB/s |
-| Same, 3 GB | **18.9 s** | 239.4 s | 139.0 s | not finished | not finished | 164 MB/s |
-| Limit of 2.5 MB/s, and 1 in 5 connections is very slow | **0.79 s** | 11.0 s | 5.97 s | 25.2 s | 40.0 s † | 166 MB/s |
-| Same, 3 GB | **23.6 s** | 200.3 s | 94.9 s | 107.6 s | not finished | 119 MB/s |
-| Limit of 2.5 MB/s, and at most 6 connections | **6.84 s** | 7.54 s | 10.4 s | 27.6 s | 40.0 s | 163 MB/s |
-| Same, 1 GB | **66.7 s** | 67.9 s | 90.8 s | 75.1 s | 400.0 s | 164 MB/s |
-| Your own connection is the limit (100 Mbit/s) | **8.02 s** | **7.99 s** | 8.04 s | 8.08 s | 8.52 s | 137 MB/s |
-| Same, and the server is far away | 8.43 s | **8.30 s** | 9.34 s | 9.02 s | 9.15 s | 124 MB/s |
-| Your own connection is the limit (1 Gbit/s), 1 GB | **7.97 s** | 10.3 s | 13.9 s | 18.3 s | 14.6 s | 164 MB/s |
-| Same, 10 GB | **80.2 s** | 101.0 s | 193.1 s | 140.1 s | 161.1 s | 94 MB/s |
-| Nothing limits the speed, 1 GB | **0.48 s** | 8.08 s | 14.3 s | 12.6 s | 14.1 s | 156 MB/s |
-| Same, 3 GB | **18.9 s** | 23.6 s | 58.9 s | 39.9 s | 45.5 s | 167 MB/s |
-| Same, 10 GB | **62.7 s** | 80.5 s † | 164.4 s | 114.3 s | 118.0 s | 167 MB/s |
-| Real site: kernel.org, 148 MB | **0.24 s** | 0.61 s | 1.84 s | 1.85 s | 2.33 s | 162 MB/s |
-| Real site: Google, 87 MB | **0.41 s** | 0.69 s | **0.45 s** | 1.23 s | 1.34 s | 162 MB/s |
-| Real site: Mozilla, 73 MB | **0.20 s** | 0.35 s | 0.64 s | 0.84 s | 1.06 s | 162 MB/s |
-| Real site: Google, 1.2 GB | **2.79 s** | 10.4 s | 6.10 s | 15.9 s | 18.9 s | 165 MB/s |
+| 100 MB file, unless noted | Wormhole | IDM | FDM | JDownloader | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
+|---|---|---|---|---|---|---|---|---|---|
+| The site limits each connection to 2.5 MB/s | **0.57 s** | 8.84 s | 2.87 s | 40.0 s | 5.00 s | 2.51 s | 2.69 s | 40.0 s | 166 MB/s |
+| Same, 1 GB | **1.94 s** | 54.8 s | 27.0 s | 400.0 s | 50.0 s | 25.0 s | 26.9 s | 400.0 s | 129 MB/s |
+| Same, 3 GB | **5.16 s** | 173.8 s | 81.0 s | not finished | 150.0 s | 75.2 s | 75.4 s | not finished | 120 MB/s |
+| Same, 10 GB | **16.9 s** | 568.4 s | 268.7 s | not finished | 500.7 s | 250.6 s | 250.5 s | not finished | 151 MB/s |
+| Limit of 1 MB/s per connection | **0.87 s** | 16.3 s | 6.98 s | 100.0 s | 12.5 s | 6.26 s | 6.36 s | 100.0 s | 97 MB/s |
+| Limit of 10 MB/s per connection, 300 MB | **0.50 s** | 7.88 s | 2.49 s | 30.1 s | 3.80 s | 2.64 s | 3.90 s | 30.7 s | 163 MB/s |
+| Limit of 2.5 MB/s, and 100 ms delay | **0.59 s** | 9.21 s | 4.19 s | 40.2 s | 5.28 s | 2.98 s | 2.94 s | 40.1 s | 168 MB/s |
+| Same, 3 GB | **5.62 s** | 162.9 s | 81.9 s | not finished | 150.2 s | 75.5 s | 78.5 s | not finished | 164 MB/s |
+| Limit of 2.5 MB/s, and connections keep breaking | **0.59 s** | 9.09 s | 3.46 s | not finished | 7.04 s | 3.58 s | 2.69 s | not finished | 167 MB/s |
+| Same, 3 GB | **5.22 s** | 157.1 s | 169.1 s | not finished | 245.7 s | 140.2 s | not finished | not finished | 167 MB/s |
+| Limit of 2.5 MB/s, and 1 in 5 connections is very slow | **0.78 s** | 10.3 s | 4.52 s | not finished | 11.0 s | 5.82 s | 25.2 s | 40.0 s † | 161 MB/s |
+| Same, 3 GB | **6.52 s** | 213.5 s | 101.3 s | not finished | 200.4 s | 93.9 s | 113.2 s | not finished | 165 MB/s |
+| Limit of 2.5 MB/s, and at most 6 connections | **6.86 s** | 10.3 s | 7.99 s | 40.1 s | 8.69 s † | 15.0 s | 27.4 s † | 40.0 s | 169 MB/s |
+| Same, 1 GB | **66.8 s** | 70.8 s | 72.7 s | 400.1 s | 67.9 s | 76.6 s | 88.1 s | 400.0 s | 167 MB/s |
+| Your own connection is the limit (100 Mbit/s) | **8.01 s** | 11.1 s | 8.81 s | 8.12 s | 8.11 s | **8.06 s** | **8.05 s** | 8.62 s | 171 MB/s |
+| Same, and the server is far away | **8.32 s** | 12.4 s | 8.81 s | 8.98 s | **8.29 s** | 9.15 s | 8.71 s | 8.98 s | 166 MB/s |
+| Your own connection is the limit (1 Gbit/s), 1 GB | **7.98 s** | 12.7 s | 8.34 s | 8.69 s | 10.2 s | 14.6 s | 18.2 s | 17.8 s | 166 MB/s |
+| Same, 10 GB | **80.1 s** | 152.1 s | 83.7 s † | 87.2 s | 102.3 s | 179.7 s | 140.8 s | 147.7 s | 169 MB/s |
+| Nothing limits the speed, 1 GB | **0.70 s** | 8.31 s | 13.2 s | 8.96 s | 6.71 s | 10.8 s | 12.1 s | 14.5 s | 157 MB/s |
+| Same, 3 GB | **1.90 s** | 32.7 s | 33.7 s | 18.9 s | 22.3 s | 53.6 s | 34.9 s | 37.9 s | 167 MB/s |
+| Same, 10 GB | **7.14 s** | 133.4 s | 108.2 s † | 60.4 s | 76.8 s | 168.9 s | 115.9 s | 129.2 s | 127 MB/s |
+| Real site: kernel.org, 148 MB | **0.30 s** | 3.58 s † | 1.08 s | 2.18 s | 0.46 s | 1.52 s | 2.05 s | 2.35 s | 165 MB/s |
+| Real site: Google, 87 MB | **0.51 s** | 3.56 s | 1.98 s | 1.50 s | **0.48 s** | 0.55 s | 1.40 s | 1.39 s | 165 MB/s |
+| Real site: Mozilla, 73 MB | **0.22 s** | 3.33 s † | 1.05 s | 1.24 s | **0.26 s** | 0.66 s | 1.34 s | 1.22 s | 165 MB/s |
+| Real site: Google, 1.2 GB | **2.16 s** | 10.6 s | 25.5 s | 9.73 s | 9.25 s | 5.94 s | 15.6 s | 20.6 s | 167 MB/s |
 <!-- end -->
 
 <details>
 <summary><b>With the most connections each program allows</b></summary>
 
 <!-- running highest, written by scripts/benchmark.py -->
-| 100 MB file, unless noted | Wormhole | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
-|---|---|---|---|---|---|---|
-| The site limits each connection to 2.5 MB/s | **0.49 s** | **0.46 s** | 0.99 s | 1.88 s | 2.81 s | 164 MB/s |
-| Same, 1 GB | **3.54 s** | 14.0 s | 21.9 s | 11.8 s | 27.7 s | 157 MB/s |
-| Same, 3 GB | **20.9 s** | 42.6 s | 63.9 s | 42.5 s | 79.3 s | 150 MB/s |
-| Same, 10 GB | **61.2 s** | 104.7 s | 180.4 s | 119.0 s | 253.6 s | 155 MB/s |
-| Limit of 1 MB/s per connection | 1.04 s | **0.72 s †** | 0.90 s | 2.62 s | 6.48 s | 168 MB/s |
-| Limit of 10 MB/s per connection, 300 MB | **0.43 s** | 5.23 s | 3.54 s | 3.65 s | 3.73 s | 166 MB/s |
-| Limit of 2.5 MB/s, and 100 ms delay | **0.55 s** | 0.98 s | 1.17 s | 2.02 s | 3.04 s | 152 MB/s |
-| Same, 3 GB | **18.2 s** | 54.2 s | 40.4 s | 36.1 s | 75.8 s | 168 MB/s |
-| Limit of 2.5 MB/s, and connections keep breaking | **0.49 s** | 0.72 s | 0.88 s | 1.86 s | 2.83 s | 137 MB/s |
-| Same, 3 GB | **11.4 s** | 41.2 s | 41.7 s | not finished | not finished | 132 MB/s |
-| Limit of 2.5 MB/s, and 1 in 5 connections is very slow | **0.93 s** | 2.14 s | 3.13 s | 4.28 s | 4.48 s | 159 MB/s |
-| Same, 3 GB | **12.0 s** | 30.7 s | 43.4 s | 40.0 s | 94.7 s | 152 MB/s |
-| Limit of 2.5 MB/s, and at most 6 connections | **6.81 s** | 40.5 s † | 15.0 s | 12.9 s | 8.11 s | 158 MB/s |
-| Same, 1 GB | **66.7 s** | 112.4 s † | 115.5 s | 368.6 s | 75.3 s | 159 MB/s |
-| Your own connection is the limit (100 Mbit/s) | **8.01 s** | 8.38 s | **8.02 s** | 8.56 s | **8.05 s** | 84 MB/s |
-| Same, and the server is far away | **8.45 s** | **8.47 s** | 9.38 s | 8.89 s | 9.23 s | 138 MB/s |
-| Your own connection is the limit (1 Gbit/s), 1 GB | **7.99 s** | 11.9 s | 11.9 s | 17.3 s | 16.0 s | 165 MB/s |
-| Same, 10 GB | **80.3 s** | 150.5 s | 159.1 s | 142.8 s | 168.1 s | 163 MB/s |
-| Nothing limits the speed, 1 GB | **0.76 s** | 16.2 s | 10.3 s | 13.4 s | 13.7 s | 162 MB/s |
-| Same, 3 GB | **1.67 s** | 29.1 s | 42.0 s | 36.4 s | 41.8 s | 166 MB/s |
-| Same, 10 GB | **60.6 s** | 103.7 s | 149.4 s | 116.5 s | 124.9 s | 167 MB/s |
-| Real site: kernel.org, 148 MB | **0.62 s** | 3.64 s | 1.90 s | 2.81 s | 2.48 s | 166 MB/s |
-| Real site: Google, 87 MB | **0.78 s** | 6.02 s | 0.91 s | 2.57 s | 1.63 s | 166 MB/s |
-| Real site: Mozilla, 73 MB | **0.55 s** | 1.06 s | 1.07 s | 1.09 s | 1.14 s | 166 MB/s |
-| Real site: Google, 1.2 GB | **5.07 s** | 55.3 s | 8.55 s | 17.5 s | 21.4 s | 165 MB/s |
+| 100 MB file, unless noted | Wormhole | IDM | FDM | JDownloader | AB Download Manager | Gopeed | Motrix | aria2 | Disk |
+|---|---|---|---|---|---|---|---|---|---|
+| The site limits each connection to 2.5 MB/s | 0.48 s | 7.57 s | 2.83 s | 3.05 s | **0.40 s** | 0.81 s | 1.75 s | 2.78 s | 169 MB/s |
+| Same, 1 GB | **2.07 s** | 21.4 s | 27.1 s | 21.3 s | 23.4 s | 20.8 s | 16.4 s | 27.2 s | 144 MB/s |
+| Same, 3 GB | **5.10 s** | 57.9 s | 80.2 s | 61.2 s | 23.3 s | 40.2 s | 36.5 s | 78.2 s | 165 MB/s |
+| Same, 10 GB | **16.6 s** | 185.7 s | 267.4 s | 201.1 s | 220.8 s | 161.8 s | 117.9 s | 252.8 s | 168 MB/s |
+| Limit of 1 MB/s per connection | 0.95 s | 10.4 s | 7.07 s | 6.33 s | **0.78 s** | 0.97 s | 2.64 s | 6.47 s | 169 MB/s |
+| Limit of 10 MB/s per connection, 300 MB | **0.50 s** | 7.66 s | 2.27 s | 2.67 s | 4.38 s | 3.05 s | 4.03 s | 4.24 s | 159 MB/s |
+| Limit of 2.5 MB/s, and 100 ms delay | **0.58 s** | 8.35 s | 4.17 s | 3.41 s | 0.93 s | 1.22 s | 1.99 s | 3.31 s | 173 MB/s |
+| Same, 3 GB | **5.67 s** | 57.7 s | 81.9 s | 61.6 s | 53.0 s | 40.1 s | 41.2 s | 78.6 s | 166 MB/s |
+| Limit of 2.5 MB/s, and connections keep breaking | 0.59 s | 7.79 s | 3.73 s | 4.15 s | **0.43 s** | 1.48 s | 1.83 s | 2.85 s | 168 MB/s |
+| Same, 3 GB | **5.19 s** | 52.0 s | 167.7 s | not finished | 33.8 s | 41.0 s | not finished | not finished | 168 MB/s |
+| Limit of 2.5 MB/s, and 1 in 5 connections is very slow | **0.72 s** | 9.38 s | 4.39 s | 21.0 s | 2.25 s | 3.11 s | 4.27 s | 4.70 s | 164 MB/s |
+| Same, 3 GB | **6.48 s** | 67.9 s | 100.8 s | 600.9 s | 40.6 s | 48.0 s | 40.3 s | 94.5 s | 167 MB/s |
+| Limit of 2.5 MB/s, and at most 6 connections | **6.86 s** | 10.5 s | 7.99 s | 40.9 s | 41.2 s † | 15.0 s | 12.5 s | 7.77 s | 166 MB/s |
+| Same, 1 GB | **66.8 s** | 71.1 s | 75.2 s | 401.1 s † | 106.2 s † | 126.7 s | 368.5 s | 75.2 s | 166 MB/s |
+| Your own connection is the limit (100 Mbit/s) | **8.03 s** | 11.8 s | 9.03 s | 8.29 s | **8.00 s** | 8.12 s | 8.43 s | 8.07 s | 164 MB/s |
+| Same, and the server is far away | **8.31 s** | 12.2 s | 8.66 s | 9.13 s | 8.92 s | 9.26 s | 8.82 s | 8.85 s | 166 MB/s |
+| Your own connection is the limit (1 Gbit/s), 1 GB | **7.99 s** | 13.1 s | 8.32 s | 9.35 s | 15.8 s | 41.1 s | 19.4 s | 21.0 s | 140 MB/s |
+| Same, 10 GB | **80.0 s** | 141.2 s | 83.9 s | 84.7 s | 119.4 s | 158.7 s | 142.2 s | 165.1 s | 166 MB/s |
+| Nothing limits the speed, 1 GB | **1.17 s** | 6.69 s | 8.40 s | 6.93 s | 17.6 s | 49.3 s | 12.6 s | 15.2 s | 170 MB/s |
+| Same, 3 GB | **1.68 s** | 37.2 s | 24.4 s | 18.4 s | 24.4 s | 38.0 s | 35.7 s | 37.9 s | 166 MB/s |
+| Same, 10 GB | **6.61 s** | 134.4 s | 100.6 s | 59.5 s | 117.6 s † | 157.9 s | 118.1 s | 133.0 s | 168 MB/s |
+| Real site: kernel.org, 148 MB | **0.44 s** | 3.86 s † | 1.25 s | 5.28 s | 4.62 s | 1.63 s | 3.55 s | 2.40 s | 163 MB/s |
+| Real site: Google, 87 MB | **0.82 s** | 3.72 s | 1.97 s | 3.15 s | 2.68 s | **0.78 s** | 2.26 s | 1.60 s | 163 MB/s |
+| Real site: Mozilla, 73 MB | **0.40 s** | 3.46 s † | 1.13 s | 2.85 s | 0.97 s | 0.92 s | 3.25 s | 1.19 s | 163 MB/s |
+| Real site: Google, 1.2 GB | **2.08 s** | 10.1 s | 45.0 s | 21.6 s | 56.1 s | 5.73 s | 17.4 s | 20.7 s | 167 MB/s |
 <!-- end -->
 
-AB Download Manager 256, Gopeed 256, Motrix 64, aria2 16. Wormhole 128, its normal setting.
+IDM 32, FDM 15, JDownloader 20, AB Download Manager 256, Gopeed 256, Motrix 64, aria2 16. As installed, they use 8, 15, 1, 8, 16, 16 and 1. Wormhole tunes itself: normally up to 128, and up to 256 for long downloads from sites that limit each connection.
 
 </details>
 
 <details>
 <summary><b>When starting the program counts too</b></summary>
 
-This is how earlier results were measured. AB Download Manager has no command line, so it was already open and has an advantage here. Wormhole was fastest in 20 of 25 tests, level in 2 and behind in 3 with the others as installed, and fastest in 20 of 25 tests, level in 1 and behind in 4 with the others at their maximum.
+These are older results from 29 December 2026, with Wormhole 0.4.0 and without IDM, FDM and JDownloader. AB Download Manager has no command line, so it was already open and has an advantage here. Wormhole was fastest in 20 of 25 tests, level in 2 and behind in 3 with the others as installed, and fastest in 20 of 25 tests, level in 1 and behind in 4 with the others at their maximum.
 
 **As installed**
 
@@ -149,44 +153,22 @@ This is how earlier results were measured. AB Download Manager has no command li
 
 </details>
 
-Median of 5 runs, or 15 for the smaller files from real sites. The fastest is bold, and so is anything within 0.05 s of it. "Not finished" means that the program gave up or needed longer than 4 to 15 minutes, depending on the size. † Some runs did not finish, and the median leaves them out. "Disk" is how fast that computer's disk could write. [All single results](benchmarks-ci.json), and the [workflow](../.github/workflows/benchmark.yml) that anybody can run again in a copy of this repository. Motrix was measured through the aria2 it contains, with the options of its profiles.
-
-A download counts as finished when the complete file is ready to open. Wormhole hands over files of up to 4 GB while Windows is still writing them to the disk, like many programs. Larger files go straight to the disk.
-
-## Against IDM, FDM, JDownloader and aria2
-Wormhole was the fastest in all 11 tests. They were made with Wormhole 0.1.0 and 0.2.0 and have not been repeated since.
-
-| 100 MB file, unless noted | Wormhole | aria2 | FDM | JDownloader | IDM |
-|---|---|---|---|---|---|
-| The site limits each connection to 2.5 MB/s | **1.9 s** | 2.7 s | 3.1 s | 3.1 s | 7.9 s |
-| Same, with a 1 GB file | **5.3 s** | 25.6 s | 27.0 s | 21.5 s | 20.8 s |
-| Same, with a 3 GB file | **11.6 s** | 75.5 s | 80.3 s | 61.5 s | 48.4 s |
-| Same, with 100 ms delay | **2.3 s** | 2.9 s | 4.2 s | 3.5 s | 8.7 s |
-| Same, and connections keep breaking | **1.9 s** | 2.7 s | 3.9 s | 4.1 s | 8.1 s |
-| Same, and 1 in 5 connections is very slow | **2.2 s** | 4.3 s | 4.7 s | 21.0 s | 9.6 s |
-| Same, and at most 6 connections | **7.1 s** | 7.7 s | 10.2 s | 42.0 s | 10.7 s |
-| Your own connection is the limit (100 Mbit/s) | **8.1 s** | 8.4 s | 9.3 s | 8.3 s | 12.3 s |
-| Same, at 1 Gbit/s with a 1 GB file | **8.0 s** | 8.8 s | 8.4 s | 8.7 s | 12.6 s |
-| Nothing limits the speed, 1 GB file | **1.0 s** | 4.5 s | 2.4 s | 2.1 s | 8.5 s |
-| Nothing limits the speed, 3 GB file | **2.6 s** | 13.3 s | 18.3 s | 4.5 s | 21.3 s |
+Median of 5 runs, of 15 for the smaller files from real sites, and of 3 for 10 GB as installed. The fastest is bold, and so is anything within 0.05 s of it. "Not finished" means that the program gave up or needed longer than 4 to 15 minutes, depending on the size; after two such failures it was not tried again in that test. † Some runs did not finish, and the median leaves them out. "Disk" is how fast that computer's disk could write.
 
 ### How it was measured
-- On 27 December 2026, with aria2 1.37.0, FDM 6.37, JDownloader 2 and IDM 6.43 (trial), on a Ryzen 7 7730U with Windows 11.
-- The rows with a 3 GB file, with your own connection as the limit and without a limit were measured with Wormhole 0.2.0, the others with 0.1.0.
-- Each figure is the median of 5 runs. The programs took turns, and the contents of every finished file were checked.
-- Each program was set to its own maximum of connections per file: aria2 16, FDM 15, JDownloader 20, IDM 32. Wormhole ran with its normal settings, from the command line.
-- The server ran on the same PC and imitated these limits, so that all programs met the same conditions. These are not measurements of real websites, where results vary.
-- The test server did not say yet that it can send parts of a file (`Accept-Ranges`). The programs used their full number of connections all the same, as their times with 3 GB show, but some may start a little faster with it.
-- Before each download in the newer tests there was a pause, because the SSD is fast only for the first few GB.
-- IDM did not finish 2 of its 55 downloads within the time limit (90 s, or 250 s for 3 GB). We do not know why, and left them out of its medians.
-- FDM varied a lot with 3 GB and no limit, from 6.8 to 21.6 s.
-- JDownloader deliberately waits between connections once a site has refused some, which explains its time with at most 6 connections.
+- The programs took turns, and the contents of every finished file were checked.
+- Except for the real sites, the server ran on the same computer and imitated the limits, so that all programs met the same conditions.
+- After each download there was a pause, so that Windows could finish writing the previous file.
+- The time starts when a program is told to begin. JDownloader inspects a link first, and that is not counted.
+- Motrix was measured through the aria2 it contains, with the options of its profiles.
+- JDownloader uses one connection after installing, which explains its times there. It also waits between connections once a site has refused some.
 
-[All single results](benchmarks.json) are in the repository. To repeat the test, [build Wormhole](../CONTRIBUTING.md) and follow the notes at the top of [`scripts/compare.py`](../scripts/compare.py).
+[All single results](benchmarks-ci.json), and the [workflow](../.github/workflows/benchmark.yml) that anybody can run again in a copy of this repository: `python scripts/benchmark.py run`. An [earlier comparison](benchmarks.json) with IDM, FDM, JDownloader and aria2 used Wormhole 0.1 and 0.2 on another PC.
 
 ## Why Wormhole is faster
-- **More connections when they help.** It adds connections while the speed keeps rising, up to 128. IDM, FDM, JDownloader and aria2 stop at 15 to 32. This is the main reason for the lead with large files.
+- **More connections when they help.** It adds connections while the speed keeps rising, up to 256. IDM, FDM, JDownloader and aria2 stop at 15 to 32.
+- **The disk does not hold it up.** Windows slows down programs that write faster than the disk. Wormhole fills the file through memory instead, if there is enough of it.
 - **Slow connections do not hold it up.** It replaces them, and gives their remaining work to faster ones.
-- **It starts quickly.** It begins with 16 connections. IDM began with one and added more over several seconds.
+- **It starts quickly.** It begins with 16 connections and finds the best number within a fraction of a second.
 
-When your own internet connection is the limit, no download manager can go faster than it. The programs are then close together, except for IDM.
+When your own internet connection is the limit, no download manager can go faster than it.

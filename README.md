@@ -47,28 +47,19 @@ Wormhole offers new versions by itself. After an update, press the reload button
 The [guide](docs/GUIDE.md) explains video tools, logins, subtitles, mirrors, proxies and more.
 
 ## Benchmarks
-Wormhole 0.4.0 was the fastest in all 13 tests with files of 1 to 10 GB, against AB Download Manager, Gopeed, Motrix and aria2. The graph shows eight of them, with every other program set to the most connections it allows.
+Wormhole 0.5.0 was the fastest in all 13 tests with files of 1 to 10 GB, against IDM, Free Download Manager (FDM), JDownloader, AB Download Manager, Gopeed, Motrix and aria2. The graph shows eight of them, with every other program set to the most connections it allows.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/benchmark-dark.svg">
-  <img src="docs/benchmark-light.svg" alt="Bar charts of download times for files of 1 to 10 GB. Wormhole is the fastest in each. The full tables have the same figures.">
+  <img src="docs/benchmark-light.svg" alt="Bar charts of download times of eight programs for files of 1 to 10 GB. Wormhole is the fastest in each. The full tables have the same figures.">
 </picture>
 
-- **Sites that limit each connection:** 10 GB took 59 s. Gopeed, the next fastest as installed, needed 250 s.
-- **A real 1.2 GB file from Google:** 5.1 s, against 8.6 s for Gopeed.
-- **3 GB without a limit varies:** between 2 and 23 s, depending on when Windows begins writing to the disk.
-- **Small files:** differences are often a few tenths of a second. AB Download Manager was faster in some of these tests, also on a full line with a distant server.
+- **Sites that limit each connection:** 10 GB took 17 s. Motrix, the next fastest, needed 118 s.
+- **A real 1.2 GB file from Google:** 2.1 s, against 5.7 s for Gopeed and 10.1 s for IDM.
+- **Free memory matters:** a big file is this fast only if it fits in three quarters of your free memory. 10 GB needs about 13 GB free. Otherwise the disk sets the pace, and 10 GB took 64 to 90 s.
+- **Finished means ready to use:** Windows may still be writing the file to the disk, for up to about a minute with 10 GB. If the power fails in that time, the file can be damaged.
+- **Small files:** AB Download Manager with 256 connections was up to 0.2 s faster in 3 of the 12 tests.
 - **Your own connection is the limit:** no program can be faster than your line.
-
-Against IDM, Free Download Manager (FDM) and JDownloader, measured earlier with Wormhole 0.1 and 0.2:
-
-| Big files | Wormhole | aria2 | FDM | JDownloader | IDM |
-|---|---|---|---|---|---|
-| The site limits each connection to 2.5 MB/s, 1 GB | **5.3 s** | 25.6 s | 27.0 s | 21.5 s | 20.8 s |
-| Same, 3 GB | **11.6 s** | 75.5 s | 80.3 s | 61.5 s | 48.4 s |
-| Your own connection is the limit (1 Gbit/s), 1 GB | **8.0 s** | 8.8 s | 8.4 s | 8.7 s | 12.6 s |
-| Nothing limits the speed, 1 GB | **1.0 s** | 4.5 s | 2.4 s | 2.1 s | 8.5 s |
-| Same, 3 GB | **2.6 s** | 13.3 s | 18.3 s | 4.5 s | 21.3 s |
 
 Each figure is the median of 5 runs. Most tests use a server that imitates such limits. [All results, including the lost tests, and how they were measured](docs/BENCHMARKS.md)
 
@@ -77,7 +68,7 @@ Each figure is the median of 5 runs. Most tests use a server that imitates such 
 |---|---|---|---|---|---|---|
 | Price | Free | Paid, with a trial | Free | Free | Free | Free |
 | Open source | GPL-3.0 | No | No | GPL-3.0 | Apache-2.0 | MIT |
-| Most connections per file | 128, up to 256 in Settings | 32 | 15 | 256 | 256 | 64 |
+| Most connections per file | 256 | 32 | 15 | 256 | 256 | 64 |
 | Torrents | Yes | No | Yes | Yes | No | Yes |
 | Video pages such as YouTube | Yes, after installing the video tools | Yes | With add-ons | With extensions | No, HLS streams only | With plugins |
 | Browsers | Chrome, Edge | Chrome, Edge, Firefox and others | Chrome, Edge, Firefox | Chrome, Edge, Firefox | Chrome, Firefox | Chrome, Edge, Firefox |

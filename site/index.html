@@ -86,30 +86,31 @@ footer { margin-top: 80px; padding-top: 24px; padding-bottom: 40px; border-top: 
   <h2 id="benchmarks">How fast it is</h2>
   <p>Many sites limit the speed of each connection. Wormhole then opens more of them, as long as that helps. It was the fastest in all 13 tests with files of 1 to 10 GB. The others were set to the most connections they allow.</p>
   <div class="wide"><table>
-<tr><th>Big files</th><th>Wormhole</th><th>AB Download Manager</th><th>Gopeed</th><th>Motrix</th><th>aria2</th></tr>
-<tr><th>The site limits each connection to 2.5 MB/s, 1 GB</th><td><b>3.54 s</b></td><td>14.0 s</td><td>21.9 s</td><td>11.8 s</td><td>27.7 s</td></tr>
-<tr><th>The site limits each connection to 2.5 MB/s, 3 GB</th><td><b>20.9 s</b></td><td>42.6 s</td><td>63.9 s</td><td>42.5 s</td><td>79.3 s</td></tr>
-<tr><th>The site limits each connection to 2.5 MB/s, 10 GB</th><td><b>61.2 s</b></td><td>104.7 s</td><td>180.4 s</td><td>119.0 s</td><td>253.6 s</td></tr>
-<tr><th>Limit of 2.5 MB/s, and 100 ms delay, 3 GB</th><td><b>18.2 s</b></td><td>54.2 s</td><td>40.4 s</td><td>36.1 s</td><td>75.8 s</td></tr>
-<tr><th>Limit of 2.5 MB/s, and connections keep breaking, 3 GB</th><td><b>11.4 s</b></td><td>41.2 s</td><td>41.7 s</td><td>not finished</td><td>not finished</td></tr>
-<tr><th>Limit of 2.5 MB/s, and 1 in 5 connections is very slow, 3 GB</th><td><b>12.0 s</b></td><td>30.7 s</td><td>43.4 s</td><td>40.0 s</td><td>94.7 s</td></tr>
-<tr><th>Limit of 2.5 MB/s, and at most 6 connections, 1 GB</th><td><b>66.7 s</b></td><td>112.4 s †</td><td>115.5 s</td><td>368.6 s</td><td>75.3 s</td></tr>
-<tr><th>Your own connection is the limit (1 Gbit/s), 1 GB</th><td><b>7.99 s</b></td><td>11.9 s</td><td>11.9 s</td><td>17.3 s</td><td>16.0 s</td></tr>
-<tr><th>Your own connection is the limit (1 Gbit/s), 10 GB</th><td><b>80.3 s</b></td><td>150.5 s</td><td>159.1 s</td><td>142.8 s</td><td>168.1 s</td></tr>
-<tr><th>Nothing limits the speed, 1 GB</th><td><b>0.76 s</b></td><td>16.2 s</td><td>10.3 s</td><td>13.4 s</td><td>13.7 s</td></tr>
-<tr><th>Nothing limits the speed, 3 GB</th><td><b>1.67 s</b></td><td>29.1 s</td><td>42.0 s</td><td>36.4 s</td><td>41.8 s</td></tr>
-<tr><th>Nothing limits the speed, 10 GB</th><td><b>60.6 s</b></td><td>103.7 s</td><td>149.4 s</td><td>116.5 s</td><td>124.9 s</td></tr>
-<tr><th>Real site: Google, 1.2 GB</th><td><b>5.07 s</b></td><td>55.3 s</td><td>8.55 s</td><td>17.5 s</td><td>21.4 s</td></tr>
+<tr><th>Big files</th><th>Wormhole</th><th>IDM</th><th>FDM</th><th>JDownloader</th><th>AB Download Manager</th><th>Gopeed</th><th>Motrix</th><th>aria2</th></tr>
+<tr><th>The site limits each connection to 2.5 MB/s, 1 GB</th><td><b>2.07&nbsp;s</b></td><td>21.4&nbsp;s</td><td>27.1&nbsp;s</td><td>21.3&nbsp;s</td><td>23.4&nbsp;s</td><td>20.8&nbsp;s</td><td>16.4&nbsp;s</td><td>27.2&nbsp;s</td></tr>
+<tr><th>The site limits each connection to 2.5 MB/s, 3 GB</th><td><b>5.10&nbsp;s</b></td><td>57.9&nbsp;s</td><td>80.2&nbsp;s</td><td>61.2&nbsp;s</td><td>23.3&nbsp;s</td><td>40.2&nbsp;s</td><td>36.5&nbsp;s</td><td>78.2&nbsp;s</td></tr>
+<tr><th>The site limits each connection to 2.5 MB/s, 10 GB</th><td><b>16.6&nbsp;s</b></td><td>185.7&nbsp;s</td><td>267.4&nbsp;s</td><td>201.1&nbsp;s</td><td>220.8&nbsp;s</td><td>161.8&nbsp;s</td><td>117.9&nbsp;s</td><td>252.8&nbsp;s</td></tr>
+<tr><th>Limit of 2.5 MB/s, and 100 ms delay, 3 GB</th><td><b>5.67&nbsp;s</b></td><td>57.7&nbsp;s</td><td>81.9&nbsp;s</td><td>61.6&nbsp;s</td><td>53.0&nbsp;s</td><td>40.1&nbsp;s</td><td>41.2&nbsp;s</td><td>78.6&nbsp;s</td></tr>
+<tr><th>Limit of 2.5 MB/s, and connections keep breaking, 3 GB</th><td><b>5.19&nbsp;s</b></td><td>52.0&nbsp;s</td><td>167.7&nbsp;s</td><td>not finished</td><td>33.8&nbsp;s</td><td>41.0&nbsp;s</td><td>not finished</td><td>not finished</td></tr>
+<tr><th>Limit of 2.5 MB/s, and 1 in 5 connections is very slow, 3 GB</th><td><b>6.48&nbsp;s</b></td><td>67.9&nbsp;s</td><td>100.8&nbsp;s</td><td>600.9&nbsp;s</td><td>40.6&nbsp;s</td><td>48.0&nbsp;s</td><td>40.3&nbsp;s</td><td>94.5&nbsp;s</td></tr>
+<tr><th>Limit of 2.5 MB/s, and at most 6 connections, 1 GB</th><td><b>66.8&nbsp;s</b></td><td>71.1&nbsp;s</td><td>75.2&nbsp;s</td><td>401.1&nbsp;s †</td><td>106.2&nbsp;s †</td><td>126.7&nbsp;s</td><td>368.5&nbsp;s</td><td>75.2&nbsp;s</td></tr>
+<tr><th>Your own connection is the limit (1 Gbit/s), 1 GB</th><td><b>7.99&nbsp;s</b></td><td>13.1&nbsp;s</td><td>8.32&nbsp;s</td><td>9.35&nbsp;s</td><td>15.8&nbsp;s</td><td>41.1&nbsp;s</td><td>19.4&nbsp;s</td><td>21.0&nbsp;s</td></tr>
+<tr><th>Your own connection is the limit (1 Gbit/s), 10 GB</th><td><b>80.0&nbsp;s</b></td><td>141.2&nbsp;s</td><td>83.9&nbsp;s</td><td>84.7&nbsp;s</td><td>119.4&nbsp;s</td><td>158.7&nbsp;s</td><td>142.2&nbsp;s</td><td>165.1&nbsp;s</td></tr>
+<tr><th>Nothing limits the speed, 1 GB</th><td><b>1.17&nbsp;s</b></td><td>6.69&nbsp;s</td><td>8.40&nbsp;s</td><td>6.93&nbsp;s</td><td>17.6&nbsp;s</td><td>49.3&nbsp;s</td><td>12.6&nbsp;s</td><td>15.2&nbsp;s</td></tr>
+<tr><th>Nothing limits the speed, 3 GB</th><td><b>1.68&nbsp;s</b></td><td>37.2&nbsp;s</td><td>24.4&nbsp;s</td><td>18.4&nbsp;s</td><td>24.4&nbsp;s</td><td>38.0&nbsp;s</td><td>35.7&nbsp;s</td><td>37.9&nbsp;s</td></tr>
+<tr><th>Nothing limits the speed, 10 GB</th><td><b>6.61&nbsp;s</b></td><td>134.4&nbsp;s</td><td>100.6&nbsp;s</td><td>59.5&nbsp;s</td><td>117.6&nbsp;s †</td><td>157.9&nbsp;s</td><td>118.1&nbsp;s</td><td>133.0&nbsp;s</td></tr>
+<tr><th>Real site: Google, 1.2 GB</th><td><b>2.08&nbsp;s</b></td><td>10.1&nbsp;s</td><td>45.0&nbsp;s</td><td>21.6&nbsp;s</td><td>56.1&nbsp;s</td><td>5.73&nbsp;s</td><td>17.4&nbsp;s</td><td>20.7&nbsp;s</td></tr>
 </table></div>
-  <p class="dim">Median of 5 runs with Wormhole 0.4.0. The fastest is bold. "Not finished" means that the program gave up or needed longer than 15 minutes. † Some runs did not finish, and the median leaves them out. Except for the real site, the limits come from a test server that treats all programs alike.</p>
-  <p>With small files the differences are often a few tenths of a second, and AB Download Manager was faster in some of those tests. If your own internet connection is the limit, no program can be faster than it. <a href="https://github.com/me-sakibbb/Wormhole/blob/main/docs/BENCHMARKS.md">All results, also against IDM, FDM and JDownloader</a></p>
+  <p class="dim">Median of 5 runs with Wormhole 0.5.0. The fastest is bold. "Not finished" means that the program gave up or needed longer than 15 minutes. † Some runs did not finish, and the median leaves them out. Except for the real site, the limits come from a test server that treats all programs alike.</p>
+  <p>A big file is this fast only if it fits in three quarters of your free memory; 10 GB needs about 13 GB free. Otherwise the disk sets the pace, and 10 GB took 64 to 90 s. Windows may still be writing a finished file to the disk, for up to about a minute with 10 GB. If the power fails in that time, the file can be damaged.</p>
+  <p>With small files the differences are often a few tenths of a second, and AB Download Manager was faster in 3 of those 12 tests. If your own internet connection is the limit, no program can be faster than it. <a href="https://github.com/me-sakibbb/Wormhole/blob/main/docs/BENCHMARKS.md">All results</a></p>
 
   <h2 id="compare">Compared with other download managers</h2>
   <div class="wide"><table>
 <tr><th></th><th>Wormhole</th><th>IDM</th><th>FDM</th><th>Gopeed</th><th>AB Download Manager</th><th>Motrix</th></tr>
 <tr><th>Price</th><td>Free</td><td>Paid, with a trial</td><td>Free</td><td>Free</td><td>Free</td><td>Free</td></tr>
 <tr><th>Open source</th><td>GPL-3.0</td><td>No</td><td>No</td><td>GPL-3.0</td><td>Apache-2.0</td><td>MIT</td></tr>
-<tr><th>Most connections per file</th><td>128, up to 256 in Settings</td><td>32</td><td>15</td><td>256</td><td>256</td><td>64</td></tr>
+<tr><th>Most connections per file</th><td>256</td><td>32</td><td>15</td><td>256</td><td>256</td><td>64</td></tr>
 <tr><th>Torrents</th><td>Yes</td><td>No</td><td>Yes</td><td>Yes</td><td>No</td><td>Yes</td></tr>
 <tr><th>Video pages such as YouTube</th><td>Yes, after installing the video tools</td><td>Yes</td><td>With add-ons</td><td>With extensions</td><td>No, HLS streams only</td><td>With plugins</td></tr>
 <tr><th>Browsers</th><td>Chrome, Edge</td><td>Chrome, Edge, Firefox and others</td><td>Chrome, Edge, Firefox</td><td>Chrome, Edge, Firefox</td><td>Chrome, Firefox</td><td>Chrome, Edge, Firefox</td></tr>
