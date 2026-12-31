@@ -142,7 +142,7 @@ export function SettingsPage({ initial, onSaved, onGuide, onUpdate }: { initial:
         {s.speed_limit > 0 && <Setting label="Highest speed, in MB/s"><NumberField value={s.speed_limit / 1e6} min={0.05} max={10000} step="any" onChange={(n) => set({ speed_limit: Math.round(n * 1e6) })} /></Setting>}
         <Setting label="Files at the same time"><NumberField value={s.parallel} min={1} max={32} onChange={(parallel) => set({ parallel })} /></Setting>
         <Setting label="Files at the same time from one server"><NumberField value={s.parallel_per_server} min={1} max={32} onChange={(parallel_per_server) => set({ parallel_per_server })} /></Setting>
-        <Setting label="Most connections per file" hint="Wormhole finds the best number itself and stays below this."><NumberField value={s.max_connections} min={1} max={256} onChange={(max_connections) => set({ max_connections })} /></Setting>
+        <Setting label="Most connections per file" hint="Wormhole finds the best number itself and stays below this. Only the normal 128 can become 256, for long downloads from sites that limit each connection."><NumberField value={s.max_connections} min={1} max={256} onChange={(max_connections) => set({ max_connections })} /></Setting>
       </Group>
       <Group title="Schedule">
         <Toggle label="Only start downloads between set times" on={!!s.schedule} onChange={(v) => set({ schedule: v ? [60, 420] : null })} />

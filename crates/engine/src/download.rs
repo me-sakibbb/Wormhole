@@ -413,7 +413,7 @@ impl Job {
             ctl.climb_quickly(p.conn.distance);
         }
         ctl.big_step = o.big_step;
-        if let Some(secs) = o.crowd_from.filter(|_| p.len.is_some()) {
+        if let Some(secs) = o.crowd_from.filter(|_| p.len.is_some() && o.max_connections == crate::NORMAL_MAX) {
             ctl.crowd(len, secs);
         }
         if !resumable || single {

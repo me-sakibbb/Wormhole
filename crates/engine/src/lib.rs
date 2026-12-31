@@ -56,6 +56,9 @@ pub struct Existing {
     pub etag: String,
 }
 
+/// The most connections unless somebody chooses another number.
+pub const NORMAL_MAX: usize = 128;
+
 /// Each speed technique has its own switch so it can be benchmarked alone.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -101,8 +104,8 @@ pub struct Options {
     pub keep_connections: bool,
     /// Leave them open for minutes instead of less than one.
     pub keep_long: bool,
-    /// Go up to twice `max_connections` where the site limits each connection, if the rest would
-    /// still take this many seconds.
+    /// Go up to twice `NORMAL_MAX` where the site limits each connection, if the rest would still
+    /// take this many seconds. Any other `max_connections` was chosen by somebody and is kept.
     pub crowd_from: Option<f64>,
     /// Bytes of RAM for data waiting to be written.
     pub memory: usize,
@@ -141,7 +144,7 @@ impl Default for Options {
     fn default() -> Self {
         Self {
             start_connections: 16,
-            max_connections: 128,
+            max_connections: NORMAL_MAX,
             adaptive: true,
             quick_climb: true,
             big_step: false,

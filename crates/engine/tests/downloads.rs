@@ -91,6 +91,18 @@ async fn beats_a_per_connection_cap() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn never_exceeds_a_chosen_maximum() {
+    for max in [1, 20] {
+        let (s, d) = (server().await, TempDir::new().unwrap());
+        let o = Options { start_connections: 16.min(max), max_connections: max, ..options() };
+        let size = 4_000_000 * max as u64;
+        let o = get(request(&s, &format!("size={size}&cap=1000000"), &d), o).await.unwrap();
+        check(&o, size, 0);
+        assert!(o.peak_connections <= max, "{} of {max}", o.peak_connections);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn survives_resets_and_latency() {
     simple("reset=1500000&latency=20", 60 * MB).await;
 }
