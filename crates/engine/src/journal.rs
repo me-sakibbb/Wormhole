@@ -20,6 +20,9 @@ pub struct Journal {
     pub etag: Option<String>,
     pub last_modified: Option<String>,
     pub done: Vec<(u64, u64)>,
+    /// Tells the file from a login page that the same address may lead to later.
+    #[serde(default)]
+    pub mime: Option<String>,
     /// Set once mirrors have contributed, because only this can prove their data.
     #[serde(default)]
     pub sha256: Option<String>,

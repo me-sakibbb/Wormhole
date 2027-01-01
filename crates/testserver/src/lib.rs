@@ -9,6 +9,8 @@
 //!   expire=N     403 after N requests, until the path is requested via /fresh
 //!   uses=N       403 for good after N requests, counted per path
 //!   redirect     302 to the real file   notag       send no ETag
+//!   html=N       after N requests, 200 with a web page, as sites do once a login has expired
+//!   stall=N      the first N replies stop half-way, but stay open
 //!   data=N       contents of version N, without admitting it in the ETag
 //!   link=PORT    announce a mirror on that port in a Link header
 //!   rtt=MS       imitate distance: a new connection costs two round trips, a request one, and
@@ -247,6 +249,12 @@ async fn serve(
             continue;
         }
         stats.peak.fetch_max(active, SeqCst);
+        if num("html").is_some_and(|n| count > n) {
+            let page = "<!DOCTYPE html><title>Log in</title>Please log in.";
+            let r = format!("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{page}", page.len());
+            tcp.write_all(r.as_bytes()).await?;
+            continue;
+        }
 
         let size = file.as_ref().map_or(num("size").unwrap_or(1 << 20), |f| f.len() as u64);
         let version = num("change").map_or(0, |n| (count > n) as u64);
@@ -292,6 +300,11 @@ async fn serve(
         let (begun, first) = (Instant::now(), from);
         while from < to {
             if reset.is_some_and(|r| from >= r) {
+                return Ok(());
+            }
+            if num("stall").is_some_and(|n| count <= n) && from >= first + (to - first) / 2 {
+                // Until the client gives up.
+                while tcp.read_buf(&mut inbox).await? > 0 {}
                 return Ok(());
             }
             let mut n = block.min(to - from) as usize;

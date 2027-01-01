@@ -18,6 +18,9 @@ pub enum Error {
     Protocol(String),
     #[error("the file changed on the server during the download")]
     Changed,
+    /// The partial file is kept.
+    #[error("the link no longer leads to this file")]
+    NotTheFile,
     #[error("not enough disk space: need {need} bytes, {free} free")]
     NoSpace { need: u64, free: u64 },
     #[error("disk error: {0}")]

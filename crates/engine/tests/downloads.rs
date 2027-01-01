@@ -184,6 +184,42 @@ async fn pause_and_resume_keeps_progress() {
     assert!(sent < 90 * MB, "fetched too much again: {sent}");
 }
 
+/// Downloads until some data has arrived, then pauses.
+async fn part_of(r: &Request, bytes: u64) {
+    let cancel = CancellationToken::new();
+    let (tx, mut rx) = watch::channel(Progress::default());
+    let c = cancel.clone();
+    tokio::spawn(async move {
+        if rx.wait_for(|p| p.done > bytes).await.is_ok() {
+            c.cancel();
+        }
+    });
+    let _others_welcome = QUIET.read().await;
+    assert!(matches!(download(r.clone(), options(), cancel, tx).await, Err(Error::Cancelled)));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_page_never_replaces_a_partial_file() {
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    let mut r = request(&s, &format!("size={}&cap=2000000", 60 * MB), &d);
+    r.key = Some("film".into());
+    part_of(&r, 10 * MB).await;
+    let good = std::mem::replace(&mut r.url, format!("http://{}/file.bin?html=0", s.addr));
+    let e = get(r.clone(), options()).await.unwrap_err();
+    assert!(matches!(e, Error::NotTheFile), "{e}");
+    r.url = good;
+    let o = get(r, options()).await.unwrap();
+    assert!(o.resumed_from > 10 * MB, "the partial file was lost");
+    check(&o, 60 * MB, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stalled_reply_of_unknown_length_is_tried_again() {
+    for query in ["chunked&stall=1", "norange&stall=1"] {
+        tokio::time::timeout(Duration::from_secs(30), simple(query, 3 * MB)).await.expect("hung");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn checksum_and_missing_files_are_reported() {
     let (s, d) = (server().await, TempDir::new().unwrap());

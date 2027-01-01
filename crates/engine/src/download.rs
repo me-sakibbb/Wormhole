@@ -288,7 +288,10 @@ impl Job {
             let tag = Tag { etag: j.etag.clone(), last_modified: j.last_modified.clone() };
             p.ranges && p.len == Some(j.len) && tag.compatible(&p.tag)
         };
-        if saved.as_ref().is_some_and(|j| !same(j)) {
+        if let Some(j) = saved.as_ref().filter(|j| !same(j)) {
+            if !replaces(j, &p) {
+                return Err(Error::NotTheFile);
+            }
             // The file changed or can no longer be resumed: start again.
             saved = None;
         }
@@ -431,6 +434,7 @@ impl Job {
             etag: p.tag.etag.clone(),
             last_modified: p.tag.last_modified.clone(),
             done: sched.done().to_vec(),
+            mime: mime.clone(),
             sha256: None,
         };
         if resumable {
@@ -712,6 +716,16 @@ impl Job {
         }
         Ok(bytes)
     }
+}
+
+/// Whether a reply that does not fit the partial file can be a new version of it. Once a link
+/// or login has expired, many sites answer with a page or a short message instead of an error.
+fn replaces(saved: &Journal, now: &Probe) -> bool {
+    let plain = |m: &Option<String>| m.as_deref().unwrap_or("").split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    let (before, after) = (plain(&saved.mime), plain(&now.mime));
+    let message = after.starts_with("text/") || ["application/json", "application/xml", "application/xhtml+xml"].contains(&after.as_str());
+    let strong = now.tag.etag.as_ref().is_some_and(|e| !e.starts_with("W/") && saved.etag.as_ref() == Some(e));
+    strong || (!message || before == after) && now.len.is_some()
 }
 
 /// Verifies, cleans up and renames the completed file. `bytes` is its length, unless it has that already.
@@ -1125,7 +1139,8 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
             match end {
                 End::Eof => ctx.stop.cancel(),
                 End::Broken(e) => ctx.fail(Error::Network(e)),
-                _ => {}
+                // Does nothing if the whole download is being stopped.
+                End::Dropped | End::Done => ctx.fail(Error::Network("the server stopped sending".into())),
             }
             return;
         }

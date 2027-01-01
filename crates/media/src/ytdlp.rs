@@ -295,6 +295,8 @@ pub async fn download(job: &Job, login: bool, folder: &Path, name: &str, cancel:
     if job.choice.audio_only && job.tools.ffmpeg.is_some() {
         c.arg("-x"); // Takes the picture out if there was no other way.
     }
+    // Otherwise it leaves out parts it cannot get, and still reports success.
+    c.args(["--abort-on-unavailable-fragments", "--retries", "10", "--fragment-retries", "10", "--socket-timeout", "30"]);
     c.args(["-N", "16", "--newline", "--progress", "--quiet", "--progress-template"])
         .arg("download:%(progress.downloaded_bytes)s %(progress.total_bytes,progress.total_bytes_estimate)s")
         .arg("-o")
