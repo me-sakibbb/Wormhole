@@ -30,6 +30,8 @@ Right-click a download, then choose "Change folder". It carries on undisturbed, 
 
 Click a download to see its speed. While it runs, the graph shows the last minute; afterwards it shows the whole download without pauses. Downloads made before this was added have no graph.
 
+"Total time" below the graph is how long the download took from start to usable file, without pauses. For videos it is longer than the graph, because Wormhole first looks the video up and at the end puts its parts into one file. During that last step no data arrives, and Wormhole shows "Putting the video together" instead of a speed.
+
 ## Extra routes
 Wormhole can fetch one file over several routes at once and gives most of the work to the fastest.
 

@@ -306,10 +306,13 @@ async fn subtitles_are_remembered_and_stay_with_their_video() {
 async fn the_speed_graph_covers_pauses_restarts_and_failures() {
     let r = Rig::new().await;
     let m = r.open();
+    let added = std::time::Instant::now();
     let id = m.add(r.new_download("a.bin", "size=20000000&total=8000000")).unwrap();
+    let took = |m: &Manager| m.list().unwrap().into_iter().find(|i| i.id == id).unwrap().took;
     arrived(&m, 4_000_000).await;
     m.pause(id).unwrap();
     wait(&m, id, State::Paused).await;
+    let first = took(&m).unwrap();
     let before = m.speeds(id).unwrap();
     assert!(before.average > 0 && before.speeds.iter().any(|s| *s > 0));
     tokio::time::sleep(Duration::from_secs(2)).await;
@@ -321,6 +324,10 @@ async fn the_speed_graph_covers_pauses_restarts_and_failures() {
     m.resume(id).unwrap();
     wait(&m, id, State::Done).await;
     let after = m.speeds(id).unwrap();
+    // Both runs count, and the two seconds between them do not.
+    let whole = took(&m).unwrap();
+    assert!(whole > first && whole >= after.seconds - 0.1, "{first} {whole} {}", after.seconds);
+    assert!(whole < added.elapsed().as_secs_f64() - 2.0, "{whole}");
     assert!(after.seconds > before.seconds && after.speeds.len() > before.speeds.len());
     // Everything received is in the graph, and a little may have been received twice.
     let bytes = after.average as f64 * after.seconds;

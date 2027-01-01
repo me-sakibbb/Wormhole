@@ -51,6 +51,8 @@ const USED_UP_WITHIN: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
+    /// Everything has arrived, and the parts are being put into one file.
+    pub joining: bool,
     pub name: String,
     pub total: Option<u64>,
     pub mime: Option<String>,
@@ -600,6 +602,7 @@ impl Job {
             while workers.try_join_next().is_some() {}
             self.peak = self.peak.max(reading);
             self.progress.send_replace(Progress {
+                joining: false,
                 name: journal.name.clone(),
                 total: (len != UNKNOWN).then_some(len),
                 mime: mime.clone(),

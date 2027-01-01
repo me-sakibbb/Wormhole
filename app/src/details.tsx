@@ -1,6 +1,6 @@
 /** The panel beside the list: everything about the selected download. */
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { api, duration, moment, size, type Active, type Item, type SpeedGraph } from "./api";
+import { api, duration, joining, moment, size, type Active, type Item, type SpeedGraph } from "./api";
 import { Icon, IconButton, Problem, type Command } from "./ui";
 
 export const HISTORY = 120;
@@ -21,7 +21,7 @@ export function Details({ item, live, commands, onClose, onCopy }: {
         {item.error && <Problem>{item.error}</Problem>}
         <div className="commands">{commands.map((c) => <button key={c.label} type="button" className={c.danger ? "danger" : ""} onClick={c.run}><Icon name={c.icon} />{c.label}</button>)}</div>
         {live && !item.stopping && <>
-          <Speed live={live} />
+          {live.joining ? <section><h3>{joining(item)}</h3><p className="none">Everything has arrived. Large videos can take a while.</p></section> : <Speed live={live} />}
           {live.total !== null && (live.pieces.length > 0 || live.have.length > 0) && <FileMap live={live} total={live.total} percent={percent!} />}
           {live.routes.length > 1 && <section>
             <h3>Where the data comes from</h3>
@@ -41,6 +41,7 @@ export function Details({ item, live, commands, onClose, onCopy }: {
           {item.move_to && <><dt>Moves to</dt><dd><Path value={item.move_to} /><small>as soon as it is finished</small></dd></>}
           <dt>Added</dt><dd>{moment(item.added)}</dd>
           {item.finished && <><dt>Finished</dt><dd>{moment(item.finished)}</dd></>}
+          {item.state === "done" && item.took !== null && <><dt>Total time</dt><dd>{duration(item.took)}<small>from start to usable file, without pauses</small></dd></>}
           <dt>Link</dt><dd className="link"><span title={item.url}>{item.url}</span><IconButton icon="copy" label="Copy link" onClick={onCopy} /></dd>
         </dl>
       </div>
@@ -83,7 +84,7 @@ function SavedSpeed({ item }: { item: Item }) {
     <section>
       <h3>Speed<span>{size(saved.average)}/s on average</span></h3>
       <Graph values={values} room={values.length} top={top} label={`Speed over the whole download: ${size(saved.average)} per second on average, highest ${size(top)} per second, in ${time}`} />
-      <div className="caption"><span>Whole download, {time}</span><span>Highest {size(top)}/s</span></div>
+      <div className="caption"><span>Receiving data, {time}</span><span>Highest {size(top)}/s</span></div>
     </section>
   );
 }

@@ -4,10 +4,12 @@ export type Kind = "file" | "stream" | "video" | "torrent";
 export type State = "queued" | "running" | "paused" | "done" | "failed";
 export interface Item {
   id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; stopping: "pausing" | "removing" | null; total: number | null; done: number;
-  error: string | null; category: string; added: number; finished: number | null; path: string | null;
+  error: string | null; category: string; added: number; finished: number | null; took: number | null; path: string | null;
 }
 export interface Live {
   id: number; name: string; total: number | null; done: number; received: number; connections: number;
+  /** Everything has arrived, and the parts are being put into one file. */
+  joining: boolean;
   pieces: [start: number, pos: number, end: number, speed: number][];
   have: [start: number, end: number][];
   routes: [label: string, bytes: number, speed: number][];
@@ -78,7 +80,9 @@ export function size(n: number | null): string {
   return `${n.toFixed(i === 0 || n >= 100 ? 0 : 1)} ${units[i]}`;
 }
 
-/** Time left, in at most two units. */
+export const joining = (i: Item) => `Putting the ${i.category === "Music" ? "sound" : "video"} together`;
+
+/** A length of time, in at most two units. */
 export function duration(s: number): string {
   if (!isFinite(s)) return "";
   s = Math.ceil(s);

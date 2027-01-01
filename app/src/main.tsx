@@ -3,7 +3,7 @@ import { getCurrentWindow, ProgressBarStatus } from "@tauri-apps/api/window";
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AddDialog } from "./add";
-import { api, day, duration, size, type Active, type Item, type Settings, type Update } from "./api";
+import { api, day, duration, joining, size, type Active, type Item, type Settings, type Update } from "./api";
 import { Details, HISTORY } from "./details";
 import { NetworkPage, SettingsPage } from "./settings";
 import { setTheme, theme } from "./theme";
@@ -38,7 +38,7 @@ function useLive(running: boolean) {
       for (const l of await api.live()) {
         const p = last.current.get(l.id);
         const raw = p ? Math.max(0, l.received - p.received) / ((now - p.at) / 1000) : 0;
-        const speed = p && p.speed > 0 ? p.speed * 0.6 + raw * 0.4 : raw;
+        const speed = l.joining ? 0 : p && p.speed > 0 ? p.speed * 0.6 + raw * 0.4 : raw;
         const history = [...(p?.history ?? []), speed].slice(-HISTORY);
         seen.set(l.id, { received: l.received, at: now, speed, history });
         next.set(l.id, { ...l, speed, history });
@@ -195,7 +195,7 @@ function App() {
         {!page && <>
           <header className="bar">
             <div className="title"><h1>{current === "All" ? "Downloads" : current}</h1>
-              <p>{running > 0 && <strong>{size(speed)}/s</strong>}{summary}</p></div>
+              <p>{running > 0 && ![...live.values()].every((l) => l.joining) && <strong>{size(speed)}/s</strong>}{summary}</p></div>
             <label className="search"><Icon name="search" />
               <input ref={search} type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search downloads" title="Search (Ctrl+F)" spellCheck={false} /></label>
             {pausable.length > 0
@@ -254,13 +254,14 @@ function Row({ item, live, selected, main, onSelect, onOpen, onMenu }: {
   const total = live?.total ?? item.total;
   const done = live ? live.done : item.done;
   const amount = total ? `${size(done)} of ${size(total)}` : size(done);
-  const arriving = live && !item.stopping && live.done + live.received > 0;
+  const joins = live?.joining && !item.stopping;
+  const arriving = live && !item.stopping && !joins && live.done + live.received > 0;
   const status = {
     queued: "Waiting for its turn",
     paused: `Paused at ${amount}`,
     done: [size(item.total), item.error].filter(Boolean).join(", "),
     failed: item.error ?? "Failed",
-    running: item.stopping ? "Pausing" : arriving ? amount : "Connecting",
+    running: item.stopping ? "Pausing" : joins ? joining(item) : arriving ? amount : "Connecting",
   }[item.state];
   return (
     <li className={`${item.state} ${selected ? "selected" : ""}`} onContextMenu={(e) => { e.preventDefault(); onMenu(e.clientX, e.clientY); }}>
@@ -271,7 +272,7 @@ function Row({ item, live, selected, main, onSelect, onOpen, onMenu }: {
           <span className="status">{status}</span>
         </span>
         {arriving && <span className="figures"><b>{size(live.speed)}/s</b><span>{total && live.speed > 0 ? `${duration((total - done) / live.speed)} left` : ""}</span></span>}
-        {item.state !== "done" && <progress max={total || 1} value={total ? done : item.state === "running" && !item.stopping ? undefined : 0} aria-label="Progress" />}
+        {item.state !== "done" && <progress max={total || 1} value={joins ? undefined : total ? done : item.state === "running" && !item.stopping ? undefined : 0} aria-label="Progress" />}
       </button>
       <div className="actions">
         <IconButton icon={main.icon} label={main.label} onClick={main.run} />

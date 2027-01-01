@@ -59,6 +59,8 @@ pub struct Item {
     /// Unix seconds.
     pub added: i64,
     pub finished: Option<i64>,
+    /// Seconds of work so far, from looking the file up to joining it. Pauses are left out.
+    pub took: Option<f64>,
     /// Final location, once complete.
     pub path: Option<PathBuf>,
     /// What to take from a video, settled when it was added.
@@ -167,6 +169,8 @@ pub struct Live {
     pub total: Option<u64>,
     pub done: u64,
     pub received: u64,
+    /// Everything has arrived, and the parts are being put into one file.
+    pub joining: bool,
     pub connections: usize,
     /// start, position, end, bytes per second
     pub pieces: Vec<(u64, u64, u64, u64)>,
@@ -556,6 +560,7 @@ impl Manager {
                 total: p.total,
                 done: p.done,
                 received: p.received,
+                joining: p.joining,
                 connections: p.connections,
                 pieces: p.pieces.iter().map(|p| (p.start, p.pos, p.end, p.speed)).collect(),
                 have: p.have.clone(),
@@ -676,6 +681,7 @@ impl Manager {
         max: usize,
         fail_fast: bool,
     ) {
+        let started = std::time::Instant::now();
         let (headers, name, sha256, mirrors, cookies) = self.0.store.request(item.id).unwrap_or_default();
         if item.kind == Kind::Video && tools::stale(&self.0.tools) {
             // Video sites change often, and old versions stop working. Offline, try anyway.
@@ -721,6 +727,9 @@ impl Manager {
         let speeds = recorder.finish(result.as_ref().ok().map(|o| o.received));
         if let Err(e) = self.0.store.set_speeds(item.id, &speeds) {
             eprintln!("could not save the speed graph: {e}");
+        }
+        if let Err(e) = self.0.store.add_time(item.id, started.elapsed().as_secs_f64()) {
+            eprintln!("could not save the download time: {e}");
         }
 
         let last = {

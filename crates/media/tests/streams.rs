@@ -36,7 +36,12 @@ async fn get(dir: &Path, playlist: &str, to: &TempDir, max_height: u32) -> Resul
         choice: Choice { max_height, ..Default::default() },
         tools: tools::Found { ffmpeg: ffmpeg(), ..Default::default() },
     };
-    stream(job, Options::default(), CancellationToken::new(), watch::Sender::new(Progress::default())).await
+    let (tx, progress) = watch::channel(Progress::default());
+    let result = stream(job, Options::default(), CancellationToken::new(), tx).await;
+    // The last thing reported is that the parts are being joined.
+    let last = progress.borrow();
+    assert!(result.is_err() || last.joining && last.done > 0 && last.total == Some(last.done));
+    result
 }
 
 /// Every decoded picture and sound sample must match the original.

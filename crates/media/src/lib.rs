@@ -415,6 +415,8 @@ impl Work {
     }
 
     async fn join(&self, paths: &[PathBuf]) -> Result<PathBuf> {
+        let size = paths.iter().filter_map(|p| fs::metadata(p).ok()).map(|m| m.len()).sum();
+        self.progress.send_modify(|p| (p.joining, p.connections, p.done, p.total) = (true, 0, size, Some(size)));
         mux::join(paths, &self.folder, self.job.tools.ffmpeg.as_deref(), self.job.choice.audio_only, &self.cancel).await
     }
 }

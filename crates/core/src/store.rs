@@ -11,7 +11,7 @@ pub struct Store(Mutex<Connection>);
 /// Headers, wanted name, SHA-256, mirrors and cookies.
 type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>, Vec<Cookie>);
 
-const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice";
+const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice, took";
 
 fn seal<T: serde::Serialize>(all: &[T]) -> Option<Vec<u8>> {
     let plain = serde_json::to_vec(all).ok().filter(|_| !all.is_empty())?;
@@ -79,6 +79,7 @@ fn item(r: &Row) -> Result<Item> {
         kind: parse_kind(r.get::<_, Option<String>>(12)?.as_deref()),
         move_to: r.get::<_, Option<String>>(13)?.map(PathBuf::from),
         choice: r.get::<_, Option<String>>(14)?.and_then(|c| serde_json::from_str(&c).ok()),
+        took: r.get(15)?,
     })
 }
 
@@ -100,7 +101,7 @@ impl Store {
              UPDATE downloads SET state = 'queued' WHERE state = 'running';",
         )?;
         // Added later; these fail harmlessly when the column is already there.
-        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "downloads ADD COLUMN cookies BLOB", "settings ADD COLUMN proxies BLOB"] {
+        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "downloads ADD COLUMN cookies BLOB", "downloads ADD COLUMN took REAL", "settings ADD COLUMN proxies BLOB"] {
             let _ = db.execute(&format!("ALTER TABLE {add}"), []);
         }
         Ok(Self(Mutex::new(db)))
@@ -213,6 +214,12 @@ impl Store {
     pub fn set_speeds(&self, id: i64, speeds: &Speeds) -> Result<()> {
         let json = serde_json::to_string(speeds).ok();
         self.db().execute("UPDATE downloads SET speeds = ?2 WHERE id = ?1", params![id, json]).map(drop)
+    }
+
+    /// Adds the time of one run, so that pauses and waiting do not count.
+    pub fn add_time(&self, id: i64, seconds: f64) -> Result<()> {
+        let q = "UPDATE downloads SET took = coalesce(took, 0) + ?2 WHERE id = ?1";
+        self.db().execute(q, params![id, seconds]).map(drop)
     }
 
     pub fn set_move(&self, id: i64, dir: &Path) -> Result<()> {
