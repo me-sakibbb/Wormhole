@@ -273,6 +273,32 @@ pub fn raise_priority() {
     }
 }
 
+pub const LARGEST_ON_FAT32: u64 = u32::MAX as u64;
+
+/// Old USB sticks use this format. Its files cannot be larger than 4 GB.
+pub fn is_fat32(path: &Path) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::{GetVolumeInformationW, GetVolumePathNameW};
+        let Ok(path) = std::path::absolute(path) else { return false };
+        let path: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
+        let (mut root, mut format) = ([0u16; 512], [0u16; 32]);
+        let none = std::ptr::null_mut();
+        // SAFETY: the path ends with a zero, and both buffers are passed with their true sizes.
+        let ok = unsafe {
+            GetVolumePathNameW(path.as_ptr(), root.as_mut_ptr(), 512) != 0
+                && GetVolumeInformationW(root.as_ptr(), none, 0, none.cast(), none.cast(), none.cast(), format.as_mut_ptr(), 32) != 0
+        };
+        ok && String::from_utf16_lossy(&format).starts_with("FAT")
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        false
+    }
+}
+
 /// A plain Windows message, for when there is no window to show it in. Waits for the user.
 pub fn message(title: &str, text: &str) {
     #[cfg(windows)]

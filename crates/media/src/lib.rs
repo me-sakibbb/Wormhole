@@ -297,7 +297,8 @@ impl Work {
                         mirrors: vec![],
                         key: Some(t.track.id),
                     };
-                    files.push((i, file, request, t.opts));
+                    // Links of tracks expire, and are replaced without the user.
+                    files.push((i, file, request, Options { heed_limits: false, ..t.opts }));
                 }
             }
         }

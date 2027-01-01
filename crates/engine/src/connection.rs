@@ -10,11 +10,13 @@ use hyper::{Request, StatusCode};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::pki_types::ServerName;
 use std::net::SocketAddr;
+use std::pin::Pin;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio_rustls::TlsConnector;
+use tokio_util::io::StreamReader;
 use url::Url;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(8);
@@ -76,9 +78,29 @@ enum Sender {
 pub enum Body {
     Hyper(Incoming),
     H3(Box<h3::client::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>>),
+    /// Compressed on the way, although we ask for plain data.
+    Packed(Pin<Box<dyn AsyncRead + Send>>),
 }
 
 impl Body {
+    /// Undoes a compression of the whole reply. None for one that we do not know.
+    pub fn unpack(self, encoding: &str) -> Option<Self> {
+        use async_compression::tokio::bufread::{BrotliDecoder, GzipDecoder, ZlibDecoder, ZstdDecoder};
+        let Body::Hyper(b) = self else { return None };
+        let plain = StreamReader::new(b.map_err(std::io::Error::other).into_data_stream());
+        Some(Body::Packed(match encoding {
+            "gzip" | "x-gzip" => {
+                let mut d = GzipDecoder::new(plain);
+                d.multiple_members(true);
+                Box::pin(d)
+            }
+            "deflate" => Box::pin(ZlibDecoder::new(plain)),
+            "br" => Box::pin(BrotliDecoder::new(plain)),
+            "zstd" => Box::pin(ZstdDecoder::new(plain)),
+            _ => return None,
+        }))
+    }
+
     /// The next bytes, or None at a clean end.
     pub async fn next(&mut self) -> Option<std::result::Result<Bytes, String>> {
         match self {
@@ -96,6 +118,14 @@ impl Body {
                 Ok(None) => None,
                 Err(e) => Some(Err(e.to_string())),
             },
+            Body::Packed(r) => {
+                let mut some = bytes::BytesMut::with_capacity(256 << 10);
+                match r.read_buf(&mut some).await {
+                    Ok(0) => None,
+                    Ok(_) => Some(Ok(some.freeze())),
+                    Err(e) => Some(Err(format!("the compressed data is damaged: {e}"))),
+                }
+            }
         }
     }
 }
@@ -337,7 +367,7 @@ async fn through_proxy(proxy: &Url, host: &str, port: u16) -> std::io::Result<Tc
     Ok(s)
 }
 
-fn base64(data: &[u8]) -> String {
+pub(crate) fn base64(data: &[u8]) -> String {
     const SET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for c in data.chunks(3) {

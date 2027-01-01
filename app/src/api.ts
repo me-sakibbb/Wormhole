@@ -76,6 +76,7 @@ export const api = {
   installUpdate: () => invoke("install_update"),
   cancelUpdate: () => invoke("cancel_update"),
   openPage: (id: number) => invoke("open_page", { id }),
+  newLink: (id: number) => invoke("new_link", { id }),
   copyReport: (id: number) => invoke("copy_report", { id }),
   notice: () => invoke<string | null>("notice"),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),

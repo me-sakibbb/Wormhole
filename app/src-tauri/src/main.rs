@@ -123,6 +123,12 @@ fn open_page(app: AppHandle, m: State<Manager>, id: i64) -> Res<()> {
     app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Opens the page a download came from. The next fitting download there continues this one.
+#[tauri::command]
+fn new_link(app: AppHandle, m: State<Manager>, id: i64) -> Res<()> {
+    app.opener().open_url(m.renew(id)?, None::<&str>).map_err(|e| e.to_string())
+}
+
 /// Puts a description of a failure on the clipboard.
 #[tauri::command]
 fn copy_report(app: AppHandle, m: State<Manager>, id: i64) -> Res<()> {
@@ -186,6 +192,10 @@ fn kind(name: Option<&str>) -> Option<Kind> {
     }
 }
 
+fn is_web(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+}
+
 fn cookies(all: serde_json::Value) -> Vec<wormhole_core::Cookie> {
     serde_json::from_value(all).unwrap_or_default()
 }
@@ -202,8 +212,8 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
             show(&app);
             Ok(())
         }
-        Body::Capture { url, headers, name, size, mime } => {
-            let new = NewDownload { url, headers, name, ..Default::default() };
+        Body::Capture { url, headers, name, size, mime, page } => {
+            let new = NewDownload { url, headers, name, page: page.filter(|p| is_web(p)), ..Default::default() };
             m.capture(new, size, mime).await.map(|id| show_started(&app, id))
         }
         Body::Add { links } => {
@@ -212,7 +222,7 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
                 let kind = kind(l.kind.as_deref());
                 let pick = l.pick.and_then(|p| serde_json::from_value(p).ok());
                 // One bad link must not stop the rest.
-                match m.add(NewDownload { url: l.url, headers: l.headers, cookies: cookies(l.cookies), name: l.name, kind, pick, ..Default::default() }) {
+                match m.add(NewDownload { url: l.url, headers: l.headers, cookies: cookies(l.cookies), name: l.name, kind, pick, page: l.page.filter(|p| is_web(p)), ..Default::default() }) {
                     Ok(id) => show_started(&app, id),
                     Err(e) => result = Err(e),
                 }
@@ -321,7 +331,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, speeds, add, video_menu, open_page, copy_report, notice, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
+            list, live, speeds, add, video_menu, open_page, new_link, copy_report, notice, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
             diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about,
             updates::update, updates::check_update, updates::later, updates::install_update, updates::cancel_update
         ])

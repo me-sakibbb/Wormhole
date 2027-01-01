@@ -10,6 +10,12 @@
 //!   uses=N       403 for good after N requests, counted per path
 //!   redirect     302 to the real file   notag       send no ETag
 //!   busy=N       the first N requests get 429 with Retry-After: 60
+//!   noranges=C   answer every request for a part with the status C
+//!   short=N      parts hold at most N bytes, whatever was asked
+//!   ok=N         use the status N instead of 200
+//!   gzip         send everything compressed, as some servers do although nobody asked
+//!   pass         redirect to the same address until the cookie set there comes back
+//!   login        ask for the name "me" and the password "p w"
 //!   html=N       after N requests, 200 with a web page, as sites do once a login has expired
 //!   stall=N      the first N replies stop half-way, but stay open
 //!   data=N       contents of version N, without admitting it in the ETag
@@ -66,6 +72,23 @@ pub fn fill(buf: &mut [u8], offset: u64, version: u64) {
         i += n;
         at += n as u64;
     }
+}
+
+/// A valid gzip file that contains the data as it is.
+pub fn gzip(data: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255];
+    let blocks = data.chunks(65535);
+    let last = blocks.len().saturating_sub(1);
+    for (i, b) in blocks.enumerate() {
+        out.push((i == last) as u8);
+        out.extend((b.len() as u16).to_le_bytes());
+        out.extend((!(b.len() as u16)).to_le_bytes());
+        out.extend(b);
+    }
+    let crc = !data.iter().fold(!0u32, |c, &b| (0..8).fold(c ^ b as u32, |c, _| if c & 1 == 1 { c >> 1 ^ 0xEDB8_8320 } else { c >> 1 }));
+    out.extend(crc.to_le_bytes());
+    out.extend((data.len() as u32).to_le_bytes());
+    out
 }
 
 /// Books `n` bytes on the shared line and returns how long they have to wait. Windows wakes
@@ -206,6 +229,15 @@ async fn serve(
         if let Some(ms) = num("latency") {
             tokio::time::sleep(Duration::from_millis(ms)).await;
         }
+        let sends = |name: &str, value: &str| head.lines().any(|l| l.split_once(':').is_some_and(|(k, v)| k.eq_ignore_ascii_case(name) && v.contains(value)));
+        if q.contains_key("login") && !sends("authorization", "Basic bWU6cCB3") {
+            tcp.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic\r\nContent-Length: 0\r\n\r\n").await?;
+            continue;
+        }
+        if q.contains_key("pass") && !sends("cookie", "pass=1") {
+            tcp.write_all(format!("HTTP/1.1 302 Found\r\nLocation: {target}\r\nSet-Cookie: pass=1; Path=/\r\nContent-Length: 0\r\n\r\n").as_bytes()).await?;
+            continue;
+        }
         if q.contains_key("redirect") {
             let query = query.replace("redirect", "x");
             // "localhost" and "127.0.0.1" are different sites to a client.
@@ -265,13 +297,26 @@ async fn serve(
             let (k, v) = l.split_once(':')?;
             k.eq_ignore_ascii_case("range").then(|| v.trim().strip_prefix("bytes=")?.split_once('-'))?
         });
+        if let Some(code) = num("noranges").filter(|_| range.is_some()) {
+            tcp.write_all(format!("HTTP/1.1 {code} No\r\nContent-Length: 0\r\n\r\n").as_bytes()).await?;
+            continue;
+        }
+        if q.contains_key("gzip") {
+            let mut plain = vec![0; size as usize];
+            fill(&mut plain, 0, version);
+            let body = gzip(&plain);
+            tcp.write_all(format!("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n", body.len()).as_bytes()).await?;
+            tcp.write_all(&body).await?;
+            continue;
+        }
         let ignore = q.contains_key("norange")
             || q.contains_key("chunked")
             || (q.contains_key("lie") && range.is_some_and(|(_, e)| !e.is_empty()));
-        let (mut from, mut to, mut status) = (0, size, "200 OK".to_string());
+        let (mut from, mut to, mut status) = (0, size, format!("{} OK", num("ok").unwrap_or(200)));
         if let Some((a, b)) = range.filter(|_| !ignore) {
             from = a.parse().unwrap_or(0);
             to = b.parse::<u64>().map_or(size, |e| (e + 1).min(size));
+            to = to.min(num("short").map_or(size, |n| from + n));
             if from >= size {
                 let r = format!("HTTP/1.1 416 No\r\nContent-Range: bytes */{size}\r\nContent-Length: 0\r\n\r\n");
                 tcp.write_all(r.as_bytes()).await?;

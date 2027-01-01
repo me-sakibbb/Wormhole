@@ -225,10 +225,9 @@ pub async fn download(
 }
 
 impl Job {
-    /// Whether to look out for sites that limit the requests per link. Video tracks are
-    /// left out: their links expire, and are replaced without the user.
+    /// Whether to look out for sites that limit the requests per link.
     fn heeds_limits(&self) -> bool {
-        self.opts.remember_hosts && self.req.key.is_none()
+        self.opts.remember_hosts && self.opts.heed_limits
     }
 
     /// Turns the final refusal of a used-up link into advice, and remembers the site.
@@ -360,6 +359,16 @@ impl Job {
                 return Err(Error::NoSpace { need, free });
             }
         }
+        if let Some(len) = p.len
+            && len > platform::LARGEST_ON_FAT32
+            && platform::is_fat32(&self.req.dir)
+        {
+            if saved.is_none() {
+                let _ = fs::remove_file(with_suffix(&target, PART));
+                self.target = None;
+            }
+            return Err(Error::Disk(std::io::Error::from_raw_os_error(223)));
+        }
         let part = with_suffix(&target, PART);
         let o = &self.opts;
         let free = platform::free_memory().unwrap_or(0);
@@ -407,7 +416,7 @@ impl Job {
         let host = p.url.host_str().unwrap_or_default().to_string();
         let resumable = p.ranges;
         let mime = p.mime.clone();
-        let tuning = Tuning { steal: o.steal, hedge: o.hedge, recycle: o.recycle, thrifty: o.thrifty, request_cost: o.fine_pieces.then_some(p.cost.as_secs_f64()), max_chunk: o.max_chunk };
+        let tuning = Tuning { steal: o.steal, hedge: o.hedge, recycle: o.recycle, thrifty: o.thrifty, request_cost: o.fine_pieces.then_some(p.cost.as_secs_f64()), max_chunk: p.most.map_or(o.max_chunk, |m| m.min(o.max_chunk)) };
         let sched = Arc::new(Sched::new(len, done, tuning));
         let memory = o.memory.max(2 * o.max_connections * BUF);
         let part = with_suffix(target, PART);
@@ -505,7 +514,7 @@ impl Job {
         // With many at once and slow replies, taking a large piece apart again costs each helper
         // a second wait. The first reply goes on by itself if nobody takes what follows.
         let parts = if bold { ctl.target() as u64 } else { 4 };
-        let share = if resumable { (len / parts).max(MIN_CHUNK).min(self.first_part().unwrap_or(u64::MAX)) } else { len };
+        let share = if resumable { (len / parts).max(MIN_CHUNK).min(self.first_part().unwrap_or(u64::MAX)).min(p.most.unwrap_or(u64::MAX)) } else { len };
         if let Some(seg) = sched.first(share) {
             ctx.live.fetch_add(1, Relaxed);
             workers.spawn(worker(ctx.clone(), Some((p.conn, p.body, seg))));
@@ -1228,7 +1237,8 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         let (tag, mirror) = (Tag::of(&reply.headers), lease.route.source > 0);
         let same_file = if mirror { ctx.same_as_mirror(&tag) } else { tag.compatible(&ctx.tag) };
         match status {
-            206 if same_file && content_range(&reply.headers) == Some((from, to, Some(ctx.len))) => {}
+            // Less than asked for is fine, as the rest of the piece goes back to the others.
+            206 if same_file && content_range(&reply.headers).is_some_and(|(a, b, all)| a == from && a < b && b <= to && all == Some(ctx.len)) => {}
             200 if same_file && ctx.routes.is_primary(lease.id) => {
                 ctx.sched.release(&seg);
                 ctx.no_ranges.store(true, Relaxed);
@@ -1262,11 +1272,16 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         let end = ctx.receive(&seg, &mut body, false, lease.id).await;
         speed = seg.speed().max(speed / 2);
         let complete = seg.pos() == to;
+        let short = content_range(&reply.headers).is_some_and(|(_, b, _)| b < to && seg.pos() == b);
         ctx.sched.release(&seg);
         if matches!(end, End::Done) && complete {
             // Reading the end marker frees the connection for another request.
             let ended = tokio::time::timeout(Duration::from_millis(50), body.next()).await;
             if matches!(ended, Ok(None)) && !ctx.routes.should_move(lease.id) && c.reusable().await {
+                idle = Some((c, lease));
+            }
+        } else if short {
+            if c.reusable().await {
                 idle = Some((c, lease));
             }
         } else if matches!(end, End::Broken(_) | End::Eof) {

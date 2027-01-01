@@ -1,7 +1,8 @@
 //! The first request. Its reply describes the file and is also its first data.
-use crate::connection::{Body, Conn, resolve, strip_credentials};
+use crate::connection::{Body, Conn, Reply, resolve};
 use crate::error::{Error, Result};
-use crate::filename;
+use crate::jar::Jar;
+use crate::{filename, sysproxy};
 use crate::route::{Protocol, Route, Via};
 use crate::trace::mark;
 use crate::warm::{Ahead, Spares};
@@ -25,6 +26,8 @@ pub struct Probe {
     pub addrs: Vec<SocketAddr>,
     pub len: Option<u64>,
     pub ranges: bool,
+    /// The server sends no more than this per request.
+    pub most: Option<u64>,
     /// Where the body starts in the file.
     pub offset: u64,
     pub tag: Tag,
@@ -87,18 +90,50 @@ pub fn content_range(h: &HeaderMap) -> Option<(u64, u64, Option<u64>)> {
 }
 
 async fn connect(url: &Url, found: Result<Vec<SocketAddr>>, proxies: &[Arc<Url>]) -> Result<Conn> {
+    if proxies.is_empty()
+        && sysproxy::needed()
+        && let Some(conn) = through(url, &sysproxy::find(url).await).await
+    {
+        return Ok(conn);
+    }
     let route = |addr, via| Route { source: 0, addr, via, protocol: Protocol::H1 };
     let direct = match found {
         Ok(a) => Conn::open_any(url, a.into_iter().map(|a| route(a, Via::Direct)).collect()).await,
         Err(e) => Err(e),
     };
-    match direct {
-        Err(_) if !proxies.is_empty() => {
-            let via = proxies.iter().map(|p| route(([0; 4], 0).into(), Via::Proxy(p.clone())));
-            Conn::open_any(url, via.collect()).await
+    let Err(e) = direct else { return direct };
+    let windows = if proxies.is_empty() { sysproxy::find(url).await } else { vec![] };
+    match through(url, if windows.is_empty() { proxies } else { &windows }).await {
+        Some(conn) => {
+            sysproxy::set_needed(!windows.is_empty());
+            Ok(conn)
         }
-        other => other,
+        None => Err(e),
     }
+}
+
+async fn through(url: &Url, proxies: &[Arc<Url>]) -> Option<Conn> {
+    let via = proxies.iter().map(|p| Route { source: 0, addr: ([0; 4], 0).into(), via: Via::Proxy(p.clone()), protocol: Protocol::H1 });
+    if proxies.is_empty() { None } else { Conn::open_any(url, via.collect()).await.ok() }
+}
+
+/// Whether a reply means that the server wants nothing to do with HTTP/1.1.
+fn wants_newer(reply: &Result<(Conn, Reply, Spares)>) -> bool {
+    match reply {
+        Ok((_, r, _)) => matches!(r.status.as_u16(), 426 | 505),
+        Err(Error::Network(e)) => !e.contains("in time") && !e.contains("timed out"),
+        Err(_) => false,
+    }
+}
+
+/// What the reply is compressed with. Files that are archives themselves count as they are,
+/// since servers often mislabel those.
+fn compression(h: &HeaderMap, url: &Url) -> Option<String> {
+    let e = text(h, header::CONTENT_ENCODING)?.trim().to_ascii_lowercase();
+    let kind = text(h, header::CONTENT_TYPE).unwrap_or_default();
+    let name = filename::from_response(text(h, header::CONTENT_DISPOSITION).as_deref(), url, None).to_ascii_lowercase();
+    let archive = ["gzip", "x-gunzip", "x-tgz", "zstd", "x-brotli"].iter().any(|t| kind.contains(t)) || [".gz", ".tgz", ".svgz", ".br", ".zst"].iter().any(|x| name.ends_with(x));
+    (!e.is_empty() && e != "identity" && !archive).then_some(e)
 }
 
 /// How long a connection that waited for minutes may take to answer before a new one is opened.
@@ -121,9 +156,13 @@ pub async fn probe_part(
     ahead: Option<Ahead>,
 ) -> Result<Probe> {
     let mut url = start.clone();
-    let mut headers = headers.clone();
+    let mut jar = Jar::new(headers, start);
+    // The refusal that made us ask for the whole file.
+    let mut refused = None;
     let mut range = Some((offset, most.map(|m| offset + m)));
-    for hop in 0..12 {
+    for hop in 0..20 {
+        jar.take_login(&mut url);
+        let headers = jar.headers(&url);
         if !matches!(url.scheme(), "http" | "https") {
             return Err(Error::Url(format!("unsupported address type: {}", url.scheme())));
         }
@@ -146,42 +185,65 @@ pub async fn probe_part(
         let (conn, reply, spares) = match early {
             Some(e) => e,
             None => {
-                let mut conn = connect(&url, found, proxies).await?;
-                mark(|| "connected".into());
-                let spares = more(&conn);
-                asked = std::time::Instant::now();
-                let reply = conn.get(&url, &headers, range).await?;
-                mark(|| format!("first reply, {}", reply.status));
-                (conn, reply, spares)
+                let first = async {
+                    let mut conn = connect(&url, found, proxies).await?;
+                    mark(|| "connected".into());
+                    let spares = more(&conn);
+                    asked = std::time::Instant::now();
+                    let reply = conn.get(&url, &headers, range).await?;
+                    mark(|| format!("first reply, {}", reply.status));
+                    Ok((conn, reply, spares))
+                };
+                let first = first.await;
+                match addrs.first() {
+                    Some(&addr) if url.scheme() == "https" && wants_newer(&first) => {
+                        let newer = async {
+                            let mut conn = Conn::open(&url, Route { source: 0, addr, via: Via::Direct, protocol: Protocol::H2 }).await?;
+                            asked = std::time::Instant::now();
+                            let reply = conn.get(&url, &headers, range).await?;
+                            Ok::<_, Error>((conn, reply, Spares::default()))
+                        };
+                        newer.await.or(first)?
+                    }
+                    _ => first?,
+                }
             }
         };
         let cost = asked.elapsed();
         let status = reply.status.as_u16();
         let h = &reply.headers;
+        jar.learn(h, &url);
         match status {
             301 | 302 | 303 | 307 | 308 => {
                 let to = text(h, header::LOCATION).ok_or_else(|| Error::Protocol("redirect without address".into()))?;
-                let next = url.join(&to).map_err(|e| Error::Url(e.to_string()))?;
-                if next.origin() != url.origin() {
-                    strip_credentials(&mut headers);
-                }
-                url = next;
+                url = url.join(&to).map_err(|e| Error::Url(e.to_string()))?;
             }
             // Empty files cannot satisfy any range.
             416 if range.is_some() => range = None,
+            // Some servers refuse every request for a part. When resuming, the refusal counts:
+            // starting over would throw away what is there.
+            400 | 403 | 405 | 406 | 500 | 501 if range.is_some() && offset == 0 && refused.is_none() => {
+                refused = Some(status);
+                range = None;
+            }
+            206 if range.is_some() && compression(h, &url).is_some() => range = None,
             // A part that does not say where it belongs is useless, so ask for the whole file.
             206 if range.is_some() && content_range(h).is_none_or(|r| r.2.is_none()) => range = None,
-            200 | 206 => {
+            200 | 203 | 206 => {
+                let packed = compression(h, &url);
                 let mut len = h.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
-                let mut at = 0;
+                let (mut at, mut limit) = (0, None);
                 if status == 206 {
                     let (s, e, total) = content_range(h).ok_or_else(|| Error::Protocol("bad Content-Range".into()))?;
                     if s != range.map_or(0, |r: (u64, Option<u64>)| r.0) {
                         return Err(Error::Protocol("wrong range returned".into()));
                     }
-                    if total.is_none_or(|t| e != range.and_then(|r| r.1).map_or(t, |end| end.min(t))) {
-                        return Err(Error::Protocol("incomplete range returned".into()));
+                    let Some(t) = total else { return Err(Error::Protocol("bad Content-Range".into())) };
+                    let wanted = range.and_then(|r| r.1).map_or(t, |end| end.min(t));
+                    if e <= s || e > wanted {
+                        return Err(Error::Protocol("wrong range returned".into()));
                     }
+                    limit = (e < wanted).then_some(e - s);
                     (at, len) = (s, total);
                 }
                 let tag = Tag::of(h);
@@ -189,11 +251,17 @@ pub async fn probe_part(
                 let kind = text(h, header::CONTENT_TYPE);
                 let name = filename::from_response(disposition.as_deref(), &url, kind.as_deref());
                 let ranges = status == 206 && len.is_some();
-                let (body, about) = (reply.body, reply.headers);
-                return Ok(Probe { conn, body, cost, spares, about, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
+                let (mut body, about) = (reply.body, reply.headers);
+                if let Some(how) = packed {
+                    // The length is that of the compressed data, so the real one is not known.
+                    body = body.unpack(&how).ok_or_else(|| Error::Protocol(format!("unknown compression: {how}")))?;
+                    len = None;
+                }
+                return Ok(Probe { conn, body, cost, spares, about, url, headers, addrs, len, ranges, most: limit, offset: at, tag, name, mime: kind });
             }
             s @ (429 | 503) => return Err(retry_after(h).map_or(Error::Status(s), |t| Error::Busy(s, t))),
-            s => return Err(Error::Status(s)),
+            // The first answer says more than that to a request of another kind.
+            s => return Err(Error::Status(refused.unwrap_or(s))),
         }
     }
     Err(Error::Redirects)

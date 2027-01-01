@@ -7,6 +7,7 @@ pub mod error;
 pub mod filename;
 pub mod hasher;
 pub mod hosts;
+mod jar;
 pub mod journal;
 pub mod limiter;
 pub mod log;
@@ -17,6 +18,7 @@ pub mod probe;
 pub mod rangeset;
 pub mod route;
 pub mod sched;
+mod sysproxy;
 pub mod trace;
 pub mod warm;
 pub mod work;
@@ -137,6 +139,8 @@ pub struct Options {
     pub remember_hosts: bool,
     /// Give up at once if the server refuses before any data arrives.
     pub fail_fast: bool,
+    /// Look out for sites that allow only a few requests per link.
+    pub heed_limits: bool,
     /// Shared by every download that should count towards one limit.
     pub limiter: Arc<limiter::Limiter>,
 }
@@ -181,6 +185,7 @@ impl Default for Options {
             early_tls: true,
             remember_hosts: true,
             fail_fast: false,
+            heed_limits: true,
             limiter: Default::default(),
         }
     }

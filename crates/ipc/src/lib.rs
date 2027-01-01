@@ -39,6 +39,9 @@ pub enum Body {
         /// What the browser was told, to detect login pages served in place of the file.
         size: Option<u64>,
         mime: Option<String>,
+        /// The web page that the download came from.
+        #[serde(default)]
+        page: Option<String>,
     },
     /// Add links the user picked.
     Add { links: Vec<Link> },
@@ -61,6 +64,8 @@ pub struct Link {
     /// Quality and subtitles, as the app understands them.
     #[serde(default)]
     pub pick: Option<serde_json::Value>,
+    #[serde(default)]
+    pub page: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

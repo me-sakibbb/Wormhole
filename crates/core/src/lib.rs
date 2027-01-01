@@ -24,6 +24,9 @@ use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress
 use wormhole_media::tools;
 pub use wormhole_media::{Choice, Cookie, Kind, tools::Found as Tools};
 
+/// How long "Get a new link" waits for the user to click the download again.
+const RENEW_WITHIN: Duration = Duration::from_secs(1800);
+
 pub type Result<T> = std::result::Result<T, String>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -64,6 +67,11 @@ pub struct Item {
     pub problem: Option<Problem>,
     /// Unix seconds; for waiting downloads, unless they wait for the internet.
     pub next_try: Option<i64>,
+    /// The web page the download came from.
+    pub page: Option<String>,
+    /// The first address, under which the unfinished file is found.
+    #[serde(skip)]
+    pub key: String,
     pub category: String,
     /// Unix seconds.
     pub added: i64,
@@ -111,6 +119,8 @@ pub struct NewDownload {
     /// Worked out from the address if not given.
     pub kind: Option<Kind>,
     pub pick: Option<Pick>,
+    /// The web page the link was on.
+    pub page: Option<String>,
     /// Add to the list without starting.
     pub paused: bool,
 }
@@ -217,6 +227,8 @@ struct Inner {
     /// Tries without progress, and since when.
     tries: Mutex<HashMap<i64, (u32, Instant)>>,
     patience: Mutex<Vec<Duration>>,
+    /// The download that gets the next fitting link from the browser, and since when.
+    renewing: Mutex<Option<(i64, Instant)>>,
     /// Something the user should be told when the window opens.
     notice: Option<String>,
     options: Options,
@@ -295,6 +307,7 @@ impl Manager {
             events: broadcast::channel(256).0,
             tries: Mutex::default(),
             patience: Mutex::new(problem::PATIENCE.to_vec()),
+            renewing: Mutex::default(),
             notice,
             options,
             tools: tools::default_dir(),
@@ -555,7 +568,7 @@ impl Manager {
     fn partial(&self, item: &Item) -> Vec<PathBuf> {
         use wormhole_engine::journal::{Journal, META, PART, with_suffix};
         if item.kind == Kind::File {
-            let found = Journal::find(&item.dir, &item.url);
+            let found = Journal::find(&item.dir, &item.key);
             return found.map_or(vec![], |t| vec![with_suffix(&t, PART), with_suffix(&t, META)]);
         }
         let key = item.choice.as_ref().map_or(item.url.clone(), |c| c.work_key(&item.url));
@@ -708,8 +721,16 @@ impl Manager {
     /// Takes over a browser download. It starts at once, ahead of the queue, and counts as
     /// taken only when the same file is really arriving; otherwise the browser keeps it.
     pub async fn capture(&self, new: NewDownload, size: Option<u64>, mime: Option<String>) -> Result<i64> {
-        // The browser wants this very file, whatever its address looks like.
-        let id = self.insert(NewDownload { kind: Some(Kind::File), ..new })?;
+        let old = self.to_renew(&new, size);
+        let id = match old {
+            Some(id) => {
+                self.0.store.set_link(id, &new.url, &new.headers).map_err(|e| e.to_string())?;
+                self.set_state(id, State::Queued, None);
+                id
+            }
+            // The browser wants this very file, whatever its address looks like.
+            None => self.insert(NewDownload { kind: Some(Kind::File), ..new })?,
+        };
         let item = self.0.store.get(id).map_err(|e| e.to_string())?.ok_or("removed")?;
         let mut progress = self.start(item, self.settings().max_connections, true);
         let is_html = |m: &Option<String>| m.as_deref().is_some_and(|m| m.starts_with("text/html"));
@@ -743,10 +764,31 @@ impl Manager {
         };
         let limit = std::time::Duration::from_secs(8);
         let result = tokio::time::timeout(limit, arriving).await.unwrap_or_else(|_| Err("no reply in time".into()));
-        if result.is_err() {
+        if result.is_err() && old.is_none() {
             self.remove(id, true)?;
         }
         result
+    }
+
+    /// Lets the next fitting download of the browser continue this one. Returns the page to get it from.
+    pub fn renew(&self, id: i64) -> Result<String> {
+        let item = self.0.store.get(id).map_err(|e| e.to_string())?.ok_or("That download is no longer listed.")?;
+        let page = item.page.ok_or("The page this download came from is not known.")?;
+        *self.0.renewing.lock().unwrap() = Some((id, Instant::now()));
+        Ok(page)
+    }
+
+    fn to_renew(&self, new: &NewDownload, size: Option<u64>) -> Option<i64> {
+        let mut renewing = self.0.renewing.lock().unwrap();
+        let (id, _) = renewing.filter(|(_, since)| since.elapsed() < RENEW_WITHIN)?;
+        let item = self.0.store.get(id).ok().flatten().filter(|i| matches!(i.state, State::Failed | State::Paused | State::Waiting))?;
+        // Another file the user happens to download meanwhile must stay one of its own.
+        let extension = |n: &str| Path::new(n).extension().map(|e| e.to_ascii_lowercase());
+        let fits = match (size, item.total) {
+            (Some(a), Some(b)) => a == b && new.name.as_deref().is_none_or(|n| extension(n) == extension(&item.name)),
+            _ => new.name.as_deref() == Some(&item.name),
+        };
+        fits.then(|| renewing.take()).flatten().map(|r| r.0)
     }
 
     async fn run(
@@ -791,7 +833,7 @@ impl Manager {
                     Err(e) => Err(e),
                 }
             } else if item.kind == Kind::File {
-                let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: None };
+                let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: Some(item.key.clone()) };
                 download(req, opts, cancel, tx).await
             } else {
                 let job = wormhole_media::Job { url, headers, cookies, dir, name, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
@@ -846,7 +888,7 @@ impl Manager {
                     tries.remove(&item.id);
                     drop(tries);
                     let name = if last.name.is_empty() { item.name } else { last.name };
-                    self.failed(item.id, name, &Problem::of(&e, item.kind, false));
+                    self.failed(item.id, name, &Problem::of(&e, item.kind, item.page.is_some()));
                 }
             }
         }

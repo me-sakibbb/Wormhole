@@ -215,8 +215,10 @@ async fn a_login_page_never_replaces_a_partial_file() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_stalled_reply_of_unknown_length_is_tried_again() {
+    // The limit must not include the time spent waiting for tests that run alone.
+    let _others_welcome = QUIET.read().await;
     for query in ["chunked&stall=1", "norange&stall=1"] {
-        tokio::time::timeout(Duration::from_secs(30), simple(query, 3 * MB)).await.expect("hung");
+        tokio::time::timeout(Duration::from_secs(30), measured(query, 3 * MB)).await.expect("hung");
     }
 }
 
@@ -489,13 +491,15 @@ async fn a_bounded_first_request_gets_the_whole_file() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_connection_opened_early_is_used() {
+    // First, because the connection is kept only for a while.
+    let _others_welcome = QUIET.read().await;
     for warm in [true, false] {
         let (s, dir) = (server().await, TempDir::new().unwrap());
         let r = request(&s, "size=1000", &dir);
         let url = url::Url::parse(&r.url).unwrap();
         wormhole_engine::warm::warm(&url).await;
         wormhole_engine::warm::warm(&url).await; // Does not open a second one.
-        let o = get(r, Options { warm, preconnect: false, ..options() }).await.unwrap();
+        let o = run(r, Options { warm, preconnect: false, ..options() }).await.unwrap();
         check(&o, 1000, 0);
         assert_eq!(s.stats.connections.load(SeqCst), if warm { 1 } else { 2 });
     }
@@ -525,4 +529,56 @@ async fn a_connection_the_server_closed_does_no_harm() {
     let mut r = request(&s, "size=1000", &dir);
     r.url = r.url.replace(&s.addr.to_string(), &addr.to_string());
     check(&get(r, options()).await.unwrap(), 1000, 0);
+}
+
+/// Each of these once failed or gave a wrong file.
+#[tokio::test(flavor = "multi_thread")]
+async fn odd_servers_give_the_right_file() {
+    for query in ["noranges=400", "noranges=403", "noranges=405", "noranges=416", "noranges=500", "noranges=501", "ok=203&norange", "short=300000", "short=2000000&cap=3000000", "gzip", "pass", "pass&redirect"] {
+        let size = 5 * MB + 3;
+        let (s, d) = (server().await, TempDir::new().unwrap());
+        match get(request(&s, &format!("size={size}&{query}"), &d), options()).await {
+            Ok(o) => check(&o, size, 0),
+            Err(e) => panic!("{query}: {e}"),
+        }
+    }
+}
+
+/// The same servers, when half of the file is already there.
+#[tokio::test(flavor = "multi_thread")]
+async fn odd_servers_allow_resuming() {
+    for query in ["short=2000000", "pass", "noranges=400", "chunked"] {
+        let size = 20 * MB + 3;
+        let (s, d) = (server().await, TempDir::new().unwrap());
+        let r = || request(&s, &format!("size={size}&cap=2000000&{query}"), &d);
+        part_of(&r(), 3 * MB).await;
+        match get(r(), options()).await {
+            Ok(o) => check(&o, size, 0),
+            Err(e) => panic!("{query}: {e}"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_login_in_the_address_is_used_on_its_own_site_only() {
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    let mut r = request(&s, "size=3000000&login", &d);
+    assert!(matches!(get(r.clone(), options()).await, Err(Error::Status(401))));
+    r.url = r.url.replace("http://", "http://me:p%20w@");
+    check(&get(r.clone(), options()).await.unwrap(), 3_000_000, 0);
+    // The redirect leads to another site, which must not see the password.
+    r.url = r.url.replace("login", "redirect");
+    get(r, options()).await.unwrap();
+    let heads = s.stats.heads.lock().unwrap();
+    assert!(heads.iter().filter(|h| h.contains("host: localhost")).all(|h| !h.to_lowercase().contains("authorization")), "{heads:?}");
+}
+
+/// A .gz file is a file of its own. Some servers mark it as compressed all the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_gz_file_stays_as_it_is() {
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    let mut r = request(&s, "size=100000&gzip", &d);
+    r.url = r.url.replace("file.bin", "file.tar.gz");
+    let o = get(r, options()).await.unwrap();
+    assert!(std::fs::read(&o.path).unwrap().starts_with(&[0x1f, 0x8b]));
 }

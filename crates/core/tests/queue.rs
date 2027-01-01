@@ -421,3 +421,27 @@ async fn failures_say_what_to_do_and_the_folder_can_change_afterwards() {
     let report = m.report(gone).unwrap();
     assert!(report.contains("link_expired") && !report.contains("secret"), "{report}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_link_continues_the_old_file() {
+    let r = Rig::new().await;
+    let m = r.open();
+    let page = "http://127.0.0.1/page".to_string();
+    let id = m.add(NewDownload { page: Some(page.clone()), ..r.new_download("a.bin", "size=40000000&cap=1000000&old") }).unwrap();
+    arrived(&m, 8_000_000).await;
+    m.pause(id).unwrap();
+    wait(&m, id, State::Paused).await;
+    assert_eq!(m.renew(id).unwrap(), page);
+    // Something else from the browser is not mistaken for it.
+    let other = m.capture(r.new_download("b.bin", "size=1000"), Some(1000), None).await.unwrap();
+    assert_ne!(other, id);
+    let sent = r.server.stats.sent.load(SeqCst);
+    let new = m.capture(r.new_download("fresh/a.bin", "size=40000000&cap=1000000&new"), Some(40_000_000), None).await.unwrap();
+    assert_eq!(new, id);
+    wait(&m, id, State::Done).await;
+    assert!(r.server.stats.sent.load(SeqCst) - sent < 34_000_000, "began again");
+    // Nothing is left behind, and the offer is used up.
+    assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 2);
+    let third = m.capture(r.new_download("a.bin", "size=40000000&more"), Some(40_000_000), None).await.unwrap();
+    assert_ne!(third, id);
+}

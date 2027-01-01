@@ -9,6 +9,7 @@ use wormhole_testserver::{Server, fill, start};
 const SIZE: u64 = 18_000_000;
 
 async fn get(s: &Server, dir: &TempDir, path: &str, query: &str, key: Option<String>) -> Result<Outcome> {
+    let opts = Options { heed_limits: key.is_none(), ..Default::default() };
     let req = Request {
         url: format!("http://{}/{path}?size={SIZE}&cap=4000000&{query}", s.addr),
         headers: vec![],
@@ -19,7 +20,7 @@ async fn get(s: &Server, dir: &TempDir, path: &str, query: &str, key: Option<Str
         mirrors: vec![],
         key,
     };
-    download(req, Options::default(), CancellationToken::new(), watch::Sender::new(Progress::default())).await
+    download(req, opts, CancellationToken::new(), watch::Sender::new(Progress::default())).await
 }
 
 #[test]
