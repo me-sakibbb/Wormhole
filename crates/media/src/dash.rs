@@ -1,9 +1,9 @@
 //! DASH manifests (ISO/IEC 23009-1), for finished recordings.
 use crate::subs::{Place, Sub};
-use crate::{Choice, Quality, Segment, Source, Track, choose, err};
+use crate::{Choice, Quality, Segment, Source, Track, choose, err, known};
 use roxmltree::{Document, Node};
 use url::Url;
-use wormhole_engine::Result;
+use wormhole_engine::{Cause, Result};
 
 /// A hostile manifest could otherwise describe billions of parts.
 const MOST: usize = 200_000;
@@ -171,7 +171,7 @@ fn representations(text: &str, url: &Url) -> Result<Vec<Representation>> {
     let doc = Document::parse(text).map_err(|e| err(format!("The stream description is damaged: {e}")))?;
     let mpd = doc.root_element();
     if mpd.attribute("type") == Some("dynamic") {
-        return Err(err("This is a live broadcast. It can be downloaded once it has ended."));
+        return Err(known(Cause::Live, "This is a live broadcast. It can be downloaded once it has ended."));
     }
     let periods: Vec<_> = children(mpd, "Period").collect();
     let [period] = periods[..] else {

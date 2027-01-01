@@ -272,3 +272,17 @@ pub fn raise_priority() {
         unsafe { SetPriorityClass(GetCurrentProcess(), ABOVE_NORMAL_PRIORITY_CLASS) };
     }
 }
+
+/// A plain Windows message, for when there is no window to show it in. Waits for the user.
+pub fn message(title: &str, text: &str) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_SETFOREGROUND, MessageBoxW};
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let (title, text) = (wide(title), wide(text));
+        // SAFETY: both texts end with a zero and outlive the call.
+        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_ICONERROR | MB_SETFOREGROUND) };
+    }
+    #[cfg(not(windows))]
+    eprintln!("{title}: {text}");
+}

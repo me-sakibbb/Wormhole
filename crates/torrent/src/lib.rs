@@ -19,7 +19,7 @@ use webseed::Layout;
 use wormhole_engine::connection::header_map;
 use wormhole_engine::probe::probe;
 use wormhole_engine::work::Work;
-use wormhole_engine::{Error, Options, Outcome, Progress, Result, RouteUse, filename, platform, writer};
+use wormhole_engine::{Cause, Error, Options, Outcome, Progress, Result, RouteUse, filename, platform, writer};
 
 /// Largest .torrent file accepted.
 const MOST: usize = 32 << 20;
@@ -27,6 +27,10 @@ const FIND_PEERS: Duration = Duration::from_secs(180);
 
 fn err(m: impl Into<String>) -> Error {
     Error::Other(m.into())
+}
+
+fn known(cause: Cause, m: &str) -> Error {
+    Error::Known(cause, m.into())
 }
 
 fn library(e: impl std::fmt::Display) -> Error {
@@ -54,10 +58,10 @@ pub struct Job {
 
 /// Name and magnet link of a .torrent file.
 pub fn describe(torrent: &[u8]) -> Result<(String, String)> {
-    let broken = |_| err("This is not a valid torrent file.");
+    let broken = |_| known(Cause::BadTorrent, "This is not a valid torrent file.");
     let t = torrent_from_bytes(torrent).map_err(broken)?;
     let hash = t.info_hash.as_string();
-    let info = t.info.data.validate().map_err(|_| err("This is not a valid torrent file."))?;
+    let info = t.info.data.validate().map_err(|_| known(Cause::BadTorrent, "This is not a valid torrent file."))?;
     Ok((info.name().map_or_else(|| hash.clone(), |n| n.into_owned()), format!("magnet:?xt=urn:btih:{hash}")))
 }
 
@@ -90,7 +94,7 @@ impl Engine {
         let options = AddTorrentOptions { list_only: true, ..Default::default() };
         let add = self.session.add_torrent(AddTorrent::from_url(url), Some(options));
         let found = tokio::time::timeout(FIND_PEERS, add).await;
-        match found.map_err(|_| err("Nobody is sharing this torrent right now."))?.map_err(library)? {
+        match found.map_err(|_| known(Cause::NoPeers, "Nobody is sharing this torrent right now."))?.map_err(library)? {
             AddTorrentResponse::ListOnly(l) => Ok((l.torrent_bytes.to_vec(), l.seen_peers)),
             _ => Err(err("This torrent is already being downloaded.")),
         }
@@ -119,7 +123,7 @@ impl Engine {
             while let Some(part) = p.body.next().await {
                 all.extend_from_slice(&part.map_err(Error::Network)?);
                 if all.len() > MOST {
-                    return Err(err("This is not a valid torrent file."));
+                    return Err(known(Cause::BadTorrent, "This is not a valid torrent file."));
                 }
             }
             Ok((all, vec![]))
@@ -129,7 +133,7 @@ impl Engine {
             _ = cancel.cancelled() => return Err(Error::Cancelled),
         };
 
-        let parsed = torrent_from_bytes(&torrent).map_err(|_| err("This is not a valid torrent file."))?;
+        let parsed = torrent_from_bytes(&torrent).map_err(|_| known(Cause::BadTorrent, "This is not a valid torrent file."))?;
         let hash = parsed.info_hash;
         let single = parsed.info.data.files.is_none();
         let info = parsed.info.data.validate().map_err(library)?;

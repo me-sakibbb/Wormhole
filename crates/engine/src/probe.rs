@@ -68,6 +68,15 @@ pub fn text(h: &HeaderMap, name: header::HeaderName) -> Option<String> {
     Some(String::from_utf8_lossy(v.as_bytes()).into_owned())
 }
 
+/// How long the server asks to be left alone.
+pub fn retry_after(h: &HeaderMap) -> Option<std::time::Duration> {
+    let v = h.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
+    match v.parse() {
+        Ok(s) => Some(std::time::Duration::from_secs(s)),
+        Err(_) => httpdate::parse_http_date(v).ok()?.duration_since(std::time::SystemTime::now()).ok(),
+    }
+}
+
 /// Parses `bytes 0-99/1000` into (0, 100, Some(1000)).
 pub fn content_range(h: &HeaderMap) -> Option<(u64, u64, Option<u64>)> {
     let v = text(h, header::CONTENT_RANGE)?;
@@ -183,6 +192,7 @@ pub async fn probe_part(
                 let (body, about) = (reply.body, reply.headers);
                 return Ok(Probe { conn, body, cost, spares, about, url, headers, addrs, len, ranges, offset: at, tag, name, mime: kind });
             }
+            s @ (429 | 503) => return Err(retry_after(h).map_or(Error::Status(s), |t| Error::Busy(s, t))),
             s => return Err(Error::Status(s)),
         }
     }

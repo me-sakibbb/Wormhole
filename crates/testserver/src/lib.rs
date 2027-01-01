@@ -9,6 +9,7 @@
 //!   expire=N     403 after N requests, until the path is requested via /fresh
 //!   uses=N       403 for good after N requests, counted per path
 //!   redirect     302 to the real file   notag       send no ETag
+//!   busy=N       the first N requests get 429 with Retry-After: 60
 //!   html=N       after N requests, 200 with a web page, as sites do once a login has expired
 //!   stall=N      the first N replies stop half-way, but stay open
 //!   data=N       contents of version N, without admitting it in the ETag
@@ -236,7 +237,9 @@ async fn serve(
             *used += 1;
             *used > n
         });
-        let refusal = if num("maxconn").is_some_and(|m| active as u64 > m) {
+        let refusal = if num("busy").is_some_and(|n| count <= n) {
+            Some("429 Too Many Requests\r\nRetry-After: 60")
+        } else if num("maxconn").is_some_and(|m| active as u64 > m) {
             Some("429 Too Many Requests\r\nRetry-After: 1")
         } else if num("expire").is_some_and(|n| count % (n + 1) == n) || used_up {
             Some("403 Forbidden")

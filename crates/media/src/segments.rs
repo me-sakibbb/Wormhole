@@ -270,14 +270,14 @@ impl Ctx {
         } else {
             j.tries += 1;
         }
-        let gone = matches!(e, Error::Status(400..=499)) && !e.is_transient() || matches!(e, Error::Other(_));
+        let gone = matches!(e, Error::Status(400..=499)) && !e.is_transient() || matches!(e, Error::Other(_) | Error::Known(..));
         // Expired links stay expired, so do not make the user wait for long.
         let tries = if matches!(e, Error::Status(401 | 403 | 410)) { 3 } else { TRIES };
         if gone || j.tries >= tries {
             let (part, of) = (j.index + 1, self.inputs[j.track].segments.len());
             drop(q);
             return self.fail(match e {
-                Error::Other(_) => e,
+                Error::Other(_) | Error::Known(..) => e,
                 e => err(format!("Part {part} of {of} could not be downloaded: {e}")),
             });
         }

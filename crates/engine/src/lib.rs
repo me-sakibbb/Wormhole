@@ -9,6 +9,7 @@ pub mod hasher;
 pub mod hosts;
 pub mod journal;
 pub mod limiter;
+pub mod log;
 pub mod mirrors;
 pub mod nic;
 pub mod platform;
@@ -22,7 +23,7 @@ pub mod work;
 pub mod writer;
 
 pub use download::{Outcome, Piece, Progress, RouteUse, download};
-pub use error::{Error, Result};
+pub use error::{Cause, Error, Result};
 use std::path::PathBuf;
 use std::sync::Arc;
 

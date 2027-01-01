@@ -24,14 +24,18 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use wormhole_engine::connection::{header_map, strip_credentials};
-use wormhole_engine::{Error, Options, Outcome, Progress, Request, Result, filename, platform, work};
+use wormhole_engine::{Cause, Error, Options, Outcome, Progress, Request, Result, filename, log, platform, work};
 
 pub(crate) fn err(message: impl Into<String>) -> Error {
     Error::Other(message.into())
 }
 
+pub(crate) fn known(cause: Cause, message: impl Into<String>) -> Error {
+    Error::Known(cause, message.into())
+}
+
 fn protected() -> Error {
-    err("This video is copy-protected, so Wormhole cannot download it.")
+    known(Cause::Protected, "This video is copy-protected, so Wormhole cannot download it.")
 }
 
 fn changes_format() -> Error {
@@ -371,7 +375,7 @@ impl Work {
                     out.good.push((language, text));
                 }
                 Err(e) => {
-                    eprintln!("no subtitles for {}: {e}", s.id);
+                    log::note(format!("no subtitles for {}: {e}", s.id));
                     out.failed.push(s.name.clone().unwrap_or_else(|| s.id.clone()));
                 }
             }
@@ -451,7 +455,7 @@ async fn read(url: &Url, headers: &HeaderMap, choice: &Choice) -> Result<(Vec<Tr
         return Ok((dash::parse(text, &base, choice)?, dash::menu(text, &base)?.1));
     }
     if !text.trim_start().starts_with("#EXTM3U") {
-        return Err(err("That address is not a video stream."));
+        return Err(known(Cause::Unreadable, "That address is not a video stream."));
     }
     let (video, audio) = match hls::parse(text, &base, choice)? {
         hls::Playlist::Media(t) => return Ok((vec![t], vec![])),
@@ -516,7 +520,7 @@ pub async fn video(job: Job, opts: Options, cancel: CancellationToken, progress:
                 return work.finish(&joined, fetched, texts.unwrap_or_default());
             }
             Err(e @ (Error::Cancelled | Error::Disk(_) | Error::NoSpace { .. })) => return Err(e),
-            Err(e) => eprintln!("the video site refused: {e}"),
+            Err(e) => log::note(format!("the video site refused: {e}")),
         }
         if again {
             found = ytdlp::look_up(&work.job, &cancel).await?;

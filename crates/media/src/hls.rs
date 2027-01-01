@@ -1,9 +1,9 @@
 //! HLS playlists (RFC 8216).
 use crate::subs::{Place, Sub};
-use crate::{Choice, Key, Quality, Segment, Source, Track, err};
+use crate::{Choice, Key, Quality, Segment, Source, Track, err, known};
 use std::collections::HashMap;
 use url::Url;
-use wormhole_engine::Result;
+use wormhole_engine::{Cause, Result};
 
 /// Neighbouring byte ranges of one file are fetched together up to this size.
 const JOIN: u64 = 8 << 20;
@@ -122,7 +122,7 @@ fn hex_iv(s: &str) -> Option<[u8; 16]> {
 
 fn media(text: &str, base: &Url) -> Result<Playlist> {
     if !text.lines().any(|l| l.trim() == "#EXT-X-ENDLIST") && !text.contains("#EXT-X-PLAYLIST-TYPE:VOD") {
-        return Err(err("This is a live broadcast. It can be downloaded once it has ended."));
+        return Err(known(Cause::Live, "This is a live broadcast. It can be downloaded once it has ended."));
     }
     let bad = |what: &str| err(format!("The stream has an invalid {what}."));
     let mut segments: Vec<Segment> = Vec::new();

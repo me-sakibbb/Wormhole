@@ -338,3 +338,86 @@ async fn the_speed_graph_covers_pauses_restarts_and_failures() {
     wait(&m, id, State::Failed).await;
     assert_eq!(m.speeds(id), None);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_busy_site_is_tried_again_later() {
+    let r = Rig::new().await;
+    let m = r.open();
+    let id = m.add(r.new_download("a.bin", "size=1000&busy=1")).unwrap();
+    wait(&m, id, State::Waiting).await;
+    let i = m.list().unwrap().remove(0);
+    let left = i.next_try.unwrap() - wormhole_engine::log::now();
+    assert!((50..=60).contains(&left), "{left}");
+    assert_eq!(i.problem.unwrap().code, "busy");
+    // It does not hold up others, and can be started by hand.
+    let other = m.add(r.new_download("b.bin", "size=1000")).unwrap();
+    wait(&m, other, State::Done).await;
+    m.resume(id).unwrap();
+    wait(&m, id, State::Done).await;
+    let i = m.list().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    assert!(i.problem.is_none() && i.error.is_none() && i.next_try.is_none());
+}
+
+#[test]
+fn a_download_outlives_a_long_outage() {
+    let runtime = || tokio::runtime::Runtime::new().unwrap();
+    let (site, app) = (runtime(), runtime());
+    let server = site.block_on(start("127.0.0.1:0")).unwrap();
+    let (data, files) = (TempDir::new().unwrap(), TempDir::new().unwrap());
+    let _in = app.enter();
+    let m = Manager::with_options(data.path(), Options { remember_hosts: false, ..Default::default() }).unwrap();
+    m.set_settings(Settings { folder: files.path().into(), ..m.settings() }).unwrap();
+    m.set_patience(vec![Duration::from_millis(300)]);
+    let id = m.add(NewDownload { url: format!("http://{}/a.bin?size=40000000&cap=1000000", server.addr), ..Default::default() }).unwrap();
+    app.block_on(arrived(&m, 4_000_000));
+    site.shutdown_background(); // The server is gone.
+    app.block_on(async {
+        for _ in 0..900 {
+            if m.list().unwrap()[0].state == State::Waiting {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        let i = m.list().unwrap().remove(0);
+        assert!(i.state == State::Waiting && i.done > 0, "{i:?}");
+        let _server = start(&server.addr.to_string()).await.unwrap();
+        wait(&m, id, State::Done).await;
+    });
+    assert_eq!(std::fs::metadata(files.path().join("a.bin")).unwrap().len(), 40_000_000);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_list_is_replaced_and_kept() {
+    let r = Rig::new().await;
+    std::fs::write(r.data.path().join("wormhole.db"), "this is no database, but long enough to be looked at".repeat(50)).unwrap();
+    let m = r.open();
+    assert!(m.notice().unwrap().contains("wormhole-damaged-"));
+    let id = m.add(r.new_download("a.bin", "size=1000")).unwrap();
+    wait(&m, id, State::Done).await;
+    let kept = std::fs::read_dir(r.data.path()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("wormhole-damaged-"));
+    assert!(kept);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn failures_say_what_to_do_and_the_folder_can_change_afterwards() {
+    let r = Rig::new().await;
+    let m = r.open();
+    let id = m.add(r.new_download("a.bin", "size=30000000&cap=1000000")).unwrap();
+    arrived(&m, 5_000_000).await;
+    m.pause(id).unwrap();
+    wait(&m, id, State::Paused).await;
+    let other = TempDir::new().unwrap();
+    m.set_folder(id, other.path()).await.unwrap();
+    assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 0, "parts were left behind");
+    let sent = r.server.stats.sent.load(SeqCst);
+    m.resume(id).unwrap();
+    wait(&m, id, State::Done).await;
+    assert!(other.path().join("a.bin").exists());
+    assert!(r.server.stats.sent.load(SeqCst) - sent < 26_000_000, "began again");
+    let gone = m.add(r.new_download("b.bin", "html=0&uses=0&secret=1")).unwrap();
+    wait(&m, gone, State::Failed).await;
+    let i = m.list().unwrap().remove(0);
+    assert_eq!(i.problem.unwrap().code, "link_expired");
+    let report = m.report(gone).unwrap();
+    assert!(report.contains("link_expired") && !report.contains("secret"), "{report}");
+}

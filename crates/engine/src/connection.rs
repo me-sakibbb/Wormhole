@@ -52,6 +52,21 @@ fn net(e: impl std::fmt::Display) -> Error {
     Error::Network(e.to_string())
 }
 
+/// Tells a certificate that Windows does not accept from other trouble.
+fn untrusted(url: &Url, e: &std::io::Error) -> Option<Error> {
+    use rustls::CertificateError::*;
+    let rustls::Error::InvalidCertificate(why) = e.get_ref()?.downcast_ref::<rustls::Error>()? else { return None };
+    let why = match why {
+        Expired | ExpiredContext { .. } => "has expired".into(),
+        NotValidYet | NotValidYetContext { .. } => "is not valid yet".into(),
+        NotValidForName | NotValidForNameContext { .. } => "belongs to another site".into(),
+        Revoked => "has been withdrawn".into(),
+        UnknownIssuer => "comes from an unknown issuer".into(),
+        other => format!("was refused by Windows ({other:?})"),
+    };
+    Some(Error::Certificate { host: url.host_str().unwrap_or_default().into(), why })
+}
+
 enum Sender {
     H1(http1::SendRequest<Empty<Bytes>>),
     H2(http2::SendRequest<Empty<Bytes>>),
@@ -121,7 +136,7 @@ impl Conn {
             let stream = tokio::time::timeout(CONNECT_TIMEOUT, connector.connect(name, tcp))
                 .await
                 .map_err(|_| net("TLS handshake timed out"))?
-                .map_err(net)?;
+                .map_err(|e| untrusted(url, &e).unwrap_or_else(|| net(e)))?;
             if route.protocol == Protocol::H2 && stream.get_ref().1.alpn_protocol() != Some(b"h2") {
                 return Err(net("server does not offer HTTP/2"));
             }

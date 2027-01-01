@@ -14,6 +14,7 @@ use tauri_plugin_opener::OpenerExt;
 use wormhole_core::diagnose::{self, Finding, Fix};
 use wormhole_core::{Event, Item, Kind, Live, Manager, NewDownload, Settings, SpeedGraph, Tools, VideoMenu, category};
 
+use wormhole_engine::{log, platform};
 use wormhole_ipc::{Body, Message, Reply};
 
 type Res<T> = Result<T, String>;
@@ -112,6 +113,26 @@ fn open(app: AppHandle, m: State<Manager>, id: i64, folder: bool) -> Res<()> {
         (None, false) => return Err("The file has been moved or deleted.".into()),
     };
     result.map_err(|e| e.to_string())
+}
+
+/// Opens the address of a download in the browser, to log in or to get it there.
+#[tauri::command]
+fn open_page(app: AppHandle, m: State<Manager>, id: i64) -> Res<()> {
+    let item = m.list()?.into_iter().find(|i| i.id == id).ok_or("That download is no longer listed.")?;
+    let url = url::Url::parse(&item.url).ok().filter(|u| matches!(u.scheme(), "http" | "https")).ok_or("A browser cannot open this address.")?;
+    app.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
+/// Puts a description of a failure on the clipboard.
+#[tauri::command]
+fn copy_report(app: AppHandle, m: State<Manager>, id: i64) -> Res<()> {
+    app.clipboard().write_text(m.report(id)?).map_err(|e| e.to_string())
+}
+
+/// Something that went wrong while starting.
+#[tauri::command]
+fn notice(m: State<Manager>) -> Option<String> {
+    m.notice()
 }
 
 pub fn show(app: &AppHandle) {
@@ -280,9 +301,16 @@ fn about(app: AppHandle, page: &str) -> Res<()> {
     result.map_err(|e| e.to_string())
 }
 
+/// Without a window, nobody would learn why nothing happens.
+fn give_up(e: impl std::fmt::Display) -> ! {
+    log::note(format!("could not start: {e}"));
+    platform::message("Wormhole could not start", &format!("{e}\n\nStarting it again or restarting the PC may help."));
+    std::process::exit(1)
+}
+
 fn main() {
-    wormhole_engine::platform::raise_priority();
-    tauri::Builder::default()
+    platform::raise_priority();
+    let started = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
             if !args.iter().any(|a| a == "--hidden") {
                 show(app)
@@ -293,7 +321,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, speeds, add, video_menu, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
+            list, live, speeds, add, video_menu, open_page, copy_report, notice, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
             diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about,
             updates::update, updates::check_update, updates::later, updates::install_update, updates::cancel_update
         ])
@@ -303,7 +331,7 @@ fn main() {
                 Some(d) => d.into(),
                 None => app.path().app_local_data_dir()?,
             };
-            let m = Manager::open(&data)?;
+            let m = Manager::open(&data).unwrap_or_else(|e| give_up(e));
             app.manage(m.clone());
             app.manage(BrowserSeen::default());
             app.manage(updates::Updates::new(&data));
@@ -313,12 +341,16 @@ fn main() {
             if host.exists()
                 && let Err(e) = wormhole_ipc::register(&host, &data)
             {
-                eprintln!("browser capture is unavailable: {e}");
+                log::note(format!("browser capture is unavailable: {e}"));
             }
             let (handle, queue) = (app.handle().clone(), m.clone());
             tauri::async_runtime::spawn(async move {
-                let r = wormhole_ipc::serve(move |msg| answer(handle.clone(), queue.clone(), msg)).await;
-                eprintln!("browser capture stopped: {r:?}");
+                loop {
+                    let (handle, queue) = (handle.clone(), queue.clone());
+                    let r = wormhole_ipc::serve(move |msg| answer(handle.clone(), queue.clone(), msg)).await;
+                    log::note(format!("browser capture stopped and starts again: {r:?}"));
+                    tokio::time::sleep(Duration::from_secs(3)).await;
+                }
             });
             // The browser starts the app in the background.
             if !std::env::args().any(|a| a == "--hidden") {
@@ -382,6 +414,8 @@ fn main() {
                 let _ = w.hide();
             }
         })
-        .run(tauri::generate_context!())
-        .expect("could not start Wormhole");
+        .run(tauri::generate_context!());
+    if let Err(e) = started {
+        give_up(e);
+    }
 }

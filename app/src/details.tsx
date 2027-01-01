@@ -1,6 +1,6 @@
 /** The panel beside the list: everything about the selected download. */
 import { Fragment, useEffect, useMemo, useState } from "react";
-import { api, duration, joining, moment, size, type Active, type Item, type SpeedGraph } from "./api";
+import { api, clock, duration, joining, moment, size, type Active, type Item, type SpeedGraph } from "./api";
 import { Icon, IconButton, Problem, type Command } from "./ui";
 
 export const HISTORY = 120;
@@ -8,8 +8,10 @@ const COLUMNS = 24;
 const CELLS = COLUMNS * 9;
 const KINDS = { file: "File", stream: "Video stream", video: "Video from a web page", torrent: "Torrent" };
 
-export function Details({ item, live, commands, onClose, onCopy }: {
-  item: Item; live?: Active; commands: Command[]; onClose: () => void; onCopy: () => void;
+export function Details({ item, live, commands, remedies, onClose, onCopy }: {
+  item: Item; live?: Active; commands: Command[];
+  /** What can be done about its problem. */
+  remedies: Command[]; onClose: () => void; onCopy: () => void;
 }) {
   const total = live?.total ?? item.total;
   const done = live?.done ?? item.done;
@@ -18,7 +20,12 @@ export function Details({ item, live, commands, onClose, onCopy }: {
     <aside className="details" aria-label="Download details">
       <div className="details-head"><h2 title={live?.name || item.name}>{live?.name || item.name}</h2><IconButton icon="close" label="Close details" keys="Esc" onClick={onClose} /></div>
       <div className="details-body">
-        {item.error && <Problem>{item.error}</Problem>}
+        {item.problem ? <div className={`trouble ${item.state}`} role={item.state === "failed" ? "alert" : "status"}>
+          <h3>{item.problem.title}</h3>
+          {item.problem.detail && <p>{item.problem.detail}</p>}
+          {item.state === "waiting" && item.next_try !== null && <p>Next try at {clock(item.next_try)}.</p>}
+          {remedies.length > 0 && <div>{remedies.map((c) => <button key={c.label} type="button" onClick={c.run}><Icon name={c.icon} />{c.label}</button>)}</div>}
+        </div> : item.error && <Problem>{item.error}</Problem>}
         <div className="commands">{commands.map((c) => <button key={c.label} type="button" className={c.danger ? "danger" : ""} onClick={c.run}><Icon name={c.icon} />{c.label}</button>)}</div>
         {live && !item.stopping && <>
           {live.joining ? <section><h3>{joining(item)}</h3><p className="none">Everything has arrived. Large videos can take a while.</p></section> : <Speed live={live} />}

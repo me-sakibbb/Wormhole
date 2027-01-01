@@ -1,7 +1,7 @@
 //! Asks yt-dlp where a page's video is. Our own engine then fetches it.
 use crate::login::{Cookie, Login};
 use crate::subs::{AUTO, Place, Sub};
-use crate::{Choice, Job, Menu, Quality, Ready, Segment, Source, Track, err, mux::quiet, tools};
+use crate::{Choice, Job, Menu, Quality, Ready, Segment, Source, Track, err, known, mux::quiet, tools};
 use hyper::header::HeaderMap;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -14,7 +14,7 @@ use tokio::sync::{OnceCell, watch};
 use tokio_util::sync::CancellationToken;
 use url::Url;
 use wormhole_engine::connection::header_map;
-use wormhole_engine::{Error, Options, Progress, Result};
+use wormhole_engine::{Cause, Error, Options, Progress, Result};
 
 pub struct Found {
     pub title: String,
@@ -33,7 +33,7 @@ struct Page {
 }
 
 fn command(tools: &tools::Found, login: Option<&Login>) -> Result<Command> {
-    let program = tools.ytdlp.as_ref().ok_or_else(|| err("Video pages need the video tools. Install them in Settings."))?;
+    let program = tools.ytdlp.as_ref().ok_or_else(|| known(Cause::Tools, "Video pages need the video tools. Install them in Settings."))?;
     let mut c = quiet(program);
     c.args(["--ignore-config", "--no-playlist", "--no-warnings", "--encoding", "utf-8"]);
     if let Some(d) = &tools.deno {
@@ -60,15 +60,16 @@ fn problem(stderr: &str) -> Error {
     let low = stderr.to_lowercase();
     let hidden = ["--cookies", "log in", "login", "logged", "sign in", "available to everyone", "private", "http error 401", "http error 403"].iter().any(|w| low.contains(w));
     let advice = if hidden { ". If you can see it in your browser, log in there and use the download button on the video" } else { "" };
-    err(format!("{UNREADABLE}: {}{advice}", if hidden { line.trim_end_matches('.') } else { line }))
+    let cause = if low.contains("drm") { Cause::Protected } else if hidden { Cause::Login } else { Cause::Unreadable };
+    known(cause, format!("{UNREADABLE}: {}{advice}", if hidden { line.trim_end_matches('.') } else { line }))
 }
 
 /// Asks without the login first, so that the site only learns who is asking if it must.
 /// Also tells whether the login was needed.
 async fn describe(tools: &tools::Found, url: &str, cookies: &[Cookie], cancel: &CancellationToken) -> Result<(Value, bool)> {
     match ask(tools, url, None, cancel).await {
-        Err(Error::Other(e)) if e.starts_with(UNREADABLE) && !e.contains("Unsupported URL") => {
-            let Some(login) = Login::new(url, cookies)? else { return Err(Error::Other(e)) };
+        Err(Error::Known(cause, e)) if e.starts_with(UNREADABLE) && !e.contains("Unsupported URL") => {
+            let Some(login) = Login::new(url, cookies)? else { return Err(Error::Known(cause, e)) };
             Ok((ask(tools, url, Some(&login), cancel).await?, true))
         }
         r => Ok((r?, false)),
@@ -121,11 +122,11 @@ async fn page(tools: &tools::Found, url: &str, cookies: &[Cookie], cancel: &Canc
         let [only] = &entries[..] else {
             return Err(err(format!("This page lists {} videos. Add them one at a time.", entries.len())));
         };
-        let url = only["url"].as_str().filter(|u| u.starts_with("http")).ok_or_else(|| err("No video was found on this page."))?;
+        let url = only["url"].as_str().filter(|u| u.starts_with("http")).ok_or_else(|| known(Cause::Unreadable, "No video was found on this page."))?;
         (v, login) = describe(tools, url, cookies, cancel).await?;
     }
     if v["is_live"] == true {
-        return Err(err("This is a live broadcast. It can be downloaded once it has ended."));
+        return Err(known(Cause::Live, "This is a live broadcast. It can be downloaded once it has ended."));
     }
     Ok(Arc::new(Page { about: v, login }))
 }

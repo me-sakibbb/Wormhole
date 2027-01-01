@@ -6,7 +6,7 @@ use crate::hasher::{Follower, hash_file};
 use crate::journal::{Journal, META, PART, with_suffix};
 use crate::limiter::Limiter;
 use crate::platform::{self, KeepAwake};
-use crate::probe::{Probe, Tag, content_range, probe, probe_part, text};
+use crate::probe::{Probe, Tag, content_range, probe, probe_part, retry_after, text};
 use crate::rangeset::RangeSet;
 use crate::route::{Lease, Protocol, Route, RouteId, Routes, Via};
 use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
@@ -48,6 +48,7 @@ const FASTER_THAN_DISK: f64 = 150e6;
 /// A link refused for good within this time has run out of requests. Later on, it has
 /// more likely expired, and fewer connections would not help.
 const USED_UP_WITHIN: Duration = Duration::from_secs(60);
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
@@ -207,8 +208,15 @@ pub async fn download(
                 if !e.is_transient() || failures > 5 || (job.opts.fail_fast && job.received == 0) {
                     return Err(job.explain(e));
                 }
+                let mut wait = Duration::from_millis(250 << failures);
+                if let Error::Busy(_, asked) = &e {
+                    if *asked > LONGEST_WAIT {
+                        return Err(e); // The list waits without taking up a place.
+                    }
+                    wait = wait.max(*asked);
+                }
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_millis(250 << failures)) => {}
+                    _ = tokio::time::sleep(wait) => {}
                     _ = job.cancel.cancelled() => return Err(Error::Cancelled),
                 }
             }
@@ -1270,13 +1278,5 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         && lease.route.source == 0
     {
         crate::warm::keep(&ctx.sources.read().unwrap()[0].url, conn, ctx.keep_long);
-    }
-}
-
-fn retry_after(h: &HeaderMap) -> Option<Duration> {
-    let v = h.get(header::RETRY_AFTER)?.to_str().ok()?.trim();
-    match v.parse() {
-        Ok(s) => Some(Duration::from_secs(s)),
-        Err(_) => httpdate::parse_http_date(v).ok()?.duration_since(std::time::SystemTime::now()).ok(),
     }
 }

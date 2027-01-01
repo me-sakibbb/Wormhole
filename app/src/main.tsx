@@ -3,7 +3,7 @@ import { getCurrentWindow, ProgressBarStatus } from "@tauri-apps/api/window";
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { AddDialog } from "./add";
-import { api, day, duration, joining, size, type Active, type Item, type Settings, type Update } from "./api";
+import { api, clock, day, duration, joining, size, type Action, type Active, type Item, type Settings, type Update } from "./api";
 import { Details, HISTORY } from "./details";
 import { NetworkPage, SettingsPage } from "./settings";
 import { setTheme, theme } from "./theme";
@@ -75,6 +75,7 @@ function App() {
   const run = useCallback((p: Promise<unknown>) => { p.catch((e) => setToast({ text: String(e), bad: true })); }, []);
   // A download can change the remembered subtitle languages, so the settings are read again too.
   const refresh = useCallback(() => { run(api.list().then(setItems)); run(api.settings().then(setSettings)); }, [run]);
+  useEffect(() => { api.notice().then((text) => { if (text) setToast({ text, bad: true }); }, () => {}); }, []);
   useEffect(() => {
     refresh();
     const stops = [listen("changed", refresh), listen<string>("offer", (e) => setAdding((now) => now ?? e.payload)),
@@ -118,20 +119,33 @@ function App() {
   const item = page ? undefined : all.find((i) => i.id === selected);
   const speed = [...live.values()].reduce((s, l) => s + l.speed, 0);
   const running = all.filter((i) => i.state === "running" && !i.stopping).length;
-  const waiting = all.filter((i) => i.state === "queued").length;
+  const waiting = all.filter((i) => i.state === "queued" || i.state === "waiting").length;
   const paused = all.filter((i) => i.state === "paused" || i.stopping);
-  const pausable = all.filter((i) => (i.state === "running" || i.state === "queued") && !i.stopping);
+  const pausable = all.filter((i) => (i.state === "running" || i.state === "queued" || i.state === "waiting") && !i.stopping);
 
   const copy = (i: Item) => run(navigator.clipboard.writeText(i.url).then(() => setToast({ text: "Link copied.", bad: false })));
   const move = async (i: Item) => { const dir = await pickFolder(i.move_to ?? i.dir); if (dir) await api.setFolder(i.id, dir); };
+  const pause = (i: Item): Command => ({ label: "Pause", icon: "pause", run: () => run(api.pause(i.id)) });
   /** The most likely next step for a download. */
   const main = (i: Item): Command => ({
-    running: { label: "Pause", icon: "pause" as const, run: () => run(api.pause(i.id)) },
-    queued: { label: "Pause", icon: "pause" as const, run: () => run(api.pause(i.id)) },
+    running: pause(i),
+    queued: pause(i),
+    waiting: { label: "Try now", icon: "retry" as const, run: () => run(api.resume(i.id)) },
     paused: { label: "Resume", icon: "play" as const, run: () => run(api.resume(i.id)) },
     failed: { label: "Try again", icon: "retry" as const, run: () => run(api.resume(i.id)) },
     done: { label: "Open", icon: "open" as const, run: () => run(api.open(i.id, false)) },
   })[i.stopping ? "paused" : i.state];
+  /** Buttons for what can be done about a problem. Trying again is already the main command. */
+  const remedies = (i: Item): Command[] => {
+    const all: Partial<Record<Action, Command>> = {
+      login: { label: "Open the page to log in", icon: "login", run: () => run(api.openPage(i.id)) },
+      browser: { label: "Open in the browser", icon: "web", run: () => run(api.openPage(i.id)) },
+      install_tools: { label: "Install video tools", icon: "tools", run: () => setView("Settings") },
+      choose_folder: { label: "Choose another folder", icon: "move", run: () => run(move(i)) },
+      report: { label: "Copy report", icon: "copy", run: () => run(api.copyReport(i.id).then(() => setToast({ text: "Report copied. It contains no logins.", bad: false }))) },
+    };
+    return (i.problem?.actions ?? []).flatMap((a) => all[a] ?? []);
+  };
   const showFolder = (i: Item): Command => ({ label: i.state === "done" ? "Show in folder" : "Open folder", icon: "folder", run: () => run(api.open(i.id, true)) });
   const changeFolder = (i: Item): Command => ({ label: i.state === "done" ? "Move to folder" : "Change folder", icon: "move", run: () => run(move(i)) });
   const remove = (i: Item): Command => ({ label: "Remove", icon: "remove", danger: true, run: () => setRemoving(i) });
@@ -224,9 +238,9 @@ function App() {
         </>}
       </main>
       {item && <Details item={item} live={live.get(item.id)} onClose={() => setSelected(null)} onCopy={() => copy(item)}
-        commands={[main(item), showFolder(item), changeFolder(item), remove(item)]} />}
+        remedies={remedies(item)} commands={[main(item), ...(item.state === "waiting" ? [pause(item)] : []), showFolder(item), changeFolder(item), remove(item)]} />}
       {menu && menuItem && <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)}
-        commands={[main(menuItem), null, showFolder(menuItem), changeFolder(menuItem), { label: "Copy link", icon: "copy", run: () => copy(menuItem) }, null, remove(menuItem)]} />}
+        commands={[main(menuItem), ...(menuItem.state === "waiting" ? [pause(menuItem)] : []), null, showFolder(menuItem), changeFolder(menuItem), { label: "Copy link", icon: "copy", run: () => copy(menuItem) }, null, remove(menuItem)]} />}
       {touring && <Tour initial={settings} onSaved={setSettings} onClose={() => setGuide(false)} />}
       {adding !== null && !touring && <AddDialog key={adding} url={adding} folder={settings?.sort_into_folders ? `${settings.folder}, sorted by type` : settings?.folder ?? "Default folder"} onClose={(added) => {
         setAdding(null);
@@ -260,7 +274,8 @@ function Row({ item, live, selected, main, onSelect, onOpen, onMenu }: {
     queued: "Waiting for its turn",
     paused: `Paused at ${amount}`,
     done: [size(item.total), item.error].filter(Boolean).join(", "),
-    failed: item.error ?? "Failed",
+    waiting: item.next_try === null ? "Waiting for the internet" : `${item.problem?.title ?? "Waiting"} at ${clock(item.next_try)}`,
+    failed: item.problem?.title ?? item.error ?? "Failed",
     running: item.stopping ? "Pausing" : joins ? joining(item) : arriving ? amount : "Connecting",
   }[item.state];
   return (

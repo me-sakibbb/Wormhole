@@ -1,22 +1,25 @@
 //! The download list: queue, history and settings.
 pub mod diagnose;
+pub mod problem;
 mod relocate;
 mod secret;
 mod speeds;
 mod store;
 pub mod update;
 
+use problem::Problem;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 pub use speeds::SpeedGraph;
 use store::Store;
 use tokio::sync::{broadcast, watch};
 pub use tokio_util::sync::CancellationToken;
 use wormhole_engine::limiter::Limiter;
-use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename};
+use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename, log, nic};
 
 use wormhole_media::tools;
 pub use wormhole_media::{Choice, Cookie, Kind, tools::Found as Tools};
@@ -28,6 +31,8 @@ pub type Result<T> = std::result::Result<T, String>;
 pub enum State {
     Queued,
     Running,
+    /// Will be tried again by itself.
+    Waiting,
     Paused,
     Done,
     Failed,
@@ -55,6 +60,10 @@ pub struct Item {
     pub total: Option<u64>,
     pub done: u64,
     pub error: Option<String>,
+    /// The same with what can be done about it. Missing for downloads of older versions.
+    pub problem: Option<Problem>,
+    /// Unix seconds; for waiting downloads, unless they wait for the internet.
+    pub next_try: Option<i64>,
     pub category: String,
     /// Unix seconds.
     pub added: i64,
@@ -205,6 +214,11 @@ struct Inner {
     closing: AtomicBool,
     limiter: Arc<Limiter>,
     events: broadcast::Sender<Event>,
+    /// Tries without progress, and since when.
+    tries: Mutex<HashMap<i64, (u32, Instant)>>,
+    patience: Mutex<Vec<Duration>>,
+    /// Something the user should be told when the window opens.
+    notice: Option<String>,
     options: Options,
     tools: PathBuf,
     /// Torrent files the user added, by info hash.
@@ -263,7 +277,12 @@ impl Manager {
 
     pub fn with_options(data: &Path, options: Options) -> Result<Self> {
         std::fs::create_dir_all(data).map_err(|e| e.to_string())?;
-        let store = Store::open(&data.join("wormhole.db")).map_err(|e| e.to_string())?;
+        log::start(data);
+        let (store, damaged) = Store::open_or_replace(&data.join("wormhole.db")).map_err(|e| format!("The download list could not be opened: {e}"))?;
+        let notice = damaged.map(|old| {
+            log::note(format!("the download list was damaged and is now {}", old.display()));
+            format!("The download list was damaged, so Wormhole has started a new one. Downloaded files are not affected. The old list was kept as {}.", old.display())
+        });
         let settings: Settings = store.settings().unwrap_or_default();
         let limiter = options.limiter.clone();
         limiter.set(settings.speed_limit);
@@ -274,6 +293,9 @@ impl Manager {
             closing: AtomicBool::new(false),
             limiter,
             events: broadcast::channel(256).0,
+            tries: Mutex::default(),
+            patience: Mutex::new(problem::PATIENCE.to_vec()),
+            notice,
             options,
             tools: tools::default_dir(),
             torrents: data.join("torrents"),
@@ -289,6 +311,16 @@ impl Manager {
     /// Fetches missing helper programs. Call only when the user has agreed.
     pub async fn install_tools(&self, progress: watch::Sender<Progress>) -> Result<()> {
         tools::install(&self.0.tools, false, CancellationToken::new(), progress).await.map_err(|e| e.to_string())
+    }
+
+    /// Something that went wrong while starting.
+    pub fn notice(&self) -> Option<String> {
+        self.0.notice.clone()
+    }
+
+    /// For tests, which cannot wait for minutes.
+    pub fn set_patience(&self, steps: Vec<Duration>) {
+        *self.0.patience.lock().unwrap() = steps;
     }
 
     pub fn events(&self) -> broadcast::Receiver<Event> {
@@ -419,7 +451,7 @@ impl Manager {
             self.emit(Event::Changed);
             return Ok(());
         }
-        if self.0.store.state(id) == Some(State::Queued) {
+        if self.0.store.state(id) == Some(State::Queued) || self.0.store.state(id) == Some(State::Waiting) {
             self.set_state(id, State::Paused, None);
         }
         Ok(())
@@ -433,7 +465,7 @@ impl Manager {
             }
             return Ok(());
         }
-        if matches!(self.0.store.state(id), Some(State::Paused | State::Failed)) {
+        if matches!(self.0.store.state(id), Some(State::Paused | State::Failed | State::Waiting)) {
             self.set_state(id, State::Queued, None);
             self.pump();
         }
@@ -445,9 +477,32 @@ impl Manager {
         if !dir.is_absolute() {
             return Err("That is not a folder.".into());
         }
+        let item = self.0.store.get(id).map_err(|e| e.to_string())?.ok_or("That download is no longer listed.")?;
+        if matches!(item.state, State::Failed | State::Paused | State::Queued | State::Waiting) {
+            return self.move_partial(item, dir).await;
+        }
         self.0.store.set_move(id, dir).map_err(|e| e.to_string())?;
         // It may have finished while the user was choosing.
         self.move_finished(id).await;
+        self.emit(Event::Changed);
+        Ok(())
+    }
+
+    /// Takes what has arrived so far to another folder, for when the first one is full or unusable.
+    async fn move_partial(&self, item: Item, dir: &Path) -> Result<()> {
+        if item.dir == dir {
+            return Ok(());
+        }
+        let parts = self.partial(&item);
+        let to = dir.to_path_buf();
+        let moved = tokio::task::spawn_blocking(move || {
+            if parts.iter().any(|p| p.file_name().is_some_and(|n| to.join(n).exists())) {
+                return Err(std::io::Error::other("there is already an unfinished download of that name"));
+            }
+            parts.iter().try_for_each(|p| relocate::relocate(p, &to).map(drop))
+        });
+        moved.await.map_err(|e| e.to_string())?.map_err(|e| format!("The unfinished file could not be moved: {e}"))?;
+        self.0.store.set_dir(item.id, dir).map_err(|e| e.to_string())?;
         self.emit(Event::Changed);
         Ok(())
     }
@@ -463,7 +518,7 @@ impl Manager {
             Ok(path) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 if let Err(e) = self.0.store.moved(id, &dir, &path, &name) {
-                    eprintln!("could not save the new folder: {e}");
+                    log::note(format!("could not save the new folder: {e}"));
                 }
                 self.move_extra(id, &path).await;
             }
@@ -480,7 +535,7 @@ impl Manager {
         let (video, old) = (video.to_path_buf(), all.clone());
         let moved = tokio::task::spawn_blocking(move || old.into_iter().map(|f| relocate::beside(&f, &video).unwrap_or(f)).collect::<Vec<_>>()).await;
         if let Err(e) = self.0.store.set_extra(id, &moved.unwrap_or(all)) {
-            eprintln!("could not save where the subtitles are: {e}");
+            log::note(format!("could not save where the subtitles are: {e}"));
         }
     }
 
@@ -496,8 +551,18 @@ impl Manager {
         self.discard(id, delete_file)
     }
 
-    fn discard(&self, id: i64, delete_file: bool) -> Result<()> {
+    /// The files and folders that hold an unfinished download.
+    fn partial(&self, item: &Item) -> Vec<PathBuf> {
         use wormhole_engine::journal::{Journal, META, PART, with_suffix};
+        if item.kind == Kind::File {
+            let found = Journal::find(&item.dir, &item.url);
+            return found.map_or(vec![], |t| vec![with_suffix(&t, PART), with_suffix(&t, META)]);
+        }
+        let key = item.choice.as_ref().map_or(item.url.clone(), |c| c.work_key(&item.url));
+        wormhole_engine::work::Work::find(&item.dir, &key).map_or(vec![], |w| vec![w.folder])
+    }
+
+    fn discard(&self, id: i64, delete_file: bool) -> Result<()> {
         if let Some(item) = self.0.store.get(id).map_err(|e| e.to_string())? {
             if item.state == State::Done {
                 if delete_file {
@@ -513,16 +578,13 @@ impl Manager {
                         _ => {}
                     }
                 }
-            } else if item.kind != Kind::File {
-                let key = item.choice.as_ref().map_or(item.url.clone(), |c| c.work_key(&item.url));
-                if let Some(w) = wormhole_engine::work::Work::find(&item.dir, &key) {
-                    w.remove();
+            } else {
+                for p in self.partial(&item) {
+                    let _ = if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) };
                 }
-            } else if let Some(t) = Journal::find(&item.dir, &item.url) {
-                let _ = std::fs::remove_file(with_suffix(&t, PART));
-                let _ = std::fs::remove_file(with_suffix(&t, META));
             }
         }
+        self.0.tries.lock().unwrap().remove(&id);
         self.0.store.delete(id).map_err(|e| e.to_string())?;
         self.emit(Event::Changed);
         Ok(())
@@ -577,7 +639,7 @@ impl Manager {
 
     fn set_state(&self, id: i64, s: State, error: Option<&str>) {
         if let Err(e) = self.0.store.set_state(id, s, error) {
-            eprintln!("could not save state: {e}");
+            log::note(format!("could not save state: {e}"));
         }
         self.emit(Event::Changed);
     }
@@ -625,7 +687,21 @@ impl Manager {
         self.set_state(item.id, State::Running, None);
         drop(running);
         let me = self.clone();
-        tokio::spawn(async move { me.run(item, cancel, tx, max, fail_fast).await });
+        tokio::spawn(async move {
+            let (id, name) = (item.id, item.name.clone());
+            let work = tokio::spawn({
+                let me = me.clone();
+                async move { me.run(item, cancel, tx, max, fail_fast).await }
+            });
+            if let Err(e) = work.await {
+                // Otherwise it would seem to run for ever, and block the queue.
+                log::note(format!("download {id} crashed: {e}"));
+                me.0.running.lock().unwrap().remove(&id);
+                let p = Problem::new("crash", "Something went wrong inside Wormhole", "What has arrived so far is kept. Please send a report.", &[problem::Action::Retry, problem::Action::Report]);
+                me.failed(id, name, &p);
+                me.pump();
+            }
+        });
         Some(progress)
     }
 
@@ -681,13 +757,15 @@ impl Manager {
         max: usize,
         fail_fast: bool,
     ) {
+        #[cfg(test)]
+        assert!(!item.url.contains("crash-here"), "a test wants a crash");
         let started = std::time::Instant::now();
         let (headers, name, sha256, mirrors, cookies) = self.0.store.request(item.id).unwrap_or_default();
         if item.kind == Kind::Video && tools::stale(&self.0.tools) {
             // Video sites change often, and old versions stop working. Offline, try anyway.
             let update = tools::install(&self.0.tools, true, cancel.clone(), watch::Sender::new(Progress::default()));
             if let Err(e) = update.await {
-                eprintln!("could not update the video tools: {e}");
+                log::note(format!("could not update the video tools: {e}"));
             }
         }
         let existing = self.0.store.earlier(&item.url).map(|(path, len, etag)| Existing { path, len, etag });
@@ -726,10 +804,10 @@ impl Manager {
         let result = tokio::select! { r = work => r, _ = recorder.follow() => unreachable!() };
         let speeds = recorder.finish(result.as_ref().ok().map(|o| o.received));
         if let Err(e) = self.0.store.set_speeds(item.id, &speeds) {
-            eprintln!("could not save the speed graph: {e}");
+            log::note(format!("could not save the speed graph: {e}"));
         }
         if let Err(e) = self.0.store.add_time(item.id, started.elapsed().as_secs_f64()) {
-            eprintln!("could not save the download time: {e}");
+            log::note(format!("could not save the download time: {e}"));
         }
 
         let last = {
@@ -749,10 +827,27 @@ impl Manager {
                 self.set_state(item.id, s, None);
             }
             Err(e) => {
-                let error = e.to_string();
-                self.set_state(item.id, State::Failed, Some(&error));
-                let name = if last.name.is_empty() { item.name } else { last.name };
-                self.emit(Event::Failed { id: item.id, name, error });
+                log::note(format!("download {} failed: {e} ({})", item.id, item.url));
+                let mut tries = self.0.tries.lock().unwrap();
+                if last.received > 0 {
+                    tries.remove(&item.id); // Progress earns new patience.
+                }
+                let (n, since) = tries.get(&item.id).copied().unwrap_or((0, Instant::now()));
+                let begun = last.received > 0 || item.done > 0;
+                // The browser still has its own copy of a file that never arrived.
+                let hopeless = fail_fast && !begun || since.elapsed() > problem::GIVE_UP;
+                let online = !nic::list().is_empty();
+                let wait = problem::wait(&e, online, begun, n, &self.0.patience.lock().unwrap()).filter(|_| !hopeless);
+                if let Some((after, p)) = wait {
+                    tries.insert(item.id, (n + 1, since));
+                    drop(tries);
+                    self.wait(item.id, after, &p);
+                } else {
+                    tries.remove(&item.id);
+                    drop(tries);
+                    let name = if last.name.is_empty() { item.name } else { last.name };
+                    self.failed(item.id, name, &Problem::of(&e, item.kind, false));
+                }
             }
         }
         if let Some(delete) = remove {
@@ -761,10 +856,59 @@ impl Manager {
         self.pump();
     }
 
+    fn failed(&self, id: i64, name: String, p: &Problem) {
+        if let Err(e) = self.0.store.set_problem(id, State::Failed, p, None) {
+            log::note(format!("could not save state: {e}"));
+        }
+        self.emit(Event::Changed);
+        self.emit(Event::Failed { id, name, error: p.text() });
+    }
+
+    /// Puts a download aside until `after`, or until the PC is online again if that is endless.
+    fn wait(&self, id: i64, after: Duration, p: &Problem) {
+        let offline = after == Duration::MAX;
+        let next = (!offline).then(|| log::now() + after.as_secs() as i64);
+        if let Err(e) = self.0.store.set_problem(id, State::Waiting, p, next) {
+            log::note(format!("could not save state: {e}"));
+        }
+        self.emit(Event::Changed);
+        let me = Arc::downgrade(&self.0);
+        tokio::spawn(async move {
+            if offline {
+                while nic::list().is_empty() {
+                    tokio::time::sleep(Duration::from_secs(2)).await;
+                }
+                tokio::time::sleep(Duration::from_secs(2)).await; // Names cannot be looked up at once.
+            } else {
+                tokio::time::sleep(after).await;
+            }
+            let Some(me) = me.upgrade().map(Manager) else { return };
+            // The user may have paused it or tried again, or an even later try was agreed.
+            if me.0.store.get(id).ok().flatten().is_some_and(|i| i.state == State::Waiting && i.next_try == next) {
+                me.set_state(id, State::Queued, None);
+                me.pump();
+            }
+        });
+    }
+
+    /// What a helper needs to know about one download, without anything private.
+    pub fn report(&self, id: i64) -> Result<String> {
+        let i = self.0.store.get(id).map_err(|e| e.to_string())?.ok_or("That download is no longer listed.")?;
+        let tools = self.tools();
+        let have = |t: &Option<PathBuf>| if t.is_some() { "yes" } else { "no" };
+        let problem = i.problem.as_ref().map_or(String::new(), |p| format!(" ({})", p.code));
+        let text = format!(
+            "Wormhole {}\nDownload {}: {:?}, {:?}{problem}\nAddress: {}\nProblem: {}\nReceived: {} of {}\nVideo tools: yt-dlp {}, Deno {}, ffmpeg {}\n\n{}",
+            env!("CARGO_PKG_VERSION"), i.id, i.kind, i.state, i.url, i.error.unwrap_or_default(), i.done, i.total.map_or("unknown".into(), |t| t.to_string()),
+            have(&tools.ytdlp), have(&tools.deno), have(&tools.ffmpeg), log::recent(40)
+        );
+        Ok(log::clean(&text))
+    }
+
     async fn completed(&self, id: i64, o: &Outcome) {
         let name = o.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
         if let Err(e) = self.0.store.complete(id, &name, category(&name), o) {
-            eprintln!("could not save history: {e}");
+            log::note(format!("could not save history: {e}"));
         }
         self.move_finished(id).await;
         if let Some(note) = &o.note
@@ -780,6 +924,24 @@ impl Manager {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_crash_fails_only_the_one_download() {
+        let d = tempfile::tempdir().unwrap();
+        let m = Manager::with_options(d.path(), Options { remember_hosts: false, ..Default::default() }).unwrap();
+        m.set_settings(Settings { folder: d.path().into(), parallel: 1, ..m.settings() }).unwrap();
+        let id = m.add(NewDownload { url: "http://127.0.0.1:9/crash-here".into(), ..Default::default() }).unwrap();
+        for _ in 0..200 {
+            let i = m.0.store.get(id).unwrap().unwrap();
+            if i.state == State::Failed {
+                assert_eq!(i.problem.unwrap().code, "crash");
+                assert!(m.live().is_empty(), "it still holds a place in the queue");
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("it seems to run for ever");
+    }
 
     #[test]
     fn schedules_can_cross_midnight() {

@@ -110,7 +110,7 @@ progress::-webkit-progress-bar { background: var(--cell); }
 progress::-webkit-progress-value { background: var(--accent); transition: width .5s linear; }
 progress:indeterminate::-webkit-progress-bar { background: var(--accent); width: 30%; animation: slide 1.4s ease-in-out infinite alternate; }
 @keyframes slide { to { transform: translateX(233%); } }
-.paused progress::-webkit-progress-value { background: var(--dim); }
+.paused progress::-webkit-progress-value, .waiting progress::-webkit-progress-value { background: var(--dim); }
 .failed progress::-webkit-progress-value { background: var(--bad); }
 .empty { margin: auto; text-align: center; display: grid; gap: 10px; justify-items: center; padding: 24px; max-width: 460px; }
 .empty h2 { font: 600 20px/1.3 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
@@ -123,6 +123,11 @@ progress:indeterminate::-webkit-progress-bar { background: var(--accent); width:
 .details-head { display: flex; align-items: flex-start; gap: 8px; padding: 18px 12px 12px 20px; }
 .details-head h2 { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; line-height: 1.4; padding-top: 5px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .details-body { overflow-y: auto; padding: 0 20px 20px; display: grid; gap: 20px; align-content: start; }
+.trouble { padding: 12px; border-radius: var(--round); background: var(--hover); display: grid; gap: 8px; user-select: text; overflow-wrap: anywhere; }
+.trouble.failed { background: var(--bad-bg); }
+.details .trouble h3 { margin: 0; }
+.trouble.failed h3 { color: var(--bad); }
+.trouble > div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .commands { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .details h3 { font-size: 13px; font-weight: 600; display: flex; justify-content: space-between; margin-bottom: 8px; }
 .details h3 span { font-weight: 400; color: var(--dim); font-variant-numeric: tabular-nums; }

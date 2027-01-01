@@ -1,5 +1,6 @@
 //! SQLite storage.
 use crate::speeds::Speeds;
+use crate::problem::Problem;
 use crate::{Choice, Cookie, Item, Kind, NewDownload, Settings, State, secret};
 use rusqlite::{Connection, OptionalExtension, Result, Row, params};
 use std::path::{Path, PathBuf};
@@ -11,7 +12,7 @@ pub struct Store(Mutex<Connection>);
 /// Headers, wanted name, SHA-256, mirrors and cookies.
 type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>, Vec<Cookie>);
 
-const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice, took";
+const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice, took, problem, next_try";
 
 fn seal<T: serde::Serialize>(all: &[T]) -> Option<Vec<u8>> {
     let plain = serde_json::to_vec(all).ok().filter(|_| !all.is_empty())?;
@@ -27,6 +28,7 @@ fn state_name(s: State) -> &'static str {
     match s {
         State::Queued => "queued",
         State::Running => "running",
+        State::Waiting => "waiting",
         State::Paused => "paused",
         State::Done => "done",
         State::Failed => "failed",
@@ -37,6 +39,7 @@ fn parse_state(s: &str) -> State {
     match s {
         "queued" => State::Queued,
         "running" => State::Running,
+        "waiting" => State::Waiting,
         "done" => State::Done,
         "failed" => State::Failed,
         _ => State::Paused,
@@ -80,10 +83,38 @@ fn item(r: &Row) -> Result<Item> {
         move_to: r.get::<_, Option<String>>(13)?.map(PathBuf::from),
         choice: r.get::<_, Option<String>>(14)?.and_then(|c| serde_json::from_str(&c).ok()),
         took: r.get(15)?,
+        problem: r.get::<_, Option<String>>(16)?.and_then(|p| serde_json::from_str(&p).ok()),
+        next_try: r.get(17)?,
     })
 }
 
+/// Whether the file itself is damaged, as opposed to being locked or out of reach.
+fn damaged(e: &rusqlite::Error) -> bool {
+    use rusqlite::ErrorCode::*;
+    matches!(e.sqlite_error_code(), Some(DatabaseCorrupt | NotADatabase))
+}
+
 impl Store {
+    /// Starts with an empty list if the old one is damaged, which is then kept under the returned name.
+    pub fn open_or_replace(path: &Path) -> Result<(Self, Option<PathBuf>)> {
+        let sound = Self::open(path).and_then(|s| {
+            let fine: String = s.db().query_row("PRAGMA quick_check(1)", [], |r| r.get(0))?;
+            Ok((s, fine == "ok"))
+        });
+        match sound {
+            Ok((s, true)) => return Ok((s, None)),
+            Ok((_, false)) => {} // Closes it, so that it can be renamed.
+            Err(e) if damaged(&e) => {}
+            Err(e) => return Err(e),
+        }
+        let with = |p: &Path, end: &str| { let mut p = p.as_os_str().to_owned(); p.push(end); PathBuf::from(p) };
+        let aside = path.with_file_name(format!("wormhole-damaged-{}.db", wormhole_engine::log::now()));
+        for end in ["", "-wal", "-shm"] {
+            let _ = std::fs::rename(with(path, end), with(&aside, end));
+        }
+        Ok((Self::open(path)?, Some(aside)))
+    }
+
     pub fn open(path: &Path) -> Result<Self> {
         let db = Connection::open(path)?;
         db.execute_batch(
@@ -98,10 +129,10 @@ impl Store {
              CREATE INDEX IF NOT EXISTS by_url ON downloads (url);
              CREATE TABLE IF NOT EXISTS settings (id INTEGER PRIMARY KEY CHECK (id = 1), json TEXT NOT NULL);
              -- Whatever was running when the app closed carries on.
-             UPDATE downloads SET state = 'queued' WHERE state = 'running';",
+             UPDATE downloads SET state = 'queued' WHERE state IN ('running', 'waiting');",
         )?;
         // Added later; these fail harmlessly when the column is already there.
-        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "downloads ADD COLUMN cookies BLOB", "downloads ADD COLUMN took REAL", "settings ADD COLUMN proxies BLOB"] {
+        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "downloads ADD COLUMN cookies BLOB", "downloads ADD COLUMN took REAL", "downloads ADD COLUMN problem TEXT", "downloads ADD COLUMN next_try INTEGER", "settings ADD COLUMN proxies BLOB"] {
             let _ = db.execute(&format!("ALTER TABLE {add}"), []);
         }
         Ok(Self(Mutex::new(db)))
@@ -176,8 +207,20 @@ impl Store {
     }
 
     pub fn set_state(&self, id: i64, s: State, error: Option<&str>) -> Result<()> {
-        let q = "UPDATE downloads SET state = ?2, error = ?3 WHERE id = ?1";
+        let q = "UPDATE downloads SET state = ?2, error = ?3, problem = NULL, next_try = NULL WHERE id = ?1";
         self.db().execute(q, params![id, state_name(s), error]).map(drop)
+    }
+
+    /// Like `set_state`, with what the user can do about it, and when the next try is due.
+    pub fn set_problem(&self, id: i64, s: State, p: &Problem, next_try: Option<i64>) -> Result<()> {
+        let q = "UPDATE downloads SET state = ?2, error = ?3, problem = ?4, next_try = ?5 WHERE id = ?1";
+        self.db().execute(q, params![id, state_name(s), p.text(), serde_json::to_string(p).ok(), next_try]).map(drop)
+    }
+
+    /// For a download that has received nothing yet.
+    pub fn set_dir(&self, id: i64, dir: &Path) -> Result<()> {
+        let q = "UPDATE downloads SET dir = ?2, move_to = NULL WHERE id = ?1";
+        self.db().execute(q, params![id, dir.to_string_lossy()]).map(drop)
     }
 
     pub fn set_progress(&self, id: i64, name: &str, category: &str, total: Option<u64>, done: u64) -> Result<()> {
@@ -187,7 +230,7 @@ impl Store {
 
     pub fn complete(&self, id: i64, name: &str, category: &str, o: &Outcome) -> Result<()> {
         // The login details are no longer needed.
-        let q = "UPDATE downloads SET state = 'done', error = NULL, name = ?2, category = ?3, path = ?4,
+        let q = "UPDATE downloads SET state = 'done', error = NULL, problem = NULL, next_try = NULL, name = ?2, category = ?3, path = ?4,
                  total = ?5, done = ?5, etag = ?6, finished = unixepoch(), headers = NULL, cookies = NULL WHERE id = ?1";
         self.db().execute(q, params![id, name, category, o.path.to_string_lossy(), o.bytes as i64, o.etag])?;
         self.set_extra(id, &o.extra)

@@ -1,11 +1,11 @@
 //! Joins finished tracks into one file with ffmpeg, without re-encoding.
-use crate::err;
+use crate::{err, known};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
-use wormhole_engine::{Error, Result};
+use wormhole_engine::{Cause, Error, Result};
 
 /// Keeps console windows from flashing up.
 pub fn quiet(program: &Path) -> Command {
@@ -37,7 +37,7 @@ pub async fn join(tracks: &[PathBuf], folder: &Path, ffmpeg: Option<&Path>, audi
     let formats = tracks.iter().map(|t| format(t)).collect::<Result<Vec<_>>>()?;
     let Some(ffmpeg) = ffmpeg else {
         // A single track plays as it is; only the container is less common.
-        let [track] = tracks else { return Err(err("This video needs ffmpeg to join picture and sound. Install the video tools in Settings.")) };
+        let [track] = tracks else { return Err(known(Cause::Tools, "This video needs ffmpeg to join picture and sound. Install the video tools in Settings.")) };
         let ext = match formats[0] { "mpegts" => "ts", "matroska" => "webm", "mov" if audio_only => "m4a", "mov" => "mp4", other => other };
         let out = folder.join(format!("joined.{ext}"));
         std::fs::rename(track, &out)?;

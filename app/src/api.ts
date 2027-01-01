@@ -1,10 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 
 export type Kind = "file" | "stream" | "video" | "torrent";
-export type State = "queued" | "running" | "paused" | "done" | "failed";
+export type State = "queued" | "running" | "waiting" | "paused" | "done" | "failed";
+export type Action = "retry" | "new_link" | "login" | "save_page" | "find_video" | "install_tools" | "choose_folder" | "browser" | "report";
+export interface Trouble { code: string; title: string; detail: string; actions: Action[] }
 export interface Item {
   id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; stopping: "pausing" | "removing" | null; total: number | null; done: number;
-  error: string | null; category: string; added: number; finished: number | null; took: number | null; path: string | null;
+  error: string | null;
+  /** The same as `error`, with what can be done. Missing for downloads of older versions. */
+  problem: Trouble | null;
+  /** When a waiting download is tried again. Null while it waits for the internet. */
+  next_try: number | null; category: string; added: number; finished: number | null; took: number | null; path: string | null;
 }
 export interface Live {
   id: number; name: string; total: number | null; done: number; received: number; connections: number;
@@ -69,6 +75,9 @@ export const api = {
   updateLater: () => invoke("later"),
   installUpdate: () => invoke("install_update"),
   cancelUpdate: () => invoke("cancel_update"),
+  openPage: (id: number) => invoke("open_page", { id }),
+  copyReport: (id: number) => invoke("copy_report", { id }),
+  notice: () => invoke<string | null>("notice"),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),
 };
 
@@ -103,4 +112,5 @@ export function day(at: number): string {
   return d.toDateString() === today.toDateString() ? "Yesterday" : DATE.format(d);
 }
 
+export const clock = (at: number) => TIME.format(at * 1000);
 export const moment = (at: number) => `${day(at)}, ${TIME.format(at * 1000)}`;
