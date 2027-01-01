@@ -160,6 +160,8 @@ pub async fn probe_part(
             }
             // Empty files cannot satisfy any range.
             416 if range.is_some() => range = None,
+            // A part that does not say where it belongs is useless, so ask for the whole file.
+            206 if range.is_some() && content_range(h).is_none_or(|r| r.2.is_none()) => range = None,
             200 | 206 => {
                 let mut len = h.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
                 let mut at = 0;

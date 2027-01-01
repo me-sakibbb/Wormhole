@@ -3,6 +3,7 @@
 //!   total=N      bytes/s for everyone   latency=MS  delay before each reply
 //!   maxconn=N    429 beyond N at once   reset=N     drop after about N bytes
 //!   norange      ignore Range           lie         206 only for "bytes=N-"
+//!   vague        206 without Content-Range
 //!   chunked      hide the length        change=N    new version after N requests
 //!   slow=N       every Nth connection runs at a tenth of the cap
 //!   expire=N     403 after N requests, until the path is requested via /fresh
@@ -266,6 +267,9 @@ async fn serve(
                 continue;
             }
             status = format!("206 Partial Content\r\nContent-Range: bytes {from}-{}/{size}", to - 1);
+            if q.contains_key("vague") {
+                status = "206 Partial Content".into();
+            }
         }
         let chunked = q.contains_key("chunked");
         let length = if chunked { "Transfer-Encoding: chunked".into() } else { format!("Content-Length: {}", to - from) };

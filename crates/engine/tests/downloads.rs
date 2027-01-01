@@ -121,6 +121,17 @@ async fn works_without_ranges() {
     simple("lie&cap=8000000", 20 * MB).await;
 }
 
+/// Some video sites answer every range request for a playlist like this.
+#[tokio::test(flavor = "multi_thread")]
+async fn asks_again_when_a_partial_reply_does_not_say_which_part() {
+    for size in [1, 300, 5 * MB + 3] {
+        let (s, _) = simple("vague", size).await;
+        let heads = s.stats.heads.lock().unwrap();
+        assert_eq!(heads.len(), 2);
+        assert!(!heads[1].to_ascii_lowercase().contains("range:"), "{}", heads[1]);
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn slow_connections_do_not_hold_up_the_end() {
     let (_, o) = simple_alone("cap=2000000&slow=5", 60 * MB).await;
@@ -428,7 +439,7 @@ async fn a_better_mirror_wins_over_busy_connections() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_bounded_first_request_gets_the_whole_file() {
-    for query in ["", "norange", "chunked", "lie", "reset=700001", "cap=8000000"] {
+    for query in ["", "norange", "vague", "chunked", "lie", "reset=700001", "cap=8000000"] {
         for size in [0, 1, MB, 7 * MB + 3] {
             let (s, dir) = (server().await, TempDir::new().unwrap());
             let opts = Options { bounded_start: true, max_chunk: MB, ..options() };
