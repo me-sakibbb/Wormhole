@@ -2,7 +2,8 @@
 
 usage: lab.py OUT.json --test TEXT [--runs N] [--old PATH] [--pause SECONDS] NAME=SWITCHES...
 example: lab.py out.json --test "The site limits each connection" now= many="-s 128" cached=--buffered
-TEXT is a test of compare.py, or "web" or "web, big file". "old" as NAME uses the program given with --old.
+TEXT is a test of compare.py, or "web" or "web, big file". "old" as NAME uses the program given with --old, started for every file.
+"old-running" keeps it running like the others, which is the fair way from 0.5.0 on.
 Prints the medians, and for each variant what one download spent its time on.
 """
 import argparse, hashlib, json, os, statistics, subprocess, time, urllib.request
@@ -46,7 +47,7 @@ def main():
         if name == "old":
             kinds[name] = Traced(lambda u, n, d, s=switches.split(): [a.old, "get", u, "-d", d, "-q", "--no-memory", *s])
         else:
-            kinds[name] = compare.Waiting(WH, *switches.split(), trace=open(f"trace-{name}.txt", "w+"))
+            kinds[name] = compare.Waiting(a.old if name == "old-running" else WH, *switches.split(), trace=open(f"trace-{name}.txt", "w+"))
     results = {}
 
     def turns(label, get):
