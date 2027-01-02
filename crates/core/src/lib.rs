@@ -19,7 +19,8 @@ use store::Store;
 use tokio::sync::{broadcast, watch};
 pub use tokio_util::sync::CancellationToken;
 use wormhole_engine::limiter::Limiter;
-use wormhole_engine::{Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename, log, nic};
+use wormhole_engine::{Cause, Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename, log, nic};
+use wormhole_engine::identify::Lead;
 
 use wormhole_media::tools;
 pub use wormhole_media::{Choice, Cookie, Kind, tools::Found as Tools};
@@ -72,6 +73,9 @@ pub struct Item {
     /// The first address, under which the unfinished file is found.
     #[serde(skip)]
     pub key: String,
+    /// False while the kind is only a guess from the address.
+    #[serde(skip)]
+    pub sure: bool,
     pub category: String,
     /// Unix seconds.
     pub added: i64,
@@ -245,12 +249,12 @@ pub struct Manager(Arc<Inner>);
 pub fn category(name: &str) -> &'static str {
     let ext = name.rsplit_once('.').map_or(String::new(), |(_, e)| e.to_ascii_lowercase());
     match ext.as_str() {
-        "mp4" | "mkv" | "webm" | "avi" | "mov" | "wmv" | "flv" | "m4v" | "ts" => "Video",
-        "mka" | "mp3" | "flac" | "wav" | "m4a" | "ogg" | "opus" | "aac" => "Music",
-        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "epub" | "csv" => "Documents",
-        "exe" | "msi" | "msix" | "apk" | "iso" | "img" => "Programs",
-        "zip" | "rar" | "7z" | "gz" | "xz" | "tar" | "bz2" | "zst" | "tgz" => "Compressed",
-        "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "avif" => "Images",
+        "mp4" | "mkv" | "webm" | "avi" | "mov" | "wmv" | "flv" | "m4v" | "ts" | "mts" | "m2ts" | "mpg" | "mpeg" | "3gp" | "ogv" | "vob" => "Video",
+        "mka" | "mp3" | "flac" | "wav" | "m4a" | "m4b" | "ogg" | "oga" | "opus" | "aac" | "wma" | "weba" | "aiff" | "aif" | "mid" | "midi" | "ape" | "alac" | "amr" | "ac3" | "eac3" => "Music",
+        "pdf" | "doc" | "docx" | "xls" | "xlsx" | "ppt" | "pptx" | "txt" | "epub" | "csv" | "rtf" | "odt" | "ods" | "odp" | "mobi" | "azw3" | "md" | "djvu" => "Documents",
+        "exe" | "msi" | "msix" | "apk" | "iso" | "img" | "dmg" | "deb" | "rpm" | "jar" | "appx" => "Programs",
+        "zip" | "rar" | "7z" | "gz" | "xz" | "tar" | "bz2" | "zst" | "tgz" | "txz" | "cab" | "lz4" => "Compressed",
+        "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "avif" | "heic" | "bmp" | "tif" | "tiff" | "ico" | "psd" | "jxl" => "Images",
         _ => "Other",
     }
 }
@@ -419,8 +423,10 @@ impl Manager {
         if !matches!(url.scheme(), "http" | "https" | "magnet") {
             return Err(format!("Addresses starting with \"{}:\" are not supported.", url.scheme()));
         }
+        let sure = new.kind.is_some();
         let kind = *new.kind.get_or_insert_with(|| Kind::of(&url));
-        if kind != Kind::Video {
+        // Anything else may yet turn out to be a page with a video.
+        if sure && kind != Kind::Video {
             new.cookies.clear();
         }
         let guess = match (&new.name, kind) {
@@ -452,7 +458,7 @@ impl Manager {
         let dir = new.dir.clone().unwrap_or_else(|| {
             if settings.sort_into_folders { settings.folder.join(category) } else { settings.folder }
         });
-        let id = self.0.store.insert(&new, &guess, &dir, category, choice.as_ref()).map_err(|e| e.to_string())?;
+        let id = self.0.store.insert(&new, &guess, &dir, category, choice.as_ref(), sure).map_err(|e| e.to_string())?;
         self.emit(Event::Changed);
         Ok(id)
     }
@@ -815,6 +821,7 @@ impl Manager {
         let opts = Options {
             max_connections: max,
             fail_fast,
+            identify: !item.sure,
             bond: s.bond,
             edges: s.edges,
             race_protocols: s.race_protocols,
@@ -861,6 +868,21 @@ impl Manager {
         }
         let r = self.0.running.lock().unwrap().remove(&item.id);
         let (then, remove) = r.map_or((State::Paused, None), |r| (r.then, r.remove));
+        let result = match result {
+            Err(EngineError::LeadsTo(lead)) if then == State::Running && remove.is_none() => {
+                log::note(format!("download {} is no file but a {lead:?} ({})", item.id, item.url));
+                self.change_kind(&item, lead);
+                return self.pump();
+            }
+            // Nothing was found on the page, so it is offered as what it is.
+            Err(EngineError::Known(Cause::Unreadable, why)) if item.kind == Kind::Video && !item.sure => {
+                if let Err(e) = self.0.store.set_kind(item.id, Kind::File, None, false) {
+                    log::note(format!("could not save state: {e}"));
+                }
+                Err(EngineError::Known(Cause::WebPage, format!("No video or sound was found on it. {why}")))
+            }
+            other => other,
+        };
         match result {
             Ok(o) => self.completed(item.id, &o).await,
             // A connection that breaks while stopping is no failure.
@@ -896,6 +918,26 @@ impl Manager {
             let _ = self.discard(item.id, delete);
         }
         self.pump();
+    }
+
+    fn change_kind(&self, item: &Item, lead: Lead) {
+        let kind = match lead {
+            Lead::Stream => Kind::Stream,
+            Lead::Torrent => Kind::Torrent,
+            Lead::Page => Kind::Video,
+        };
+        let s = self.settings();
+        let choice = (kind != Kind::Torrent).then_some(Choice { max_height: s.max_height, audio_only: false, subtitles: s.subtitles });
+        if let Err(e) = self.0.store.set_kind(item.id, kind, choice.as_ref(), lead != Lead::Page) {
+            log::note(format!("could not save state: {e}"));
+        }
+        self.set_state(item.id, State::Queued, None);
+    }
+
+    /// Saves the web page itself, if that is what the user wants.
+    pub fn save_page(&self, id: i64) -> Result<()> {
+        self.0.store.set_kind(id, Kind::File, None, true).map_err(|e| e.to_string())?;
+        self.resume(id)
     }
 
     fn failed(&self, id: i64, name: String, p: &Problem) {

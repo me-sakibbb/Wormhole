@@ -16,6 +16,7 @@
 //!   gzip         send everything compressed, as some servers do although nobody asked
 //!   pass         redirect to the same address until the cookie set there comes back
 //!   login        ask for the name "me" and the password "p w"
+//!   type=T       Content-Type, with "." for "/"
 //!   html=N       after N requests, 200 with a web page, as sites do once a login has expired
 //!   stall=N      the first N replies stop half-way, but stay open
 //!   data=N       contents of version N, without admitting it in the ETag
@@ -332,11 +333,12 @@ async fn serve(
         let tag = if q.contains_key("notag") { String::new() } else { format!("ETag: \"v{version}\"\r\n") };
         // Real servers announce this, and some programs use one connection without it.
         let ranges = if q.contains_key("norange") || chunked { "" } else { "Accept-Ranges: bytes\r\n" };
+        let kind = q.get("type").map_or(String::new(), |t| format!("Content-Type: {}\r\n", t.replacen('.', "/", 1)));
         let link = num("link").map_or(String::new(), |p| {
             format!("Link: <http://127.0.0.1:{p}/m.bin?size={size}&cap=4000000>; rel=duplicate\r\n")
         });
         let version = num("data").unwrap_or(version);
-        tcp.write_all(format!("HTTP/1.1 {status}\r\n{length}\r\n{ranges}{tag}{link}\r\n").as_bytes()).await?;
+        tcp.write_all(format!("HTTP/1.1 {status}\r\n{length}\r\n{kind}{ranges}{tag}{link}\r\n").as_bytes()).await?;
 
         let mut cap = num("cap").unwrap_or(u64::MAX);
         if num("slow").is_some_and(|n| (id as u64).is_multiple_of(n)) {

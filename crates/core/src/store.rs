@@ -12,7 +12,7 @@ pub struct Store(Mutex<Connection>);
 /// Headers, wanted name, SHA-256, mirrors and cookies.
 type RequestParts = (Vec<(String, String)>, Option<String>, Option<String>, Vec<String>, Vec<Cookie>);
 
-const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice, took, problem, next_try, page, coalesce(key, url)";
+const COLUMNS: &str = "id, url, name, dir, state, total, done, error, category, added, finished, path, kind, move_to, choice, took, problem, next_try, page, coalesce(key, url), coalesce(sure, 1)";
 
 fn seal<T: serde::Serialize>(all: &[T]) -> Option<Vec<u8>> {
     let plain = serde_json::to_vec(all).ok().filter(|_| !all.is_empty())?;
@@ -87,6 +87,7 @@ fn item(r: &Row) -> Result<Item> {
         next_try: r.get(17)?,
         page: r.get(18)?,
         key: r.get(19)?,
+        sure: r.get(20)?,
     })
 }
 
@@ -134,7 +135,7 @@ impl Store {
              UPDATE downloads SET state = 'queued' WHERE state IN ('running', 'waiting');",
         )?;
         // Added later; these fail harmlessly when the column is already there.
-        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "downloads ADD COLUMN cookies BLOB", "downloads ADD COLUMN took REAL", "downloads ADD COLUMN problem TEXT", "downloads ADD COLUMN next_try INTEGER", "downloads ADD COLUMN page TEXT", "downloads ADD COLUMN key TEXT", "settings ADD COLUMN proxies BLOB"] {
+        for add in ["downloads ADD COLUMN mirrors TEXT", "downloads ADD COLUMN kind TEXT", "downloads ADD COLUMN move_to TEXT", "downloads ADD COLUMN choice TEXT", "downloads ADD COLUMN extra TEXT", "downloads ADD COLUMN speeds TEXT", "downloads ADD COLUMN cookies BLOB", "downloads ADD COLUMN took REAL", "downloads ADD COLUMN problem TEXT", "downloads ADD COLUMN next_try INTEGER", "downloads ADD COLUMN page TEXT", "downloads ADD COLUMN key TEXT", "downloads ADD COLUMN sure INTEGER", "settings ADD COLUMN proxies BLOB"] {
             let _ = db.execute(&format!("ALTER TABLE {add}"), []);
         }
         Ok(Self(Mutex::new(db)))
@@ -144,12 +145,12 @@ impl Store {
         self.0.lock().unwrap()
     }
 
-    pub fn insert(&self, n: &NewDownload, name: &str, dir: &Path, category: &str, choice: Option<&Choice>) -> Result<i64> {
+    pub fn insert(&self, n: &NewDownload, name: &str, dir: &Path, category: &str, choice: Option<&Choice>, sure: bool) -> Result<i64> {
         let state = state_name(if n.paused { State::Paused } else { State::Queued });
         let db = self.db();
         db.execute(
-            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors, kind, choice, cookies, page)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            "INSERT INTO downloads (url, name, dir, state, category, wanted_name, sha256, headers, mirrors, kind, choice, cookies, page, sure)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 n.url,
                 name,
@@ -163,7 +164,8 @@ impl Store {
                 kind_name(n.kind.unwrap_or_default()),
                 choice.and_then(|c| serde_json::to_string(c).ok()),
                 seal(&n.cookies),
-                n.page
+                n.page,
+                sure
             ],
         )?;
         Ok(db.last_insert_rowid())
@@ -218,6 +220,12 @@ impl Store {
     pub fn set_problem(&self, id: i64, s: State, p: &Problem, next_try: Option<i64>) -> Result<()> {
         let q = "UPDATE downloads SET state = ?2, error = ?3, problem = ?4, next_try = ?5 WHERE id = ?1";
         self.db().execute(q, params![id, state_name(s), p.text(), serde_json::to_string(p).ok(), next_try]).map(drop)
+    }
+
+    /// `sure` once the user or the browser has said so, and not just the address.
+    pub fn set_kind(&self, id: i64, kind: Kind, choice: Option<&Choice>, sure: bool) -> Result<()> {
+        let q = "UPDATE downloads SET kind = ?2, choice = ?3, sure = ?4 WHERE id = ?1";
+        self.db().execute(q, params![id, kind_name(kind), choice.and_then(|c| serde_json::to_string(c).ok()), sure]).map(drop)
     }
 
     /// A fresh address for the same file. What has arrived is still found under the first one.

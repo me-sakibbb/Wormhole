@@ -16,8 +16,6 @@ pub enum Action {
     Login,
     /// Keep the web page that came instead of a file.
     SavePage,
-    /// Treat the address as a page with a video.
-    FindVideo,
     InstallTools,
     ChooseFolder,
     /// Let the browser download it.
@@ -86,14 +84,15 @@ impl Problem {
             Error::Protocol(why) => p("protocol", "The server sent an answer that makes no sense", why.as_str(), &[Retry, link, Report]),
             Error::Known(cause, text) => match cause {
                 Cause::Login => p("login", "This needs a login", text.as_str(), &[Login, Retry]),
-                Cause::WebPage => p("web_page", "This is a web page, not a file", text.as_str(), &[FindVideo, Browser, SavePage]),
+                Cause::WebPage => p("web_page", "This is a web page, not a file", text.as_str(), &[Browser, SavePage, Report]),
                 Cause::Protected => p("protected", "This is copy-protected", text.as_str(), &[]),
-                Cause::Tools => p("tools", "The video tools are missing", text.as_str(), &[InstallTools, Retry]),
+                Cause::Tools => p("tools", "The video tools are missing", text.as_str(), &[InstallTools, Retry, Browser, SavePage]),
                 Cause::Live => p("live", "This is a live broadcast", text.as_str(), &[Retry]),
                 Cause::Unreadable => p("unreadable", "No video could be read from this address", text.as_str(), &[Retry, Browser, Report]),
                 Cause::NoPeers => p("no_peers", "Nobody is sharing this torrent right now", "It can only be downloaded while somebody else has it open. Try again later.", &[Retry]),
                 Cause::BadTorrent => p("bad_torrent", "This torrent cannot be used", text.as_str(), &[Report]),
             },
+            Error::LeadsTo(_) => p("web_page", "This is a web page, not a file", "", &[Browser, SavePage]),
             Error::Other(text) => p("other", "The download failed", text.as_str(), &[Retry, Report]),
             Error::Cancelled => p("cancelled", "The download was stopped", "", &[Retry]),
         }

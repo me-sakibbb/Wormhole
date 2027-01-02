@@ -80,6 +80,9 @@ pub enum Body {
     H3(Box<h3::client::RequestStream<h3_quinn::BidiStream<Bytes>, Bytes>>),
     /// Compressed on the way, although we ask for plain data.
     Packed(Pin<Box<dyn AsyncRead + Send>>),
+    /// The first bytes have already been looked at.
+    Begun(Bytes, Box<Body>),
+    Over,
 }
 
 impl Body {
@@ -118,6 +121,12 @@ impl Body {
                 Ok(None) => None,
                 Err(e) => Some(Err(e.to_string())),
             },
+            Body::Begun(..) => {
+                let Body::Begun(first, rest) = std::mem::replace(self, Body::Over) else { unreachable!() };
+                *self = *rest;
+                Some(Ok(first))
+            }
+            Body::Over => None,
             Body::Packed(r) => {
                 let mut some = bytes::BytesMut::with_capacity(256 << 10);
                 match r.read_buf(&mut some).await {

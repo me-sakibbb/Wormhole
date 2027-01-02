@@ -80,8 +80,14 @@ async fn progress_survives_a_restart() {
     let id = m.add(r.new_download("a.bin", "size=60000000&cap=1000000&total=20000000")).unwrap();
     arrived(&m, 10_000_000).await;
     stop(&m).await;
+    // The server's connections may each write one last block before they notice.
+    for _ in 0..100 {
+        tokio::time::sleep(Duration::from_millis(30)).await;
+        if r.server.stats.active.load(SeqCst) == 0 {
+            break;
+        }
+    }
     // A stopped list must not take the download up again from the queue.
-    tokio::time::sleep(Duration::from_millis(300)).await;
     let sent = r.server.stats.sent.load(SeqCst);
     let item = m.list().unwrap().remove(0);
     assert!(item.state == State::Queued && item.done > 0 && item.done < 60_000_000, "{:?} {}", item.state, item.done);
@@ -403,17 +409,19 @@ async fn failures_say_what_to_do_and_the_folder_can_change_afterwards() {
     let r = Rig::new().await;
     let m = r.open();
     let id = m.add(r.new_download("a.bin", "size=30000000&cap=1000000")).unwrap();
-    arrived(&m, 5_000_000).await;
+    arrived(&m, 10_000_000).await;
     m.pause(id).unwrap();
     wait(&m, id, State::Paused).await;
     let other = TempDir::new().unwrap();
     m.set_folder(id, other.path()).await.unwrap();
     assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 0, "parts were left behind");
-    let sent = r.server.stats.sent.load(SeqCst);
+    let (sent, had) = (r.server.stats.sent.load(SeqCst), m.list().unwrap()[0].done);
     m.resume(id).unwrap();
     wait(&m, id, State::Done).await;
     assert!(other.path().join("a.bin").exists());
-    assert!(r.server.stats.sent.load(SeqCst) - sent < 26_000_000, "began again");
+    let sent = r.server.stats.sent.load(SeqCst) - sent;
+    // Beginning again would send all 30 MB on top of the 10 MB or more that were there.
+    assert!(had + sent < 37_000_000, "began again with {had} there: {sent}");
     let gone = m.add(r.new_download("b.bin", "html=0&uses=0&secret=1")).unwrap();
     wait(&m, gone, State::Failed).await;
     let i = m.list().unwrap().remove(0);
@@ -444,4 +452,36 @@ async fn a_new_link_continues_the_old_file() {
     assert_eq!(std::fs::read_dir(r.files.path()).unwrap().count(), 2);
     let third = m.capture(r.new_download("a.bin", "size=40000000&more"), Some(40_000_000), None).await.unwrap();
     assert_ne!(third, id);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_is_what_the_server_sends() {
+    let r = Rig::new().await;
+    let site = TempDir::new().unwrap();
+    std::fs::write(site.path().join("play"), "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-KEY:METHOD=SAMPLE-AES\n").unwrap();
+    std::fs::write(site.path().join("dl"), "d8:announce5:wrong").unwrap();
+    std::fs::write(site.path().join("song"), b"ID3 and so on").unwrap();
+    std::fs::write(site.path().join("reel"), "<!DOCTYPE html><title>Hello</title>").unwrap();
+    let files = wormhole_testserver::start_dir("127.0.0.1:0", site.path(), "").await.unwrap();
+    let m = r.open();
+    let add = |name: &str| m.add(NewDownload { url: format!("http://{}/{name}", files.addr), ..Default::default() }).unwrap();
+    let get = |id| m.list().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    // Neither works here, but both must be handled as what they are.
+    for (name, kind) in [("play", Kind::Stream), ("dl", Kind::Torrent)] {
+        let id = add(name);
+        wait(&m, id, State::Failed).await;
+        assert_eq!(get(id).kind, kind, "{:?}", get(id).error);
+    }
+    let id = add("song");
+    wait(&m, id, State::Done).await;
+    assert_eq!((get(id).name.as_str(), get(id).category.as_str()), ("song.mp3", "Music"));
+    // Without the video tools, or with nothing on the page, it says so and can save the page.
+    let id = add("reel");
+    wait(&m, id, State::Failed).await;
+    let p = get(id).problem.unwrap();
+    assert!(["tools", "web_page"].contains(&p.code.as_str()), "{p:?}");
+    assert!(p.actions.contains(&wormhole_core::problem::Action::SavePage));
+    m.save_page(id).unwrap();
+    wait(&m, id, State::Done).await;
+    assert_eq!(get(id).name, "reel.html");
 }

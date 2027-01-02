@@ -32,6 +32,9 @@ pub enum Error {
     Busy(u16, std::time::Duration),
     #[error("the security certificate of {host} is not valid: {why}")]
     Certificate { host: String, why: String },
+    /// Not a file to save; see `Options::identify`.
+    #[error("the address leads to something other than a file")]
+    LeadsTo(crate::identify::Lead),
     /// A known cause, and a full sentence for the user.
     #[error("{1}")]
     Known(Cause, String),

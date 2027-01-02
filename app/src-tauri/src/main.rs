@@ -129,6 +129,12 @@ fn new_link(app: AppHandle, m: State<Manager>, id: i64) -> Res<()> {
     app.opener().open_url(m.renew(id)?, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Saves a web page although no video was found on it.
+#[tauri::command]
+async fn save_page(m: State<'_, Manager>, id: i64) -> Res<()> {
+    m.save_page(id)
+}
+
 /// Puts a description of a failure on the clipboard.
 #[tauri::command]
 fn copy_report(app: AppHandle, m: State<Manager>, id: i64) -> Res<()> {
@@ -331,7 +337,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, speeds, add, video_menu, open_page, new_link, copy_report, notice, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
+            list, live, speeds, add, video_menu, open_page, new_link, save_page, copy_report, notice, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
             diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about,
             updates::update, updates::check_update, updates::later, updates::install_update, updates::cancel_update
         ])

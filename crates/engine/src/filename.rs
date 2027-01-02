@@ -1,4 +1,5 @@
 //! Works out a safe Windows file name for a download.
+use crate::identify;
 use crate::journal::{PART, with_suffix};
 use percent_encoding::percent_decode_str;
 use std::path::{Path, PathBuf};
@@ -7,32 +8,64 @@ use std::{fs, io};
 use url::Url;
 
 pub fn from_response(disposition: Option<&str>, url: &Url, content_type: Option<&str>) -> String {
-    let name = disposition
-        .and_then(from_disposition)
-        .or_else(|| {
-            let last = url.path_segments()?.rfind(|s| !s.is_empty())?;
-            Some(percent_decode_str(last).decode_utf8_lossy().into_owned())
-        })
-        .unwrap_or_default();
-    let mut name = sanitise(&name);
-    if !name.contains('.') {
-        let mime = content_type.unwrap_or("").split(';').next().unwrap_or("").trim();
-        let ext = match mime {
-            "application/zip" => "zip",
-            "application/pdf" => "pdf",
-            "video/mp4" => "mp4",
-            "audio/mpeg" => "mp3",
-            "image/jpeg" => "jpg",
-            "image/png" => "png",
-            "text/html" => "html",
-            "text/plain" => "txt",
-            _ => "",
-        };
-        if !ext.is_empty() {
-            name = format!("{name}.{ext}");
+    let mime = identify::plain(content_type);
+    let usual = identify::extension(&mime);
+    if let Some(name) = disposition.and_then(from_disposition) {
+        let name = sanitise(&name);
+        return if extension(&name).is_some() { name } else { with_extension(name, usual) };
+    }
+    let last = url.path_segments().and_then(|mut s| s.rfind(|s| !s.is_empty())).map(decode).unwrap_or_default();
+    let script = extension(&last).is_some_and(|e| SCRIPTS.contains(&e.as_str()));
+    if script || extension(&last).is_none() {
+        // download.php?file=song.mp3
+        let named = url.query_pairs().find(|(k, v)| ["filename", "file_name", "file", "fname", "fn", "name", "download"].contains(&k.to_ascii_lowercase().as_str()) && extension(v).is_some_and(|e| !SCRIPTS.contains(&e.as_str())));
+        if let Some((_, v)) = named {
+            return sanitise(&v);
         }
     }
-    name
+    let name = sanitise(&last);
+    match name.rfind('.') {
+        Some(dot) if script && usual.is_some_and(|e| e != "html") => with_extension(name[..dot].to_string(), usual),
+        _ if extension(&name).is_none() => with_extension(name, usual),
+        _ => name,
+    }
+}
+
+/// Pages that produce files; their names say nothing about the contents.
+const SCRIPTS: &[&str] = &["php", "asp", "aspx", "ashx", "jsp", "cgi", "pl", "do", "cfm", "action"];
+
+/// What follows the last dot, if that looks like a file type and not like "v1.2" or a sentence.
+pub fn extension(name: &str) -> Option<String> {
+    let (stem, e) = name.rsplit_once('.')?;
+    let fits = !stem.is_empty() && (1..=10).contains(&e.len()) && e.bytes().all(|b| b.is_ascii_alphanumeric()) && !e.bytes().all(|b| b.is_ascii_digit());
+    fits.then(|| e.to_ascii_lowercase())
+}
+
+pub fn with_extension(name: String, e: Option<&str>) -> String {
+    match e {
+        Some(e) => sanitise(&format!("{name}.{e}")),
+        None => name,
+    }
+}
+
+fn decode(s: &str) -> String {
+    let bytes: Vec<u8> = percent_decode_str(s).collect();
+    String::from_utf8(bytes).unwrap_or_else(|e| legacy(e.as_bytes()))
+}
+
+/// Text in the old encoding of this PC's language, which older servers there still send.
+pub fn legacy(b: &[u8]) -> String {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Globalization::{CP_ACP, MB_ERR_INVALID_CHARS, MultiByteToWideChar};
+        let mut wide = vec![0u16; b.len() + 1];
+        // SAFETY: both buffers are passed with their true sizes, and the text never becomes longer.
+        let n = unsafe { MultiByteToWideChar(CP_ACP, MB_ERR_INVALID_CHARS, b.as_ptr(), b.len() as i32, wide.as_mut_ptr(), wide.len() as i32) };
+        if n > 0 {
+            return String::from_utf16_lossy(&wide[..n as usize]);
+        }
+    }
+    String::from_utf8_lossy(b).into_owned()
 }
 
 fn from_disposition(value: &str) -> Option<String> {
@@ -52,7 +85,7 @@ fn from_disposition(value: &str) -> Option<String> {
                     _ => String::from_utf8_lossy(&bytes).into_owned(),
                 });
             }
-            "filename" => plain = Some(percent_decode_str(&val.replace("\\\"", "\"")).decode_utf8_lossy().into_owned()),
+            "filename" => plain = Some(decode(&val.replace("\\\"", "\""))),
             _ => {}
         }
     }
@@ -170,6 +203,15 @@ mod tests {
         assert_eq!(d("attachment; filename=x.txt; filename*=UTF-8''%e2%82%ac.txt"), "€.txt");
         let root = Url::parse("https://a.test/").unwrap();
         assert_eq!(from_response(None, &root, Some("application/pdf")), "download.pdf");
+        let n = |u: &str, t: &str| from_response(None, &Url::parse(&format!("https://a.test/{u}")).unwrap(), Some(t));
+        assert_eq!(n("get.php?id=3", "video/mp4"), "get.mp4");
+        assert_eq!(n("get.php?file=song%20a.mp3", "application/octet-stream"), "song a.mp3");
+        assert_eq!(n("index.php", "text/html"), "index.php");
+        assert_eq!(n("v1.2", "application/zip; x=y"), "v1.2.zip");
+        assert_eq!(n("a.tar.gz", "application/gzip"), "a.tar.gz");
+        assert_eq!(n("track", "audio/x-m4a"), "track.m4a");
+        assert_eq!(d("attachment; filename=report"), "report");
+        assert_eq!(from_response(Some("attachment; filename=report"), &u, Some("application/pdf")), "report.pdf");
     }
 
     #[test]

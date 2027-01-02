@@ -141,6 +141,7 @@ function App() {
       login: { label: "Open the page to log in", icon: "login", run: () => run(api.openPage(i.id)) },
       new_link: { label: "Get a new link", icon: "web", run: () => run(api.newLink(i.id).then(() => setToast({ text: "Click the download on the page again. Wormhole then continues this file.", bad: false }))) },
       browser: { label: "Open in the browser", icon: "web", run: () => run(api.openPage(i.id)) },
+      save_page: { label: "Save the page", icon: "Documents", run: () => run(api.savePage(i.id)) },
       install_tools: { label: "Install video tools", icon: "tools", run: () => setView("Settings") },
       choose_folder: { label: "Choose another folder", icon: "move", run: () => run(move(i)) },
       report: { label: "Copy report", icon: "copy", run: () => run(api.copyReport(i.id).then(() => setToast({ text: "Report copied. It contains no logins.", bad: false }))) },

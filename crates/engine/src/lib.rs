@@ -7,6 +7,7 @@ pub mod error;
 pub mod filename;
 pub mod hasher;
 pub mod hosts;
+pub mod identify;
 mod jar;
 pub mod journal;
 pub mod limiter;
@@ -141,6 +142,8 @@ pub struct Options {
     pub fail_fast: bool,
     /// Look out for sites that allow only a few requests per link.
     pub heed_limits: bool,
+    /// Stop with `Error::LeadsTo` if the address leads to a playlist, torrent or web page.
+    pub identify: bool,
     /// Shared by every download that should count towards one limit.
     pub limiter: Arc<limiter::Limiter>,
 }
@@ -186,6 +189,7 @@ impl Default for Options {
             remember_hosts: true,
             fail_fast: false,
             heed_limits: true,
+            identify: false,
             limiter: Default::default(),
         }
     }

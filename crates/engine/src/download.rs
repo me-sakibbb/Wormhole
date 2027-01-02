@@ -13,7 +13,7 @@ use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
 use crate::trace::mark;
 use crate::warm::{Ahead, Spares};
 use crate::writer::{self, BUF, Writer};
-use crate::{Options, Request, connection, edges, filename, hosts, mirrors, nic};
+use crate::{Options, Request, connection, edges, filename, hosts, identify, mirrors, nic};
 use hyper::header::{self, HeaderMap};
 use std::fs;
 use std::net::SocketAddr;
@@ -284,6 +284,34 @@ impl Job {
         Err(last)
     }
 
+    /// Judges by the first bytes what the address leads to, and how the file should be called.
+    /// Large files with a name are spared this, as it takes time.
+    async fn look(&self, p: &mut Probe) -> Result<()> {
+        let mime = identify::plain(p.mime.as_deref());
+        let unnamed = self.req.name.is_none() && filename::extension(&p.name).is_none();
+        if !unnamed && !(self.opts.identify && identify::worth_a_look(&mime, p.len)) {
+            return Ok(());
+        }
+        let first = tokio::select! {
+            f = tokio::time::timeout(Duration::from_secs(20), p.body.next()) => f,
+            _ = self.cancel.cancelled() => return Err(Error::Cancelled),
+        };
+        let first = match first {
+            Ok(Some(Ok(b))) => b,
+            Ok(Some(Err(e))) => return Err(Error::Network(e)),
+            Ok(None) => return Ok(()), // An empty file.
+            Err(_) => return Err(Error::Network("the server stopped sending".into())),
+        };
+        let offered = text(&p.about, header::CONTENT_DISPOSITION).is_some_and(|d| d.trim_start().to_ascii_lowercase().starts_with("attachment"));
+        let lead = identify::lead(&mime, &p.url, &first, offered).filter(|_| self.opts.identify);
+        if unnamed {
+            p.name = filename::with_extension(std::mem::take(&mut p.name), identify::from_content(&first));
+        }
+        let rest = std::mem::replace(&mut p.body, Body::Over);
+        p.body = Body::Begun(first, Box::new(rest));
+        lead.map_or(Ok(()), |l| Err(Error::LeadsTo(l)))
+    }
+
     async fn attempt(&mut self) -> Result<(PathBuf, u64)> {
         let mut saved = self.target.as_deref().and_then(Journal::load);
         let gap = saved.as_ref().and_then(|j| j.done_set().missing(0, j.len).first().copied());
@@ -291,6 +319,9 @@ impl Job {
         let offset = gap.map_or(saved.as_ref().map_or(0, |j| j.len.saturating_sub(1)), |g| g.0);
         let p = self.probe(offset).await?;
         let mut p = self.follow_metalink(p, offset).await?;
+        if saved.is_none() && p.offset == 0 {
+            self.look(&mut p).await?;
+        }
         let same = |j: &Journal| {
             let tag = Tag { etag: j.etag.clone(), last_modified: j.last_modified.clone() };
             p.ranges && p.len == Some(j.len) && tag.compatible(&p.tag)

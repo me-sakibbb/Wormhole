@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Kind = "file" | "stream" | "video" | "torrent";
 export type State = "queued" | "running" | "waiting" | "paused" | "done" | "failed";
-export type Action = "retry" | "new_link" | "login" | "save_page" | "find_video" | "install_tools" | "choose_folder" | "browser" | "report";
+export type Action = "retry" | "new_link" | "login" | "save_page" | "install_tools" | "choose_folder" | "browser" | "report";
 export interface Trouble { code: string; title: string; detail: string; actions: Action[] }
 export interface Item {
   id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; stopping: "pausing" | "removing" | null; total: number | null; done: number;
@@ -77,6 +77,7 @@ export const api = {
   cancelUpdate: () => invoke("cancel_update"),
   openPage: (id: number) => invoke("open_page", { id }),
   newLink: (id: number) => invoke("new_link", { id }),
+  savePage: (id: number) => invoke("save_page", { id }),
   copyReport: (id: number) => invoke("copy_report", { id }),
   notice: () => invoke<string | null>("notice"),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),

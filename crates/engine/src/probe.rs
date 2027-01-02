@@ -68,7 +68,7 @@ impl Tag {
 pub fn text(h: &HeaderMap, name: header::HeaderName) -> Option<String> {
     let v = h.get(name)?;
     // File names are often sent as raw UTF-8, which to_str() would reject.
-    Some(String::from_utf8_lossy(v.as_bytes()).into_owned())
+    Some(String::from_utf8(v.as_bytes().to_vec()).unwrap_or_else(|_| filename::legacy(v.as_bytes())))
 }
 
 /// How long the server asks to be left alone.
