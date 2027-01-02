@@ -2,7 +2,7 @@
 
 Each version's section becomes its release notes on GitHub, and Wormhole shows it when it offers the update. So write for users, in simple lists.
 
-## Next version
+## 0.6.0
 - **Finds more videos and sounds.** The extension notices videos and audio however a page loads them. Sound players get a "Download audio" button.
 - **Live broadcasts.** Wormhole records a live HLS stream until it ends or you press "Stop and save".
 - **Playlists and albums.** Paste the address of one, or use the button on the video, and choose which videos you want.
