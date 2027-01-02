@@ -143,6 +143,9 @@ pub async fn download(
     progress: watch::Sender<Progress>,
 ) -> Result<Outcome> {
     let url = Url::parse(&req.url).map_err(|e| Error::Url(e.to_string()))?;
+    if crate::ftp::handles(&url) {
+        return crate::ftp::download(req, opts, url, cancel, progress).await;
+    }
     if opts.early_tls && url.scheme() == "https" {
         tokio::task::spawn_blocking(connection::prepare_tls);
     }
@@ -792,7 +795,7 @@ fn replaces(saved: &Journal, now: &Probe) -> bool {
 /// Verifies, cleans up and renames the completed file. `bytes` is its length, unless it has that already.
 /// `marked` as sparse or temporary.
 #[allow(clippy::too_many_arguments)]
-fn finish(
+pub(crate) fn finish(
     part: &Path,
     own: Option<fs::File>,
     target: &Path,

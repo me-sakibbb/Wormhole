@@ -71,7 +71,7 @@ impl Error {
     /// Whether trying the same download again could plausibly work.
     pub fn is_transient(&self) -> bool {
         match self {
-            Error::Connect { .. } | Error::Network(_) | Error::Changed | Error::Busy(..) => true,
+            Error::Connect { .. } | Error::Network(_) | Error::Changed | Error::Busy(..) | Error::Known(Cause::NoPeers, _) => true,
             Error::Status(s) => matches!(s, 401 | 403 | 408 | 410 | 425 | 429 | 500..=599),
             _ => false,
         }

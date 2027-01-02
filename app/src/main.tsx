@@ -186,7 +186,7 @@ function App() {
     const paste = (e: ClipboardEvent) => {
       if (document.querySelector("dialog[open]") || (e.target as HTMLElement).closest("input, textarea")) return;
       const text = e.clipboardData?.getData("text").trim() ?? "";
-      if (/^(https?:\/\/|magnet:)/i.test(text)) setAdding(text);
+      if (/^((https?|ftps?):\/\/|magnet:)/i.test(text)) setAdding(text);
     };
     addEventListener("keydown", down);
     addEventListener("paste", paste);

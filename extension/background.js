@@ -396,7 +396,7 @@ async function addPlaying(info, tab) {
 chrome.contextMenus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "link") {
     const url = info.mediaType ? info.srcUrl : info.linkUrl;
-    if (/^(https?|magnet):/.test(url ?? "")) addLinks([url], info.pageUrl, tab?.incognito, info.frameUrl ?? info.pageUrl);
+    if (/^(https?|ftps?|magnet):/.test(url ?? "")) addLinks([url], info.pageUrl, tab?.incognito, info.frameUrl ?? info.pageUrl);
     else if (["video", "audio"].includes(info.mediaType) && tab?.id >= 0) addPlaying(info, tab);
     else flash("!");
   } else if (info.menuItemId === "all") {

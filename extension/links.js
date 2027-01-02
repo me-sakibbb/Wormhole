@@ -48,7 +48,7 @@ try {
     func: () => ({ page: location.href, links: [...document.links].map((a) => a.href) }),
   });
   page = frames[0].result.page;
-  links = [...new Set(frames.flatMap((f) => f.result?.links ?? []))].filter((u) => /^(https?|magnet):/.test(u));
+  links = [...new Set(frames.flatMap((f) => f.result?.links ?? []))].filter((u) => /^(https?|ftps?|magnet):/.test(u));
   $("status").textContent = links.length ? "" : "No links found.";
 } catch {
   $("status").textContent = "The browser does not allow reading this page.";

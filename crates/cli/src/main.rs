@@ -199,7 +199,7 @@ async fn main() {
     };
     let headers = a.headers.iter().filter_map(|h| h.split_once(':')).map(|(k, v)| (k.trim().into(), v.trim().into()));
     let req = Request {
-        url: a.url.clone(),
+        url: if a.url.starts_with("magnet:") { wormhole_torrent::normalise(&a.url).unwrap_or(a.url.clone()) } else { a.url.clone() },
         headers: headers.collect(),
         dir: a.dir.clone(),
         name: a.output.clone(),

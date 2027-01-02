@@ -91,7 +91,7 @@ async fn set_folder(m: State<'_, Manager>, id: i64, dir: std::path::PathBuf) -> 
 #[tauri::command]
 fn copied_links(app: AppHandle) -> Option<String> {
     let text = app.clipboard().read_text().ok()?.trim().to_string();
-    let is_link = |w: &str| url::Url::parse(w).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "magnet"));
+    let is_link = |w: &str| url::Url::parse(w).is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "ftp" | "ftps" | "magnet"));
     (!text.is_empty() && text.len() < 20_000 && text.split_whitespace().all(is_link)).then_some(text)
 }
 
@@ -192,7 +192,7 @@ async fn watch_clipboard(app: AppHandle, m: Manager) {
         last = text;
         let link = last.trim();
         let is_file = url::Url::parse(link)
-            .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "magnet") && (category(u.path()) != "Other" || Kind::of(&u) != Kind::File));
+            .is_ok_and(|u| matches!(u.scheme(), "http" | "https" | "ftp" | "ftps" | "magnet") && (category(u.path()) != "Other" || Kind::of(&u) != Kind::File));
         if is_file {
             show(&app);
             let _ = app.emit("offer", link);

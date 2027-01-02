@@ -356,12 +356,13 @@ mod tests {
             let sched = Arc::new(Sched::new(len, Default::default(), tuning));
             let w = Writer::new(&path, sched.clone(), 1, len as usize, true, false).unwrap();
             for i in 0..64 {
+                // With half still to come, so that it does not matter how fast the disk is.
+                if let Some(d) = limit.filter(|_| i == 32) {
+                    w.hurry(d);
+                }
                 let (mut buf, permit) = w.buffer().await;
                 buf.push(&vec![7; BUF], BUF);
                 w.write(i * BUF as u64, buf, permit);
-            }
-            if let Some(d) = limit {
-                w.hurry(d);
             }
             w.close().unwrap();
             let data = std::fs::read(&path).unwrap();

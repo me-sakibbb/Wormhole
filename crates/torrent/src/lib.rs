@@ -42,6 +42,8 @@ fn library(e: impl std::fmt::Display) -> Error {
 pub struct Engine {
     session: Arc<Session>,
     local: bool,
+    /// How long to go on without anybody who shares the torrent.
+    patience: Duration,
 }
 
 pub struct Job {
@@ -56,10 +58,51 @@ pub struct Job {
     pub web_seeds: bool,
 }
 
+const NEW_FORMAT: &str = "It only has the new format (version 2), which Wormhole does not support yet. Many sites also offer a \"hybrid\" or \"v1\" version.";
+
+/// Brings a magnet link into the form that the rest of Wormhole expects: the hash first, as 40
+/// hexadecimal digits. Links in the wild have it anywhere, and sometimes in base 32.
+pub fn normalise(magnet: &str) -> Result<String> {
+    let url = Url::parse(magnet).map_err(|e| Error::Url(e.to_string()))?;
+    let topics: Vec<_> = url.query_pairs().filter(|(k, _)| k == "xt" || k.starts_with("xt.")).map(|(_, v)| v.into_owned()).collect();
+    let part = |kind: &str| topics.iter().find_map(|t| t.get(..kind.len()).filter(|k| k.eq_ignore_ascii_case(kind)).map(|_| &t[kind.len()..]));
+    let Some(hash) = part("urn:btih:") else {
+        let why = if part("urn:btmh:").is_some() { NEW_FORMAT } else { "This magnet link names no torrent." };
+        return Err(known(Cause::BadTorrent, why));
+    };
+    let hash = match hash.len() {
+        40 if hash.bytes().all(|b| b.is_ascii_hexdigit()) => hash.to_ascii_lowercase(),
+        32 => base32(hash).ok_or_else(|| known(Cause::BadTorrent, "This magnet link is damaged."))?,
+        _ => return Err(known(Cause::BadTorrent, "This magnet link is damaged.")),
+    };
+    // The rest stays exactly as it was.
+    let rest = url.query().unwrap_or_default().split('&').filter(|p| !p.is_empty() && !p.starts_with("xt=") && !p.starts_with("xt."));
+    Ok(rest.fold(format!("magnet:?xt=urn:btih:{hash}"), |all, p| all + "&" + p))
+}
+
+/// 32 characters with 5 bits each, as hexadecimal digits.
+fn base32(text: &str) -> Option<String> {
+    let bits = text.bytes().try_fold(String::new(), |all, b| {
+        let n = match b.to_ascii_uppercase() {
+            b @ b'A'..=b'Z' => b - b'A',
+            b @ b'2'..=b'7' => b - b'2' + 26,
+            _ => return None,
+        };
+        Some(all + &format!("{n:05b}"))
+    })?;
+    bits.as_bytes().chunks(4).map(|c| u32::from_str_radix(std::str::from_utf8(c).ok()?, 2).ok().and_then(|n| char::from_digit(n, 16))).collect()
+}
+
+/// Why a file cannot be read as a torrent.
+fn unusable(torrent: &[u8]) -> Error {
+    let has = |what: &[u8]| torrent.windows(what.len()).any(|w| w == what);
+    let new = has(b"12:meta versioni2e") && !has(b"6:pieces");
+    known(Cause::BadTorrent, if new { NEW_FORMAT } else { "This is not a valid torrent file." })
+}
+
 /// Name and magnet link of a .torrent file.
 pub fn describe(torrent: &[u8]) -> Result<(String, String)> {
-    let broken = |_| known(Cause::BadTorrent, "This is not a valid torrent file.");
-    let t = torrent_from_bytes(torrent).map_err(broken)?;
+    let t = torrent_from_bytes(torrent).map_err(|_| unusable(torrent))?;
     let hash = t.info_hash.as_string();
     let info = t.info.data.validate().map_err(|_| known(Cause::BadTorrent, "This is not a valid torrent file."))?;
     Ok((info.name().map_or_else(|| hash.clone(), |n| n.into_owned()), format!("magnet:?xt=urn:btih:{hash}")))
@@ -86,14 +129,14 @@ impl Engine {
             ..Default::default()
         };
         let session = Session::new_with_opts(std::env::temp_dir(), options).await.map_err(library)?;
-        Ok(Self { session, local: !online })
+        Ok(Self { session, local: !online, patience: if online { FIND_PEERS } else { Duration::from_secs(8) } })
     }
 
     /// Asks peers for the description that a magnet link leaves out.
     async fn describe_magnet(&self, url: &str) -> Result<(Vec<u8>, Vec<std::net::SocketAddr>)> {
         let options = AddTorrentOptions { list_only: true, ..Default::default() };
         let add = self.session.add_torrent(AddTorrent::from_url(url), Some(options));
-        let found = tokio::time::timeout(FIND_PEERS, add).await;
+        let found = tokio::time::timeout(self.patience, add).await;
         match found.map_err(|_| known(Cause::NoPeers, "Nobody is sharing this torrent right now."))?.map_err(library)? {
             AddTorrentResponse::ListOnly(l) => Ok((l.torrent_bytes.to_vec(), l.seen_peers)),
             _ => Err(err("This torrent is already being downloaded.")),
@@ -133,7 +176,7 @@ impl Engine {
             _ = cancel.cancelled() => return Err(Error::Cancelled),
         };
 
-        let parsed = torrent_from_bytes(&torrent).map_err(|_| known(Cause::BadTorrent, "This is not a valid torrent file."))?;
+        let parsed = torrent_from_bytes(&torrent).map_err(|_| unusable(&torrent))?;
         let hash = parsed.info_hash;
         let single = parsed.info.data.files.is_none();
         let info = parsed.info.data.validate().map_err(library)?;
@@ -188,6 +231,8 @@ impl Engine {
         let (mut resumed_from, mut peak, mut received, mut rate) = (None, 0, 0, 0);
         let mut routes = Vec::new();
         let mut last: Option<(Instant, u64, u64)> = None;
+        // When somebody was last there, or something arrived.
+        let mut company = (Instant::now(), 0);
         let result = loop {
             tokio::select! {
                 biased;
@@ -208,6 +253,11 @@ impl Engine {
                 resumed_from.get_or_insert(s.progress_bytes);
             }
             let connections = live.map_or(0, |l| l.snapshot.peer_stats.live as usize);
+            if connections > 0 || s.progress_bytes != company.1 || live.is_none() {
+                company = (Instant::now(), s.progress_bytes);
+            } else if company.0.elapsed() > self.patience && !s.finished {
+                break Err(known(Cause::NoPeers, "Nobody is sharing this torrent right now."));
+            }
             peak = peak.max(connections);
             received = live.map_or(received, |l| l.snapshot.fetched_bytes);
             let served = from_web.load(Relaxed).min(received);
@@ -276,5 +326,30 @@ fn mark(path: &Path, url: &Url) {
         }
     } else {
         platform::mark_of_the_web(path, url);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn magnet_links_take_many_forms() {
+        let hash = "c12fe1c06bba254a9dc9f519b335aa7c1367a88a";
+        let want = format!("magnet:?xt=urn:btih:{hash}");
+        assert_eq!(normalise(&want).unwrap(), want);
+        assert_eq!(normalise(&format!("magnet:?dn=A+b&tr=http%3A%2F%2Ft%2Fa&xt=urn:btih:{}", hash.to_uppercase())).unwrap(), format!("{want}&dn=A+b&tr=http%3A%2F%2Ft%2Fa"));
+        assert_eq!(normalise("magnet:?xt=urn:btih:YEX6DQDLXISUVHOJ6UM3GNNKPQJWPKEK").unwrap(), want);
+        // Hybrid torrents have both hashes.
+        assert_eq!(normalise(&format!("magnet:?xt=urn:btmh:1220{0}&xt=urn:btih:{hash}", "ab".repeat(32))).unwrap(), want);
+        let why = |m: &str| normalise(m).unwrap_err().to_string();
+        assert!(why(&format!("magnet:?xt=urn:btmh:1220{}", "ab".repeat(32))).contains("version 2"));
+        assert!(why("magnet:?xt=urn:btih:123").contains("damaged") && why("magnet:?dn=x").contains("no torrent"));
+    }
+
+    #[test]
+    fn torrents_of_the_new_format_are_told_apart() {
+        assert!(unusable(b"d4:infod9:file tree0:12:meta versioni2eee").to_string().contains("version 2"));
+        assert!(unusable(b"<html>").to_string().contains("not a valid"));
     }
 }

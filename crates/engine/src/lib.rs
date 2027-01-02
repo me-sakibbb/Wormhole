@@ -5,6 +5,7 @@ mod download;
 pub mod edges;
 pub mod error;
 pub mod filename;
+mod ftp;
 pub mod hasher;
 pub mod hosts;
 pub mod identify;

@@ -46,6 +46,17 @@ fn tls(protocol: Protocol) -> Result<Arc<rustls::ClientConfig>> {
     TLS[protocol as usize].get_or_init(build).clone().map_err(Error::Network)
 }
 
+/// For FTP, which has no versions of HTTP to agree on.
+pub(crate) fn plain_tls() -> Result<Arc<rustls::ClientConfig>> {
+    static PLAIN: OnceLock<Arc<rustls::ClientConfig>> = OnceLock::new();
+    if let Some(c) = PLAIN.get() {
+        return Ok(c.clone());
+    }
+    let mut config = (*tls(Protocol::H1)?).clone();
+    config.alpn_protocols.clear();
+    Ok(PLAIN.get_or_init(|| Arc::new(config)).clone())
+}
+
 /// Loads the certificates of this PC ahead of the first secure connection.
 pub fn prepare_tls() {
     let _ = tls(Protocol::H1);
@@ -56,7 +67,7 @@ fn net(e: impl std::fmt::Display) -> Error {
 }
 
 /// Tells a certificate that Windows does not accept from other trouble.
-fn untrusted(url: &Url, e: &std::io::Error) -> Option<Error> {
+pub(crate) fn untrusted(url: &Url, e: &std::io::Error) -> Option<Error> {
     use rustls::CertificateError::*;
     let rustls::Error::InvalidCertificate(why) = e.get_ref()?.downcast_ref::<rustls::Error>()? else { return None };
     let why = match why {
@@ -409,7 +420,7 @@ pub(crate) fn base64(data: &[u8]) -> String {
 
 pub async fn resolve(url: &Url) -> Result<Vec<SocketAddr>> {
     let host = url.host_str().ok_or_else(|| Error::Url("missing host".into()))?;
-    let port = url.port_or_known_default().ok_or_else(|| Error::Url("unsupported address type".into()))?;
+    let port = url.port_or_known_default().or((url.scheme() == "ftps").then_some(990)).ok_or_else(|| Error::Url("unsupported address type".into()))?;
     let found = tokio::net::lookup_host((host.trim_matches(['[', ']']), port))
         .await
         .map_err(|source| Error::Connect { host: host.into(), source })?;

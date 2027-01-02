@@ -441,8 +441,14 @@ impl Manager {
     fn insert(&self, mut new: NewDownload) -> Result<i64> {
         new.url = new.url.trim().to_string();
         let url = url::Url::parse(&new.url).map_err(|_| "That is not a valid address.".to_string())?;
-        if !matches!(url.scheme(), "http" | "https" | "magnet") {
+        if url.scheme() == "magnet" {
+            new.url = wormhole_torrent::normalise(&new.url).map_err(|e| e.to_string())?;
+        } else if !matches!(url.scheme(), "http" | "https" | "ftp" | "ftps") {
             return Err(format!("Addresses starting with \"{}:\" are not supported.", url.scheme()));
+        }
+        let ftp = url.scheme().starts_with("ftp");
+        if ftp {
+            new.kind = Some(Kind::File); // There are no pages.
         }
         let sure = new.kind.is_some();
         let kind = *new.kind.get_or_insert_with(|| Kind::of(&url));

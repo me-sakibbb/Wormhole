@@ -107,3 +107,20 @@ async fn wrong_data_is_never_accepted() {
     assert!(r.server.stats.requests.load(std::sync::atomic::Ordering::SeqCst) > 0);
     assert!(!r.to.path().join("c.bin").exists());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_torrent_that_nobody_shares_says_so() {
+    let r = rig("My film", "", "").await;
+    let job = Job {
+        url: "magnet:?xt=urn:btih:test".into(),
+        torrent: Some(r.torrent.clone()),
+        headers: vec![],
+        dir: r.to.path().into(),
+        name: None,
+        web_seeds: false,
+    };
+    let engine = Engine::for_tests().await.unwrap();
+    let run = engine.download(job, Options::default(), CancellationToken::new(), watch::Sender::new(Progress::default()));
+    let e = tokio::time::timeout(Duration::from_secs(40), run).await.expect("hung").unwrap_err();
+    assert!(matches!(e, Error::Known(wormhole_engine::Cause::NoPeers, _)), "{e}");
+}
