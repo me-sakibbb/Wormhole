@@ -1,7 +1,7 @@
 //! Asks yt-dlp where a page's video is. Our own engine then fetches it.
 use crate::login::{Cookie, Login};
 use crate::subs::{AUTO, Place, Sub};
-use crate::{Choice, Job, Menu, Quality, Ready, Segment, Source, Track, err, known, mux::quiet, tools};
+use crate::{Choice, Entry, Job, Kind, Menu, Quality, Ready, Segment, Source, Track, err, known, mux::quiet, tools};
 use hyper::header::HeaderMap;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -25,12 +25,19 @@ pub struct Found {
     pub headers: HeaderMap,
     /// The site only answered with the user's login.
     pub login: bool,
+    /// Still going on, so that it has to be recorded.
+    pub live: bool,
 }
 
 struct Page {
     about: Value,
     login: bool,
+    /// The videos, if there are several.
+    entries: Vec<Entry>,
 }
+
+/// How many videos of a list are shown.
+const MOST: usize = 500;
 
 fn command(tools: &tools::Found, from: &Ask, login: Option<&Login>) -> Result<Command> {
     let program = tools.ytdlp.as_ref().ok_or_else(|| known(Cause::Tools, "Video pages need the video tools. Install them in Settings."))?;
@@ -82,6 +89,16 @@ fn problem(stderr: &str) -> Error {
     known(cause, format!("{UNREADABLE}: {}{advice}", if hidden { line.trim_end_matches('.') } else { line }))
 }
 
+/// Some sites can only be read by running their scripts, which needs Deno.
+fn explain(stderr: &str, tools: &tools::Found) -> Error {
+    let low = stderr.to_lowercase();
+    let scripts = ["javascript", "js runtime", "challenge", "format is not available", "only images are available", "nsig"].iter().any(|w| low.contains(w));
+    if scripts && tools.deno.is_none() {
+        return known(Cause::Tools, "This site can only be read with Deno, one of the video tools, and that is missing. Install the video tools in Settings.");
+    }
+    problem(stderr)
+}
+
 /// Asks without the login first, so that the site only learns who is asking if it must.
 /// Also tells whether the login was needed.
 async fn describe(tools: &tools::Found, from: &Ask<'_>, cancel: &CancellationToken) -> Result<(Value, bool)> {
@@ -96,14 +113,14 @@ async fn describe(tools: &tools::Found, from: &Ask<'_>, cancel: &CancellationTok
 
 async fn ask(tools: &tools::Found, from: &Ask<'_>, login: Option<&Login>, cancel: &CancellationToken) -> Result<Value> {
     let mut c = command(tools, from, login)?;
-    c.args(["-f", "bv*+ba/b/ba", "-J", "--flat-playlist", "--", from.url]).stdout(Stdio::piped()).stderr(Stdio::piped());
+    c.args(["-f", "bv*+ba/b/ba", "-J", "--flat-playlist", "--playlist-end", &MOST.to_string(), "--", from.url]).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = tokio::select! {
         o = tokio::time::timeout(Duration::from_secs(120), c.output()) => o,
         _ = cancel.cancelled() => return Err(Error::Cancelled),
     };
     let out = out.map_err(|_| err("The site took too long to describe the video."))?.map_err(|e| err(format!("yt-dlp could not start: {e}")))?;
     if !out.status.success() {
-        return Err(problem(&String::from_utf8_lossy(&out.stderr)));
+        return Err(explain(&String::from_utf8_lossy(&out.stderr), tools));
     }
     serde_json::from_slice(&out.stdout).map_err(|_| err("yt-dlp gave an unreadable answer."))
 }
@@ -136,17 +153,58 @@ fn lookup(url: &str, keep: bool) -> Lookup {
 async fn page(tools: &tools::Found, from: Ask<'_>, cancel: &CancellationToken) -> Result<Arc<Page>> {
     let (mut v, mut login) = describe(tools, &from, cancel).await?;
     if v["_type"] == "playlist" {
-        let entries = v["entries"].as_array().cloned().unwrap_or_default();
-        let [only] = &entries[..] else {
-            return Err(err(format!("This page lists {} videos. Add them one at a time.", entries.len())));
-        };
-        let url = only["url"].as_str().filter(|u| u.starts_with("http")).ok_or_else(|| known(Cause::Unreadable, "No video was found on this page."))?;
-        (v, login) = describe(tools, &Ask { url, ..from }, cancel).await?;
+        let mut flat = Vec::new();
+        flatten(&v, &mut flat);
+        let entries: Vec<_> = flat.iter().filter_map(entry).collect();
+        match &entries[..] {
+            [] => return Err(known(Cause::Unreadable, "No video was found on this page.")),
+            // The page itself says where the file is, so there is nothing to look up.
+            [_] if flat[0]["formats"].is_array() => v = flat.swap_remove(0),
+            [only] => {
+                let url = only.url.clone();
+                (v, login) = describe(tools, &Ask { url: &url, ..from }, cancel).await?;
+            }
+            _ => return Ok(Arc::new(Page { about: v, login, entries })),
+        }
     }
-    if v["is_live"] == true {
-        return Err(known(Cause::Live, "This is a live broadcast. It can be downloaded once it has ended."));
+    if v["live_status"] == "is_upcoming" {
+        return Err(known(Cause::Live, "The broadcast has not begun yet. Start the download again once it has."));
     }
-    Ok(Arc::new(Page { about: v, login }))
+    if v["is_live"] == true
+        && let Some(all) = v["formats"].as_array_mut()
+    {
+        // Only these can be followed.
+        all.retain(|f| f["protocol"].as_str().is_some_and(|p| p.starts_with("m3u8")));
+        if all.is_empty() {
+            return Err(known(Cause::Live, "Wormhole cannot record live broadcasts of this kind yet. It can be downloaded once it has ended."));
+        }
+    }
+    Ok(Arc::new(Page { about: v, login, entries: vec![] }))
+}
+
+/// The videos of a list. Channels have lists inside their list.
+fn flatten(v: &Value, out: &mut Vec<Value>) {
+    for e in v["entries"].as_array().into_iter().flatten() {
+        if e["entries"].is_array() {
+            flatten(e, out);
+        } else if entry(e).is_some() {
+            out.push(e.clone());
+        }
+    }
+}
+
+fn entry(e: &Value) -> Option<Entry> {
+    let web = |v: &Value| v.as_str().filter(|u| u.starts_with("http")).map(str::to_owned);
+    // Files that are on the page itself come with their formats, the best one last.
+    let (url, kind) = match e["formats"].as_array().and_then(|f| f.last()) {
+        Some(f) => {
+            let stream = f["protocol"].as_str().is_some_and(|p| p.starts_with("m3u8") || p.contains("dash"));
+            (web(&f["manifest_url"]).filter(|_| stream).or(web(&f["url"]))?, if stream { Kind::Stream } else { Kind::File })
+        }
+        None => (web(&e["url"]).or(web(&e["webpage_url"]))?, Kind::Video),
+    };
+    let title = e["title"].as_str().filter(|t| !t.is_empty()).map_or_else(|| Url::parse(&url).map_or("video".into(), |u| crate::title(&u)), str::to_owned);
+    Some(Entry { url, title, seconds: e["duration"].as_f64(), kind })
 }
 
 fn title(v: &Value) -> String {
@@ -159,16 +217,23 @@ pub async fn look_up(job: &Job, cancel: &CancellationToken) -> Result<Found> {
         p = cell.get_or_try_init(|| page(&job.tools, Ask::new(&job.url, &job.headers, &job.cookies), cancel)) => p?,
         _ = cancel.cancelled() => return Err(Error::Cancelled),
     };
+    if !page.entries.is_empty() {
+        return Err(known(Cause::Several, format!("It lists {} videos. Choose those you want.", page.entries.len())));
+    }
     let v = &page.about;
     let formats: Vec<Value> = pick(v, &job.choice).into_iter().cloned().collect();
     let headers = formats.first().map(headers).unwrap_or_default();
-    Ok(Found { title: title(v), formats, subs: subtitles(v), headers, login: page.login })
+    Ok(Found { title: title(v), formats, subs: subtitles(v), headers, login: page.login, live: v["is_live"] == true })
 }
 
 pub async fn menu(url: &str, headers: &[(String, String)], cookies: &[Cookie], tools: &tools::Found) -> Result<Menu> {
     let cell = lookup(url, true);
     let never = CancellationToken::new();
-    let v = &cell.get_or_try_init(|| page(tools, Ask::new(url, headers, cookies), &never)).await?.about;
+    let page = cell.get_or_try_init(|| page(tools, Ask::new(url, headers, cookies), &never)).await?;
+    let v = &page.about;
+    if !page.entries.is_empty() {
+        return Ok(Menu { title: title(v), more: page.entries.len() >= MOST, entries: page.entries.clone(), ..Default::default() });
+    }
     let sum = |f: &[&Value]| f.iter().map(|f| f["filesize"].as_u64().or(f["filesize_approx"].as_f64().map(|n| n as u64))).sum::<Option<u64>>();
     let all = v["formats"].as_array().map_or(&[][..], |f| f);
     let qualities = all.iter().filter(|f| has(f, "vcodec")).filter_map(|f| {
@@ -243,6 +308,12 @@ fn subtitles(v: &Value) -> Vec<Sub> {
 }
 
 impl Found {
+    /// What to follow while it is live.
+    pub fn feeds(&self) -> Vec<crate::live::Feed> {
+        let url = |f: &Value| Url::parse(f["url"].as_str()?).ok();
+        self.formats.iter().enumerate().filter_map(|(i, f)| Some(crate::live::feed(url(f)?, i > 0, headers(f)))).collect()
+    }
+
     /// None if only yt-dlp itself can fetch these formats.
     pub async fn tracks(&self, opts: &Options, choice: &Choice, cancel: &CancellationToken) -> Result<Option<Vec<Ready>>> {
         // Links may only start working a few seconds after they were handed out.
@@ -262,19 +333,26 @@ impl Found {
                 opts.bounded_start = true;
             }
             let id = f["format_id"].as_str().unwrap_or("0");
+            let sound = !has(f, "vcodec") && self.formats.len() > 1;
             let source = match f["protocol"].as_str().unwrap_or("") {
                 // Cookies would have to go to yt-dlp's choice of sites, so leave those to it.
                 _ if f["cookies"].is_string() => return Ok(None),
                 "http" | "https" => Source::File(url.clone()),
                 "m3u8" | "m3u8_native" => {
-                    let tracks = tokio::select! {
-                        t = crate::read(&url, None, &headers, choice) => t.map(|(t, _)| t),
+                    let stream = tokio::select! {
+                        s = crate::read(&url, None, &headers, choice, 0) => s,
                         _ = cancel.cancelled() => return Err(Error::Cancelled),
                     };
-                    match tracks.map(|mut t| (t.len() == 1).then(|| t.remove(0).source)) {
-                        Ok(Some(s)) => s,
-                        _ => return Ok(None),
+                    let Ok(stream) = stream else { return Ok(None) };
+                    if stream.live || stream.tracks.iter().any(|t| t.sound) {
+                        return Ok(None);
                     }
+                    for t in stream.tracks {
+                        let name = if t.stretch == 0 { format!("format-{id}") } else { format!("format-{id}-{}", t.stretch) };
+                        let track = Track { stretch: t.stretch, sound, ..Track::new(&name, t.source) };
+                        out.push(Ready { track, headers: headers.clone(), site: url.clone(), opts: opts.clone() });
+                    }
+                    continue;
                 }
                 "http_dash_segments" => match fragments(f) {
                     Some(s) => Source::Segments(s),
@@ -282,9 +360,9 @@ impl Found {
                 },
                 _ => return Ok(None),
             };
-            out.push(Ready { track: Track::new(&format!("format-{id}"), source), headers, site: url, opts });
+            out.push(Ready { track: Track { sound, ..Track::new(&format!("format-{id}"), source) }, headers, site: url, opts });
         }
-        Ok((1..=2).contains(&out.len()).then_some(out))
+        Ok((!out.is_empty()).then_some(out))
     }
 }
 
@@ -296,7 +374,7 @@ fn fragments(f: &Value) -> Option<Vec<Segment>> {
             (None, Some(path)) => base.as_ref()?.join(path).ok()?,
             _ => return None,
         };
-        Some(Segment { url, range: None, key: None, seconds: p["duration"].as_f64().unwrap_or(0.0) })
+        Some(Segment::new(url, p["duration"].as_f64().unwrap_or(0.0)))
     };
     f["fragments"].as_array().filter(|a| !a.is_empty())?.iter().map(one).collect()
 }
@@ -347,7 +425,7 @@ pub async fn download(job: &Job, login: bool, folder: &Path, name: &str, cancel:
         _ = cancel.cancelled() => return Err(Error::Cancelled), // Dropping the child stops it.
     };
     if !status.success() {
-        return Err(problem(&text));
+        return Err(explain(&text, &job.tools));
     }
     let done = |p: &PathBuf| p.file_stem().is_some_and(|s| s == "direct") && !p.extension().is_some_and(|e| e == "part" || e == "ytdl");
     let found = std::fs::read_dir(folder)?.flatten().map(|e| e.path()).find(done);
@@ -383,6 +461,34 @@ mod tests {
         let only = json!({ "formats": [{ "format_id": "x", "url": "https://a.test/x" }] });
         assert_eq!(pick(&only, &Choice { max_height: 720, ..Default::default() })[0]["format_id"], "x");
         assert_eq!(pick(&json!({ "url": "https://a.test/x" }), &Choice::default())[0]["url"], "https://a.test/x");
+    }
+
+    #[test]
+    fn lists_hold_pages_files_and_other_lists() {
+        let v = json!({ "_type": "playlist", "title": "All", "entries": [
+            { "_type": "url", "url": "https://a.test/watch?v=1", "title": "One", "duration": 61.5 },
+            { "_type": "playlist", "entries": [{ "_type": "url", "url": "https://a.test/shorts/2", "title": null }] },
+            { "title": "File", "webpage_url": "https://b.test/", "formats": [{ "url": "https://b.test/small.mp4", "protocol": "https" }, { "url": "https://b.test/big.mp4", "protocol": "https" }] },
+            { "title": "Stream", "formats": [{ "url": "https://b.test/720.m3u8", "manifest_url": "https://b.test/all.m3u8", "protocol": "m3u8_native" }] },
+            { "url": "javascript:alert(1)", "title": "No" },
+        ] });
+        let mut flat = Vec::new();
+        flatten(&v, &mut flat);
+        let all: Vec<_> = flat.iter().filter_map(entry).collect();
+        let brief: Vec<_> = all.iter().map(|e| (e.url.as_str(), e.title.as_str(), e.kind)).collect();
+        assert_eq!(brief, [
+            ("https://a.test/watch?v=1", "One", Kind::Video), ("https://a.test/shorts/2", "shorts", Kind::Video),
+            ("https://b.test/big.mp4", "File", Kind::File), ("https://b.test/all.m3u8", "Stream", Kind::Stream),
+        ]);
+        assert_eq!(all[0].seconds, Some(61.5));
+    }
+
+    #[test]
+    fn a_missing_deno_is_named() {
+        let e = "ERROR: [youtube] x: Requested format is not available";
+        assert!(matches!(explain(e, &tools::Found::default()), Error::Known(Cause::Tools, _)));
+        let all = tools::Found { deno: Some("deno".into()), ..Default::default() };
+        assert!(matches!(explain(e, &all), Error::Known(Cause::Unreadable, _)));
     }
 
     /// Stands in for yt-dlp: refuses without a login, and keeps a copy of the one it gets.
@@ -428,7 +534,7 @@ mod tests {
     #[tokio::test]
     async fn the_menu_is_made_from_the_look_up_and_leaves_it_for_the_download() {
         let url = "https://a.test/menu";
-        lookup(url, true).set(Arc::new(Page { about: page(), login: false })).ok().unwrap();
+        lookup(url, true).set(Arc::new(Page { about: page(), login: false, entries: vec![] })).ok().unwrap();
         let m = menu(url, &[], &[], &Default::default()).await.unwrap();
         assert_eq!(m.qualities.iter().map(|q| (q.name, q.size)).collect::<Vec<_>>(), [(1080, Some(92)), (360, Some(32))]);
         assert_eq!(m.sound_size, Some(10));

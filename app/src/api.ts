@@ -2,10 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Kind = "file" | "stream" | "video" | "torrent";
 export type State = "queued" | "running" | "waiting" | "paused" | "done" | "failed";
-export type Action = "retry" | "new_link" | "login" | "save_page" | "install_tools" | "choose_folder" | "browser" | "report";
+export type Action = "retry" | "new_link" | "login" | "save_page" | "install_tools" | "newest_tools" | "choose_videos" | "choose_folder" | "browser" | "report";
 export interface Trouble { code: string; title: string; detail: string; actions: Action[] }
 export interface Item {
-  id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; stopping: "pausing" | "removing" | null; total: number | null; done: number;
+  id: number; url: string; kind: Kind; name: string; dir: string; move_to: string | null; state: State; stopping: "pausing" | "removing" | "saving" | null; total: number | null; done: number;
   error: string | null;
   /** The same as `error`, with what can be done. Missing for downloads of older versions. */
   problem: Trouble | null;
@@ -16,6 +16,8 @@ export interface Live {
   id: number; name: string; total: number | null; done: number; received: number; connections: number;
   /** Everything has arrived, and the parts are being put into one file. */
   joining: boolean;
+  /** A broadcast that is being recorded until it ends. */
+  live: boolean;
   pieces: [start: number, pos: number, end: number, speed: number][];
   have: [start: number, end: number][];
   routes: [label: string, bytes: number, speed: number][];
@@ -34,7 +36,7 @@ export interface Settings {
 export interface Update { version: string; size: number; news: { version: string; text: string }[]; popup: boolean }
 export interface Tools { ytdlp: string | null; deno: string | null; ffmpeg: string | null }
 export interface Finding { good: boolean; title: string; detail: string; fix: string | null }
-export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[]; kind?: Kind; pick?: Pick }
+export interface NewDownload { url: string; dir?: string; name?: string; sha256?: string; mirrors?: string[]; kind?: Kind; pick?: Pick; page?: string; headers?: [string, string][] }
 /** Whatever is missing follows the settings. */
 export interface Pick { max_height?: number; audio_only: boolean; subtitles?: string[] }
 export interface VideoMenu {
@@ -42,7 +44,10 @@ export interface VideoMenu {
   subtitles: { id: string; name: string | null; automatic: boolean }[];
   /** What the settings would choose. */
   max_height: number; chosen: string[];
+  /** The videos of a playlist or album. Empty for a single video. */
+  entries: Entry[]; more: boolean;
 }
+export interface Entry { url: string; title: string; seconds: number | null; kind: Kind }
 
 /** Live figures with a smoothed speed, and that speed over the last minute. */
 export type Active = Live & { speed: number; history: number[] };
@@ -54,6 +59,7 @@ export const api = {
   add: (download: NewDownload) => invoke<number>("add", { download }),
   videoMenu: (url: string, kind?: Kind) => invoke<VideoMenu | null>("video_menu", { url, kind }),
   pause: (id: number) => invoke("pause", { id }),
+  finish: (id: number) => invoke("finish", { id }),
   resume: (id: number) => invoke("resume", { id }),
   remove: (id: number, deleteFile: boolean) => invoke("remove", { id, deleteFile }),
   setFolder: (id: number, dir: string) => invoke("set_folder", { id, dir }),
@@ -78,6 +84,7 @@ export const api = {
   openPage: (id: number) => invoke("open_page", { id }),
   newLink: (id: number) => invoke("new_link", { id }),
   savePage: (id: number) => invoke("save_page", { id }),
+  newestTools: (id: number) => invoke("newest_tools", { id }),
   copyReport: (id: number) => invoke("copy_report", { id }),
   notice: () => invoke<string | null>("notice"),
   open: (id: number, folder: boolean) => invoke("open", { id, folder }),

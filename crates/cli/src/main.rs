@@ -250,14 +250,23 @@ async fn main() {
     wormhole_engine::platform::raise_priority();
     let cancel = CancellationToken::new();
     let stop = cancel.clone();
-    tokio::spawn(async move {
-        let _ = tokio::signal::ctrl_c().await;
-        stop.cancel();
+    let (tx, rx) = watch::channel(Progress::default());
+    let finish = CancellationToken::new();
+    tokio::spawn({
+        let (finish, rx) = (finish.clone(), rx.clone());
+        async move {
+            let _ = tokio::signal::ctrl_c().await;
+            // Recordings of broadcasts are saved; the second time, everything stops.
+            if rx.borrow().live {
+                finish.cancel();
+                let _ = tokio::signal::ctrl_c().await;
+            }
+            stop.cancel();
+        }
     });
     if a.url == "-" {
         return serve(req, opts, cancel).await;
     }
-    let (tx, rx) = watch::channel(Progress::default());
     if !a.quiet {
         tokio::spawn(show(rx));
     }
@@ -272,6 +281,7 @@ async fn main() {
         dir: req.dir.clone(),
         name: req.name.clone(),
         playlist: None,
+        finish,
         choice: Choice { max_height: a.height, audio_only: a.audio, subtitles: a.subtitles.clone() },
         tools: tools::find(&tools::default_dir()),
     };

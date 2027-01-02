@@ -1,16 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import { api, type Kind, type NewDownload, type Pick } from "./api";
+import { api, type Entry, type Kind, type NewDownload, type Pick } from "./api";
 import { Choice, Dialog, Folder, Problem } from "./ui";
-import { useVideoMenu, VideoOptions, VideoStatus } from "./video";
+import { EntryList, useVideoMenu, VideoOptions, VideoStatus } from "./video";
 
-export function AddDialog({ url: initial, folder, onClose }: { url: string; folder: string; onClose: (added: number[]) => void }) {
+export function AddDialog({ url: initial, kind: given, folder, onClose }: { url: string; kind?: Kind; folder: string; onClose: (added: number[]) => void }) {
   const [urls, setUrls] = useState(initial);
   const [dir, setDir] = useState("");
   const [name, setName] = useState("");
   const [sha256, setSha256] = useState("");
   const [mirrors, setMirrors] = useState("");
-  const [kind, setKind] = useState<Kind | "auto">("auto");
+  const [kind, setKind] = useState<Kind | "auto">(given ?? "auto");
   const [pick, setPick] = useState<Pick | null>(null);
+  const [chosen, setChosen] = useState<Entry[]>([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -19,7 +20,8 @@ export function AddDialog({ url: initial, folder, onClose }: { url: string; fold
   const first = /^https?:/i.test(links[0] ?? "") && (kind === "auto" || kind === "file") ? links[0] : "";
   const video = useVideoMenu(links.length === 1 && kind !== "file" && kind !== "torrent" ? links[0] : "", kind === "auto" ? undefined : kind);
   const menu = video.found?.menu;
-  useEffect(() => setPick(null), [menu]);
+  const list = menu?.entries.length ? menu : null;
+  useEffect(() => { setPick(null); setChosen(menu?.entries ?? []); }, [menu]);
   useEffect(() => {
     if (!first) return;
     // Wait for a pause in typing, so that half an address is not contacted.
@@ -39,6 +41,24 @@ export function AddDialog({ url: initial, folder, onClose }: { url: string; fold
   const submit = async () => {
     if (!links.length || busy) return;
     setBusy(true); setError("");
+    if (list) {
+      const page = links[0];
+      for (const e of chosen) {
+        const d: NewDownload = { url: e.url, name: e.title, kind: e.kind, page };
+        // Plain files know their own name and type, and may ask where they are shown.
+        if (e.kind === "file") delete d.name; else d.pick = pick ?? undefined;
+        if (e.url !== page && /^https?:/i.test(page)) d.headers = [["Referer", page]];
+        if (dir) d.dir = dir;
+        try {
+          added.current.push(await api.add(d));
+        } catch (x) {
+          setChosen(chosen.slice(chosen.indexOf(e))); // Keep only what was not added.
+          setBusy(false);
+          return setError(String(x));
+        }
+      }
+      return close();
+    }
     for (const [i, url] of links.entries()) {
       const d: NewDownload = { url };
       if (kind !== "auto") d.kind = kind;
@@ -68,13 +88,14 @@ export function AddDialog({ url: initial, folder, onClose }: { url: string; fold
           <small>Press Enter to start, or Shift+Enter for another line.</small>
         </label>
         <VideoStatus {...video} />
-        {menu && <VideoOptions key={video.found!.url} menu={menu} onChange={setPick} />}
+        {list && <EntryList key={video.found!.url} menu={list} chosen={chosen} onChange={(c, p) => { setChosen(c); setPick(p); }} />}
+        {menu && !list && <VideoOptions key={video.found!.url} menu={menu} onChange={setPick} />}
         <div className="field"><span>Save in</span><Folder value={dir} empty={folder} onChange={setDir} /></div>
         <details><summary>More options</summary>
           <div className="more">
             <Choice label="What the link leads to" value={kind} onChange={setKind}
               options={[["auto", "Detect"], ["file", "File"], ["video", "Video page"], ["stream", "Stream"], ["torrent", "Torrent"]]} />
-            {links.length <= 1 && <>
+            {links.length <= 1 && !list && <>
               <label>File name <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Chosen by the server" /></label>
               <label>SHA-256 checksum <input value={sha256} onChange={(e) => setSha256(e.target.value)} placeholder="Checks that the file is intact" spellCheck={false}
                 pattern="\s*[0-9a-fA-F]{64}\s*" title="64 characters, 0-9 and a-f" /></label>
@@ -88,7 +109,7 @@ export function AddDialog({ url: initial, folder, onClose }: { url: string; fold
         <footer>
           <button type="button" className="start" onClick={torrent}>Open torrent file</button>
           <button type="button" onClick={close}>Cancel</button>
-          <button className="primary" disabled={!links.length || busy}>{links.length > 1 ? `Download ${links.length} files` : "Download"}</button>
+          <button className="primary" disabled={!links.length || busy || !!list && !chosen.length}>{list ? `Download ${chosen.length} ${chosen.length === 1 ? "video" : "videos"}` : links.length > 1 ? `Download ${links.length} files` : "Download"}</button>
         </footer>
       </form>
     </Dialog>

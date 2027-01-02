@@ -524,3 +524,45 @@ async fn a_playlist_without_an_address_is_kept_with_the_download() {
     m.remove(id, true).unwrap();
     assert_eq!(kept(), 0);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recording_is_saved_on_request_and_holds_up_nobody() {
+    let site = TempDir::new().unwrap();
+    let args = "-v error -f lavfi -i testsrc2=size=160x90:rate=10:duration=60 -c:v libx264 -preset ultrafast -g 10 -f hls -hls_time 1 -hls_playlist_type vod all.m3u8";
+    let Ok(made) = std::process::Command::new("ffmpeg").args(args.split(' ')).current_dir(site.path()).status() else { return };
+    assert!(made.success());
+    let all = std::fs::read_to_string(site.path().join("all.m3u8")).unwrap();
+    let parts: Vec<_> = all[all.find("#EXTINF").unwrap()..].split_inclusive(".ts\n").map(str::to_owned).collect();
+    let folder = site.path().to_path_buf();
+    let broadcast = tokio::spawn(async move {
+        for n in 4..60 {
+            std::fs::write(folder.join("tmp"), format!("#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n{}", parts[..n].concat())).unwrap();
+            std::fs::rename(folder.join("tmp"), folder.join("live.m3u8")).unwrap();
+            tokio::time::sleep(Duration::from_millis(700)).await;
+        }
+    });
+    std::fs::write(site.path().join("file.zip"), [7u8; 100_000]).unwrap();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let server = wormhole_testserver::start_dir("127.0.0.1:0", site.path(), "").await.unwrap();
+    let r = Rig::new().await;
+    let m = r.open();
+    let id = m.add(NewDownload { url: format!("http://{}/live.m3u8", server.addr), name: Some("Show".into()), ..Default::default() }).unwrap();
+    // Each server gets one download at a time, so this waits until the first is known to be live.
+    let other = m.add(NewDownload { url: format!("http://{}/file.zip", server.addr), ..Default::default() }).unwrap();
+    assert_eq!(m.list().unwrap().iter().find(|i| i.id == other).unwrap().state, State::Queued);
+    wait(&m, other, State::Done).await;
+    for _ in 0..200 {
+        if m.live().first().is_some_and(|l| l.live && l.done > 0) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    m.finish(other); // Too late, and no recording.
+    assert_eq!(m.list().unwrap().iter().find(|i| i.id == id).unwrap().stopping, None);
+    m.finish(id);
+    assert_eq!(m.list().unwrap().iter().find(|i| i.id == id).unwrap().stopping, Some(Stopping::Saving));
+    wait(&m, id, State::Done).await;
+    broadcast.abort();
+    let item = m.list().unwrap().into_iter().find(|i| i.id == id).unwrap();
+    assert!(item.path.is_some_and(|p| p.ends_with("Show.mp4") && p.is_file()) && item.error.is_none());
+}

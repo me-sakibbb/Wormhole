@@ -5,7 +5,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type ButtonHTMLAtt
 /** Characters in the icon font that comes with Windows. */
 const ICONS = {
   add: 0xe710, update: 0xe777, all: 0xe71d, active: 0xe896, finished: 0xe73e, failed: 0xe7ba, search: 0xe721, settings: 0xe713, network: 0xe839,
-  pause: 0xe769, play: 0xe768, retry: 0xe72c, close: 0xe711, remove: 0xe74d, more: 0xe712, web: 0xe774, login: 0xe77b, tools: 0xe90f, open: 0xe8a7, folder: 0xe838, move: 0xe8de, copy: 0xe8c8,
+  pause: 0xe769, stop: 0xe71a, play: 0xe768, retry: 0xe72c, close: 0xe711, remove: 0xe74d, more: 0xe712, web: 0xe774, login: 0xe77b, tools: 0xe90f, open: 0xe8a7, folder: 0xe838, move: 0xe8de, copy: 0xe8c8,
   Video: 0xe714, Music: 0xe8d6, Documents: 0xe8a5, Programs: 0xecaa, Compressed: 0xf012, Images: 0xe8b9, Other: 0xe7c3,
 };
 export type IconName = keyof typeof ICONS;

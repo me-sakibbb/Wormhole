@@ -27,7 +27,9 @@ export function Details({ item, live, commands, remedies, onClose, onCopy }: {
           {remedies.length > 0 && <div>{remedies.map((c) => <button key={c.label} type="button" onClick={c.run}><Icon name={c.icon} />{c.label}</button>)}</div>}
         </div> : item.error && <Problem>{item.error}</Problem>}
         <div className="commands">{commands.map((c) => <button key={c.label} type="button" className={c.danger ? "danger" : ""} onClick={c.run}><Icon name={c.icon} />{c.label}</button>)}</div>
+        {item.stopping === "saving" && <p className="none" role="status">Saving what was recorded.</p>}
         {live && !item.stopping && <>
+          {live.live && !live.joining && <p className="none">This is live. Wormhole records it until it ends or you choose "Stop and save".</p>}
           {live.joining ? <section><h3>{joining(item)}</h3><p className="none">Everything has arrived. Large videos can take a while.</p></section> : <Speed live={live} />}
           {live.total !== null && (live.pieces.length > 0 || live.have.length > 0) && <FileMap live={live} total={live.total} percent={percent!} />}
           {live.routes.length > 1 && <section>
@@ -42,7 +44,7 @@ export function Details({ item, live, commands, remedies, onClose, onCopy }: {
         </>}
         {item.state !== "running" && <SavedSpeed key={item.id} item={item} />}
         <dl>
-          <dt>Size</dt><dd>{total === null && !done ? "Not known yet" : item.state === "done" || !done ? size(total) : `${size(done)} of ${size(total)}${percent === null ? "" : ` (${percent}%)`}`}</dd>
+          <dt>Size</dt><dd>{total === null && !done ? "Not known yet" : live?.live ? `${size(done)} so far` : item.state === "done" || !done ? size(total) : `${size(done)} of ${size(total)}${percent === null ? "" : ` (${percent}%)`}`}</dd>
           <dt>Type</dt><dd>{KINDS[item.kind]}</dd>
           <dt>Folder</dt><dd><Path value={item.dir} /></dd>
           {item.move_to && <><dt>Moves to</dt><dd><Path value={item.move_to} /><small>as soon as it is finished</small></dd></>}

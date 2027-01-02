@@ -1,6 +1,7 @@
 //! DASH manifests (ISO/IEC 23009-1), for finished recordings.
 use crate::subs::{Place, Sub};
 use crate::{Choice, Quality, Segment, Source, Track, choose, err, known};
+use std::cell::Cell;
 use roxmltree::{Document, Node};
 use url::Url;
 use wormhole_engine::{Cause, Result};
@@ -16,6 +17,8 @@ enum Media {
 }
 
 struct Representation {
+    /// Which period it belongs to.
+    period: usize,
     media: Media,
     width: u32,
     height: u32,
@@ -52,8 +55,11 @@ fn seconds(s: &str) -> Option<f64> {
     Some(total)
 }
 
-fn base_url(parent: &Url, n: Node) -> Url {
-    child(n, "BaseURL").and_then(|b| parent.join(b.text()?.trim()).ok()).unwrap_or_else(|| parent.clone())
+/// Several addresses at one level are the same files on other servers. Each `turn` takes the next.
+fn base_url(parent: &Url, n: Node, turn: usize, chosen: &Cell<bool>) -> Url {
+    let all: Vec<_> = children(n, "BaseURL").filter_map(|b| parent.join(b.text()?.trim()).ok()).collect();
+    chosen.set(chosen.get() || !all.is_empty());
+    if all.is_empty() { parent.clone() } else { all[turn % all.len()].clone() }
 }
 
 /// Fills in `$Number%05d$` and friends.
@@ -108,7 +114,7 @@ fn timeline(node: Node, end: u64) -> Option<Vec<(u64, u64)>> {
 }
 
 fn plain(url: Url, seconds: f64) -> Segment {
-    Segment { url, range: None, key: None, seconds }
+    Segment::new(url, seconds)
 }
 
 fn range(s: &str) -> Option<(u64, u64)> {
@@ -117,8 +123,9 @@ fn range(s: &str) -> Option<(u64, u64)> {
     (a < b).then_some((a, b))
 }
 
-/// `nodes` runs from the period to the representation, so the last match wins.
-fn source(nodes: &[Node], base: &Url, id: &str, bandwidth: u64, length: f64) -> Option<Source> {
+/// `nodes` runs from the period to the representation, so the last match wins. `based` tells
+/// whether the manifest gives an address other than its own.
+fn source(nodes: &[Node], base: &Url, based: bool, id: &str, bandwidth: u64, length: f64) -> Option<Source> {
     let inherited = |name: &str| -> Vec<Node> { nodes.iter().rev().filter_map(|n| child(*n, name)).collect() };
     let templates = inherited("SegmentTemplate");
     let lists = inherited("SegmentList");
@@ -164,28 +171,54 @@ fn source(nodes: &[Node], base: &Url, id: &str, bandwidth: u64, length: f64) -> 
         return (!out.is_empty()).then_some(Source::Segments(out));
     }
     // One file holds everything, which the normal engine downloads best.
-    nodes.last().filter(|r| child(**r, "BaseURL").is_some()).map(|_| Source::File(base.clone()))
+    based.then(|| Source::File(base.clone()))
 }
 
-fn representations(text: &str, url: &Url) -> Result<Vec<Representation>> {
+/// Start and length of each period, in seconds.
+fn times(mpd: Node, periods: &[Node]) -> Vec<(f64, f64)> {
+    let time = |n: Node, k| n.attribute(k).and_then(seconds);
+    let end = time(mpd, "mediaPresentationDuration");
+    let mut starts = Vec::new();
+    let mut at = 0.0;
+    for p in periods {
+        at = time(*p, "start").unwrap_or(at);
+        starts.push(at);
+        at += time(*p, "duration").unwrap_or(0.0);
+    }
+    let length = |i: usize| time(periods[i], "duration").or(starts.get(i + 1).copied().or(end).map(|e| (e - starts[i]).max(0.0)));
+    (0..periods.len()).map(|i| (starts[i], length(i).unwrap_or(0.0))).collect()
+}
+
+fn representations(text: &str, url: &Url, turn: usize) -> Result<Vec<Representation>> {
     let doc = Document::parse(text).map_err(|e| err(format!("The stream description is damaged: {e}")))?;
     let mpd = doc.root_element();
-    if mpd.attribute("type") == Some("dynamic") {
-        return Err(known(Cause::Live, "This is a live broadcast. It can be downloaded once it has ended."));
+    // Some finished recordings are still called dynamic, but say how long they are.
+    if mpd.attribute("type") == Some("dynamic") && (mpd.attribute("minimumUpdatePeriod").is_some() || mpd.attribute("mediaPresentationDuration").is_none()) {
+        return Err(known(Cause::Live, "Wormhole cannot record live broadcasts of this kind (DASH) yet. It can be downloaded once it has ended."));
     }
     let periods: Vec<_> = children(mpd, "Period").collect();
-    let [period] = periods[..] else {
-        return Err(if periods.is_empty() { err("The stream is empty.") } else { crate::changes_format() });
-    };
-    let length = period.attribute("duration").or(mpd.attribute("mediaPresentationDuration")).and_then(seconds).unwrap_or(0.0);
-    let period_base = base_url(&base_url(url, mpd), period);
+    if periods.is_empty() {
+        return Err(err("The stream is empty."));
+    }
+    let chosen = Cell::new(false);
+    let top = base_url(url, mpd, turn, &chosen);
     let mut found = Vec::new();
+    for (i, (_, length)) in times(mpd, &periods).into_iter().enumerate() {
+        add_period(&mut found, i, periods[i], &top, chosen.get(), length, turn);
+    }
+    Ok(found)
+}
+
+fn add_period<'a>(found: &mut Vec<Representation>, number: usize, period: Node<'a, 'a>, top: &Url, based: bool, length: f64, turn: usize) {
+    let in_period = Cell::new(based);
+    let period_base = base_url(top, period, turn, &in_period);
     for set in children(period, "AdaptationSet") {
         let trick = |n: Node| n.attribute("schemeIdUri").is_some_and(|s| s.contains("trickmode"));
         if set.children().any(trick) {
             continue; // Thumbnails for seeking
         }
-        let set_base = base_url(&period_base, set);
+        let in_set = Cell::new(in_period.get());
+        let set_base = base_url(&period_base, set, turn, &in_set);
         for r in children(set, "Representation") {
             let either = |k| r.attribute(k).or(set.attribute(k));
             let codecs = either("codecs").unwrap_or("");
@@ -194,32 +227,37 @@ fn representations(text: &str, url: &Url) -> Result<Vec<Representation>> {
                 k if k.starts_with("video") => Media::Video,
                 k if k.starts_with("audio") => Media::Audio,
                 // Subtitles inside MP4 files are left out.
+                _ if codecs.starts_with("stpp") || codecs.starts_with("wvtt") => continue,
                 k if k.starts_with("text") && either("mimeType").is_none_or(|m| m == "text/vtt") => Media::Text,
                 _ => continue,
             };
             let id = r.attribute("id").unwrap_or("0");
             let bandwidth = r.attribute("bandwidth").and_then(|b| b.parse().ok()).unwrap_or(0);
-            let Some(source) = source(&[period, set, r], &base_url(&set_base, r), id, bandwidth, length) else { continue };
+            let in_one = Cell::new(in_set.get());
+            let base = base_url(&set_base, r, turn, &in_one);
+            let Some(source) = source(&[period, set, r], &base, in_one.get(), id, bandwidth, length) else { continue };
             // Formats that only some players can decode come last among the audio.
             let bandwidth = if media == Media::Audio && (codecs.starts_with("ec-") || codecs.starts_with("ac-")) { 0 } else { bandwidth };
+            let name = format!("{}-{id}{}", if media == Media::Video { "video" } else { "audio" }, if number > 0 { format!(" {number}") } else { String::new() });
             found.push(Representation {
+                period: number,
                 media,
                 width: either("width").and_then(|w| w.parse().ok()).unwrap_or(0),
                 height: either("height").and_then(|h| h.parse().ok()).unwrap_or(0),
                 bandwidth,
                 language: set.attribute("lang").unwrap_or("").into(),
                 protected: [set, r].iter().any(|n| child(*n, "ContentProtection").is_some()),
-                track: Track::new(&format!("{}-{id}", if media == Media::Video { "video" } else { "audio" }), source),
+                track: Track { stretch: number, sound: media == Media::Audio, ..Track::new(&name, source) },
             });
         }
     }
-    Ok(found)
 }
 
 /// The picture sizes and subtitles that a manifest offers.
 pub fn menu(text: &str, url: &Url) -> Result<(Vec<Quality>, Vec<Sub>)> {
     let (mut qualities, mut subs) = (Vec::new(), Vec::<Sub>::new());
-    for r in representations(text, url)? {
+    // Subtitles of later periods would begin again at zero.
+    for r in representations(text, url, 0)?.into_iter().filter(|r| r.period == 0 || r.media == Media::Video) {
         if r.media == Media::Video && r.height > 0 {
             qualities.push(Quality::new(r.width, r.height, None));
         } else if r.media == Media::Text && !r.language.is_empty() && !subs.iter().any(|s| s.id == r.language) {
@@ -233,29 +271,30 @@ pub fn menu(text: &str, url: &Url) -> Result<(Vec<Quality>, Vec<Sub>)> {
     Ok((qualities, subs))
 }
 
-pub fn parse(text: &str, url: &Url, choice: &Choice) -> Result<Vec<Track>> {
-    let (mut video, mut audio) = (Vec::new(), Vec::new());
-    for r in representations(text, url)? {
-        match r.media {
-            Media::Video => video.push(r),
-            Media::Audio => audio.push(r),
-            Media::Text => {}
+/// The chosen tracks of every period. Each `turn` uses other servers, if there are any.
+pub fn parse(text: &str, url: &Url, choice: &Choice, turn: usize) -> Result<Vec<Track>> {
+    let all = representations(text, url, turn)?;
+    let mut out = Vec::new();
+    for period in 0..all.last().map_or(0, |r| r.period + 1) {
+        let of = |media| all.iter().filter(move |r| r.period == period && r.media == media).collect::<Vec<_>>();
+        let (mut video, mut audio) = (of(Media::Video), of(Media::Audio));
+        let language = audio.first().map(|a| a.language.clone());
+        audio.retain(|a| Some(&a.language) == language.as_ref());
+        if choice.audio_only && !audio.is_empty() {
+            video.clear();
+        }
+        let picks = [choose(&video, choice.max_height, |r| (r.height, r.bandwidth)), choose(&audio, 0, |r| (0, r.bandwidth))];
+        for r in picks.into_iter().flatten() {
+            if r.protected {
+                return Err(crate::protected());
+            }
+            out.push(r.track.clone());
         }
     }
-    let language = audio.first().map(|a| a.language.clone());
-    audio.retain(|a| Some(&a.language) == language.as_ref());
-    if choice.audio_only && !audio.is_empty() {
-        video.clear();
-    }
-    let picks = [choose(&video, choice.max_height, |r| (r.height, r.bandwidth)), choose(&audio, 0, |r| (0, r.bandwidth))];
-    let picks: Vec<_> = picks.into_iter().flatten().collect();
-    if picks.iter().any(|r| r.protected) {
-        return Err(crate::protected());
-    }
-    if picks.is_empty() {
+    if out.is_empty() {
         return Err(err("The stream lists no videos in a supported form."));
     }
-    Ok(picks.into_iter().map(|r| r.track.clone()).collect())
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -264,7 +303,7 @@ mod tests {
 
     fn tracks(period: &str) -> Result<Vec<Track>> {
         let xml = format!(r#"<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" mediaPresentationDuration="PT10S">{period}</MPD>"#);
-        parse(&xml, &Url::parse("https://a.test/v/m.mpd").unwrap(), &Choice::default())
+        parse(&xml, &Url::parse("https://a.test/v/m.mpd").unwrap(), &Choice::default(), 0)
     }
 
     fn paths(t: &Track) -> Vec<String> {
@@ -302,9 +341,23 @@ mod tests {
         let url = Url::parse("https://a.test/v/m.mpd").unwrap();
         let (q, s) = menu(xml, &url).unwrap();
         assert_eq!((q[0].name, s.len(), s[0].id.as_str()), (360, 1, "en"));
-        assert_eq!(parse(xml, &url, &Choice::default()).unwrap().len(), 2);
-        let sound = parse(xml, &url, &Choice { audio_only: true, ..Default::default() }).unwrap();
+        assert_eq!(parse(xml, &url, &Choice::default(), 0).unwrap().len(), 2);
+        let sound = parse(xml, &url, &Choice { audio_only: true, ..Default::default() }, 0).unwrap();
         assert_eq!(sound.iter().flat_map(paths).collect::<Vec<_>>(), ["file /v/a"]);
+    }
+
+    #[test]
+    fn periods_and_servers_are_kept_apart() {
+        let xml = r#"<MPD type="dynamic" mediaPresentationDuration="PT10S"><BaseURL>https://x.test/</BaseURL><BaseURL>https://y.test/</BaseURL>
+            <Period><BaseURL>main/</BaseURL><AdaptationSet mimeType="video/mp4"><SegmentTemplate duration="2" media="$Number$"/><Representation id="v"/></AdaptationSet></Period>
+            <Period start="PT4S"><AdaptationSet mimeType="video/mp4"><BaseURL>ad.mp4</BaseURL><Representation id="v"><SegmentBase indexRange="0-9"/></Representation></AdaptationSet></Period></MPD>"#;
+        let url = Url::parse("https://a.test/v/m.mpd").unwrap();
+        let t = parse(xml, &url, &Choice::default(), 0).unwrap();
+        assert_eq!(t.iter().map(paths).collect::<Vec<_>>(), [vec!["/main/1", "/main/2"], vec!["file /ad.mp4"]]);
+        assert_eq!((t[0].stretch, t[1].stretch), (0, 1));
+        assert_ne!(t[0].id, t[1].id);
+        let Source::File(u) = &parse(xml, &url, &Choice::default(), 1).unwrap()[1].source else { panic!() };
+        assert_eq!(u.as_str(), "https://y.test/ad.mp4");
     }
 
     #[test]

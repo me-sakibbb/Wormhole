@@ -58,6 +58,8 @@ pub enum Cause {
     Live,
     /// The site or the stream cannot be read.
     Unreadable,
+    /// The page has several videos to choose from.
+    Several,
     /// No one shares the torrent at the moment.
     NoPeers,
     BadTorrent,

@@ -1,6 +1,6 @@
 /** Choosing the quality and subtitles of a video before it is downloaded. */
 import { useEffect, useState } from "react";
-import { api, size, type Kind, type Pick, type VideoMenu } from "./api";
+import { api, duration, size, type Entry, type Kind, type Pick, type VideoMenu } from "./api";
 import { Problem } from "./ui";
 
 const names = new Intl.DisplayNames(undefined, { type: "language", fallback: "code" });
@@ -61,6 +61,36 @@ export function VideoOptions({ menu, onChange }: { menu: VideoMenu; onChange: (p
           onChange={(e) => change(quality, e.target.checked ? [...subtitles, l.id] : subtitles.filter((s) => s !== l.id))} />{language(l)}</label>
       ))}</div>
       <small>Saved as .srt files next to the video. Your choice is remembered.</small></fieldset>}
+  </>;
+}
+
+const HEIGHTS = [2160, 1440, 1080, 720, 480, 360];
+
+/** Choosing from a playlist or album. */
+export function EntryList({ menu, chosen, onChange }: { menu: VideoMenu; chosen: Entry[]; onChange: (chosen: Entry[], pick: Pick) => void }) {
+  const [quality, setQuality] = useState(menu.max_height ? String(menu.max_height) : "");
+  const change = (entries: Entry[], q: string) => {
+    setQuality(q);
+    onChange(entries, { audio_only: q === "sound", max_height: q === "sound" ? undefined : Number(q) });
+  };
+  const all = chosen.length === menu.entries.length;
+  return <>
+    <fieldset className="languages entries"><legend>{menu.title}</legend>
+      <label><input type="checkbox" checked={all} ref={(e) => { if (e) e.indeterminate = !all && chosen.length > 0; }}
+        onChange={() => change(all ? [] : menu.entries, quality)} />{all ? "All" : chosen.length} of {menu.entries.length} chosen</label>
+      <div>{menu.entries.map((e, i) => (
+        <label key={i}><input type="checkbox" checked={chosen.includes(e)}
+          onChange={(c) => change(menu.entries.filter((o) => (o === e ? c.target.checked : chosen.includes(o))), quality)} /><span title={e.title}>{e.title}</span>
+          {e.seconds !== null && <small>{duration(e.seconds)}</small>}</label>
+      ))}</div>
+      {menu.more && <small>Only the first {menu.entries.length} are shown.</small>}</fieldset>
+    <label>Quality
+      <select value={quality} onChange={(e) => change(chosen, e.target.value)}>
+        <option value="">Best available</option>
+        {HEIGHTS.map((h) => <option key={h} value={h}>Up to {h}p</option>)}
+        {quality && quality !== "sound" && !HEIGHTS.includes(Number(quality)) && <option value={quality}>Up to {quality}p</option>}
+        <option value="sound">Sound only</option>
+      </select></label>
   </>;
 }
 

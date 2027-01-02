@@ -13,7 +13,8 @@ use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, mpsc};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, RwLock, mpsc};
 use std::time::{Duration, Instant};
 use tokio::sync::OnceCell;
 use tokio::task::JoinSet;
@@ -23,7 +24,7 @@ use wormhole_engine::connection::{Conn, resolve, strip_credentials};
 use wormhole_engine::controller::Controller;
 use wormhole_engine::probe::{Tag, content_range, probe, text};
 use wormhole_engine::route::{Protocol, Route, Via};
-use wormhole_engine::{Error, Options, Progress, Result, edges};
+use wormhole_engine::{Error, Options, Progress, Result, edges, log};
 
 const STALL: Duration = Duration::from_secs(20);
 const TRIES: u32 = 6;
@@ -38,6 +39,38 @@ pub struct Input {
     /// Login details in here only go to `site`.
     pub headers: HeaderMap,
     pub site: Url,
+    /// Sound by itself, as opposed to the picture or both.
+    pub sound: bool,
+    /// Where this begins in the whole video, in seconds.
+    pub begins: f64,
+}
+
+type Parts = Vec<Vec<Segment>>;
+/// Reads the playlist again and gives the parts of every input. The number goes up each time, so
+/// that other servers can be tried.
+pub type Reload = Arc<dyn Fn(usize) -> Pin<Box<dyn Future<Output = Result<Parts>> + Send>> + Send + Sync>;
+
+/// What to do about parts that cannot be had.
+#[derive(Clone, Default)]
+pub struct Rules {
+    pub reload: Option<Reload>,
+    /// The share of the playing time that may be missing in the end.
+    pub may_miss: f64,
+}
+
+/// A part that is missing in the file.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Missing {
+    index: usize,
+    /// Seconds from the start of the video.
+    pub at: f64,
+    pub seconds: f64,
+}
+
+impl Missing {
+    pub fn at(at: f64, seconds: f64) -> Self {
+        Self { index: 0, at, seconds }
+    }
 }
 
 /// How far a track had been written when it was last known to be safely on disk.
@@ -47,6 +80,8 @@ struct Saved {
     identity: String,
     parts: usize,
     bytes: u64,
+    #[serde(default)]
+    missing: Vec<Missing>,
 }
 
 type Record = BTreeMap<String, Saved>;
@@ -97,6 +132,10 @@ struct Job {
     copies: u32,
     started: Instant,
     done: bool,
+    /// How often the playlist was read again for this part.
+    renewed: u32,
+    /// How many parts were finished when this one first failed.
+    failed_at: Option<u32>,
     /// Stops the slower copy.
     cancel: CancellationToken,
 }
@@ -106,6 +145,8 @@ struct Queue {
     jobs: Vec<Job>,
     fresh: usize,
     again: VecDeque<(Instant, usize)>,
+    /// Parts that wait for the playlist to be read again.
+    stuck: Vec<usize>,
     /// Finished parts waiting for an earlier one, by track.
     early: Vec<BTreeMap<usize, Vec<Bytes>>>,
     /// The next part to write, by track.
@@ -117,6 +158,11 @@ struct Queue {
 
 struct Ctx {
     inputs: Vec<Input>,
+    /// Like those of the inputs, with the newest links.
+    segments: RwLock<Parts>,
+    rules: Rules,
+    /// By track.
+    missing: Mutex<Vec<Vec<Missing>>>,
     opts: Options,
     queue: Mutex<Queue>,
     addresses: tokio::sync::Mutex<HashMap<String, Vec<SocketAddr>>>,
@@ -151,6 +197,30 @@ impl Drop for Reading<'_> {
 
 fn site(url: &Url) -> String {
     url.origin().ascii_serialization()
+}
+
+/// Some sites put a picture in front of each part to hide what it is, and sound by itself comes
+/// with a time stamp. Players skip both.
+fn without_wrapping(data: Vec<Bytes>) -> Vec<Bytes> {
+    const PICTURES: [&[u8]; 4] = [b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"BM"];
+    let starts = |with: &[u8]| data.first().is_some_and(|d| d.starts_with(with));
+    let stamp = starts(b"ID3");
+    if !stamp && !PICTURES.iter().any(|p| starts(p)) {
+        return data;
+    }
+    let all = Bytes::from(data.concat());
+    let from = if stamp {
+        let mut at = 0;
+        while let Some(h) = all.get(at..at + 10).filter(|h| h.starts_with(b"ID3")) {
+            at += 10 + h[6..].iter().fold(0, |n, b| n << 7 | usize::from(b & 0x7f));
+        }
+        at
+    } else {
+        // MPEG-TS repeats its mark every 188 bytes.
+        let is_start = |at: &usize| (0..4).all(|i| all.get(at + i * 188) == Some(&0x47));
+        (0..all.len().min(1 << 20)).find(is_start).unwrap_or(0)
+    };
+    vec![if from < all.len() { all.slice(from..) } else { all }]
 }
 
 fn decrypt(key: &[u8; 16], iv: &[u8; 16], parts: Vec<Bytes>) -> Result<Vec<Bytes>> {
@@ -212,6 +282,8 @@ impl Ctx {
         let due = q.again.iter().position(|(at, _)| *at <= now);
         let i = if let Some(i) = due.and_then(|i| q.again.remove(i)) {
             i.1
+        } else if !q.stuck.is_empty() {
+            return None; // The links of the others have probably expired too.
         } else if q.fresh < q.jobs.len() && self.held.load(Relaxed) < self.opts.memory as u64 {
             q.fresh += 1;
             q.fresh - 1
@@ -236,8 +308,12 @@ impl Ctx {
     /// Hands every part whose turn has come to the writer.
     fn deliver(&self, i: usize, data: Vec<Bytes>, out: &mpsc::Sender<Chunk>) {
         let mut q = self.queue.lock().unwrap();
+        q.jobs[i].copies -= 1;
+        self.settle(&mut q, i, data, out);
+    }
+
+    fn settle(&self, q: &mut Queue, i: usize, data: Vec<Bytes>, out: &mpsc::Sender<Chunk>) {
         let j = &mut q.jobs[i];
-        j.copies -= 1;
         if j.done {
             return;
         }
@@ -254,8 +330,9 @@ impl Ctx {
         }
     }
 
-    fn failed(&self, i: usize, e: Error) {
+    fn failed(&self, i: usize, e: Error, out: &mpsc::Sender<Chunk>) {
         let mut q = self.queue.lock().unwrap();
+        let finished = q.finished;
         let j = &mut q.jobs[i];
         j.copies -= 1;
         if j.done || matches!(e, Error::Cancelled) {
@@ -270,21 +347,74 @@ impl Ctx {
         } else {
             j.tries += 1;
         }
-        let gone = matches!(e, Error::Status(400..=499)) && !e.is_transient() || matches!(e, Error::Other(_) | Error::Known(..));
+        let before = *j.failed_at.get_or_insert(finished);
+        if matches!(e, Error::Other(_) | Error::Known(..)) {
+            drop(q);
+            return self.fail(e);
+        }
+        let gone = matches!(e, Error::Status(400..=499)) && !e.is_transient();
         // Expired links stay expired, so do not make the user wait for long.
         let tries = if matches!(e, Error::Status(401 | 403 | 410)) { 3 } else { TRIES };
-        if gone || j.tries >= tries {
-            let (part, of) = (j.index + 1, self.inputs[j.track].segments.len());
+        if !gone && j.tries < tries {
+            let wait = Duration::from_millis(250 << j.tries);
+            if j.copies == 0 {
+                q.again.push_back((Instant::now() + wait, i));
+            }
+            return;
+        }
+        if j.copies > 0 {
+            return; // The other copy may still make it.
+        }
+        // If nothing else arrives either, the connection is at fault and not this part.
+        if matches!(e, Error::Network(_) | Error::Connect { .. }) && finished < before + 3 {
             drop(q);
-            return self.fail(match e {
-                Error::Other(_) | Error::Known(..) => e,
-                e => err(format!("Part {part} of {of} could not be downloaded: {e}")),
-            });
+            return self.fail(e);
         }
-        let wait = Duration::from_millis(250 << j.tries);
-        if j.copies == 0 {
-            q.again.push_back((Instant::now() + wait, i));
+        if self.rules.reload.is_some() && j.renewed < 2 {
+            (j.renewed, j.tries) = (j.renewed + 1, 0);
+            q.stuck.push(i);
+            return;
         }
+        let (track, index) = (j.track, j.index);
+        if self.may_miss(track, index) {
+            self.note_missing(track, index);
+            return self.settle(&mut q, i, vec![], out);
+        }
+        drop(q);
+        let of = self.inputs[track].segments.len();
+        self.fail(match e {
+            // Worth waiting for.
+            Error::Status(429 | 500..) | Error::Busy(..) | Error::Network(_) | Error::Connect { .. } => e,
+            e => err(format!("Part {} of {of} could not be downloaded: {e}", index + 1)),
+        });
+    }
+
+    /// Takes over fresh links, if they are for the same parts.
+    fn renew(&self, fresh: Parts) {
+        let same = fresh.len() == self.inputs.len() && fresh.iter().zip(&self.inputs).all(|(f, i)| f.len() == i.segments.len() && identity(f) == identity(&i.segments));
+        if same {
+            *self.segments.write().unwrap() = fresh;
+        } else {
+            log::note("the playlist has changed, so its new links are of no use");
+        }
+    }
+
+    /// Whether the video is still worth having without this part as well.
+    fn may_miss(&self, track: usize, index: usize) -> bool {
+        let sound = self.inputs[track].sound;
+        let alike = || self.inputs.iter().enumerate().filter(move |(_, i)| i.sound == sound);
+        let whole: f64 = alike().flat_map(|(_, i)| &i.segments).map(|s| s.seconds).sum();
+        let missing = self.missing.lock().unwrap();
+        let (segments, lost) = (&self.inputs[track].segments, alike().flat_map(|(t, _)| &missing[t]).map(|m| m.seconds).sum::<f64>());
+        // Parts without a length are what players have to read first.
+        let seconds = segments[index].seconds;
+        seconds > 0.0 && lost + seconds <= whole * self.rules.may_miss
+    }
+
+    fn note_missing(&self, track: usize, index: usize) {
+        let input = &self.inputs[track];
+        let at = input.begins + input.segments[..index].iter().map(|s| s.seconds).sum::<f64>();
+        self.missing.lock().unwrap()[track].push(Missing { index, at, seconds: input.segments[index].seconds });
     }
 
     async fn key(&self, track: usize, url: &Url) -> Result<[u8; 16]> {
@@ -328,48 +458,79 @@ impl Ctx {
                     (c, r)
                 }
             };
-            match reply.status.as_u16() {
+            // Bytes of the reply that come before the wanted ones, and how many it has for us.
+            let (mut skip, due) = match reply.status.as_u16() {
                 301 | 302 | 303 | 307 | 308 => {
                     let to = text(&reply.headers, header::LOCATION).unwrap_or_default();
                     url = url.join(&to).map_err(|e| Error::Url(e.to_string()))?;
                     hops += 1;
                     continue;
                 }
-                200 if s.range.is_none() => kept = None, // Without range support it starts again.
-                206 if wanted.is_some()
-                    && content_range(&reply.headers).map(|r| (r.0, r.1)) == wanted
-                    && kept.as_ref().is_none_or(|k| k.3.compatible(&Tag::of(&reply.headers))) => {}
-                200 | 206 => return Err(Error::Protocol("the server sent a different part".into())),
+                // Without range support it starts again, or sends the whole file each time.
+                200 | 203 => {
+                    kept = None;
+                    s.range.map_or((0, None), |(a, b)| (a, Some(b - a)))
+                }
+                206 if wanted.is_some() && kept.as_ref().is_none_or(|k| k.3.compatible(&Tag::of(&reply.headers))) => {
+                    let ((from, to), sent) = (wanted.expect("just checked"), content_range(&reply.headers));
+                    match sent {
+                        Some((a, b, _)) if a <= from && b > from => (from - a, Some(b.min(to) - from)),
+                        _ => return Err(Error::Protocol("the server sent a different part".into())),
+                    }
+                }
+                206 => return Err(Error::Protocol("the server sent a different part".into())),
                 n => return Err(Error::Status(n)),
-            }
+            };
             let _reading = Reading::new(&self.reading);
-            let length = text(&reply.headers, header::CONTENT_LENGTH).and_then(|l| l.parse::<u64>().ok());
+            let length = due.or_else(|| text(&reply.headers, header::CONTENT_LENGTH).and_then(|l| l.parse::<u64>().ok()));
             let tag = Tag::of(&reply.headers);
-            let (mut data, before) = kept.take().map_or((vec![], 0), |k| (k.0, k.1));
+            let (mut data, before, whole) = kept.take().map_or((vec![], 0, None), |k| (k.0, k.1, Some(k.2)));
+            let whole = whole.or(s.range.map(|(a, b)| b - a));
             let mut got = 0;
+            let mut cut = false;
             let problem = loop {
-                let part = match tokio::time::timeout(STALL, reply.body.next()).await {
+                if due == Some(got) {
+                    cut = true; // Whatever else the server sends is of no use.
+                    break None;
+                }
+                let mut part = match tokio::time::timeout(STALL, reply.body.next()).await {
                     Err(_) => break Some("the server stopped sending".to_string()),
                     Ok(None) => break length.is_some_and(|l| l != got).then(|| "the connection was cut off".into()),
                     Ok(Some(Err(e))) => break Some(e),
                     Ok(Some(Ok(part))) => part,
                 };
-                got += part.len() as u64;
                 self.received.fetch_add(part.len() as u64, Relaxed);
                 self.opts.limiter.take(part.len()).await;
-                data.push(part);
+                let before = skip.min(part.len() as u64);
+                skip -= before;
+                part = part.slice(before as usize..);
+                if let Some(due) = due {
+                    part.truncate((due - got).min(part.len() as u64) as usize);
+                }
+                got += part.len() as u64;
+                if !part.is_empty() {
+                    data.push(part);
+                }
             };
             if let Some(problem) = problem {
                 // Going on from here only pays, and only ends, if the reply got somewhere.
                 let Some(length) = length.filter(|_| got >= WORTHWHILE) else { return Err(Error::Network(problem)) };
-                kept = Some((data, before + got, before + length, tag));
+                kept = Some((data, before + got, whole.unwrap_or(before + length), tag));
                 continue;
             }
-            *idle = Some((site(&url), conn));
-            if let Some(k) = &s.key {
-                return decrypt(&self.key(track, &k.url).await?, &k.iv, data);
+            if whole.is_some_and(|w| before + got < w) {
+                // Some servers send less than asked for. Every round brings at least one byte.
+                kept = Some((data, before + got, whole.unwrap_or_default(), tag));
+                continue;
             }
-            return Ok(data);
+            // Only a reply that was read to its end leaves the connection free.
+            if !cut || matches!(tokio::time::timeout(Duration::from_millis(50), reply.body.next()).await, Ok(None)) {
+                *idle = Some((site(&url), conn));
+            }
+            if let Some(k) = &s.key {
+                data = decrypt(&self.key(track, &k.url).await?, &k.iv, data)?;
+            }
+            return Ok(without_wrapping(data));
         }
         Err(Error::Redirects)
     }
@@ -397,6 +558,7 @@ fn write(rx: mpsc::Receiver<Chunk>, mut files: Vec<File>, ctx: &Ctx, w: &Written
             f.sync_data()?;
             let r = record.get_mut(&name(&ctx.inputs[i].file)).expect("every track has a record");
             (r.parts, r.bytes) = (w.tracks[i].0.load(Relaxed), w.tracks[i].1.load(Relaxed));
+            r.missing = ctx.missing.lock().unwrap()[i].clone();
         }
         save(folder, &record)
     };
@@ -421,35 +583,42 @@ fn name(p: &Path) -> String {
 }
 
 /// Opens a track's file at the point where an earlier run stopped.
-fn reopen(input: &Input, record: &mut Record) -> std::io::Result<(File, usize, u64)> {
+fn reopen(input: &Input, record: &mut Record) -> std::io::Result<(File, Saved)> {
     let mut f = OpenOptions::new().create(true).truncate(false).write(true).open(&input.file)?;
     let identity = identity(&input.segments);
     let saved = record.remove(&name(&input.file)).unwrap_or_default();
     let usable = saved.identity == identity && saved.parts <= input.segments.len() && f.metadata()?.len() >= saved.bytes;
-    let (parts, bytes) = if usable { (saved.parts, saved.bytes) } else { (0, 0) };
-    f.set_len(bytes)?;
+    let mut now = if usable { saved } else { Saved::default() };
+    now.identity = identity;
+    // Parts after the last written one get another chance.
+    let parts = now.parts;
+    now.missing.retain(|m| m.index < parts);
+    f.set_len(now.bytes)?;
     std::io::Seek::seek(&mut f, std::io::SeekFrom::End(0))?;
-    record.insert(name(&input.file), Saved { identity, parts, bytes });
-    Ok((f, parts, bytes))
+    record.insert(name(&input.file), now.clone());
+    Ok((f, now))
 }
 
+#[derive(Default)]
 pub struct Fetched {
     pub received: u64,
     pub peak: usize,
     pub resumed_from: u64,
+    pub missing: Vec<Missing>,
 }
 
 /// Downloads every track. All files must be in one folder. Cancelling keeps what was
 /// written, so calling again continues.
-pub async fn fetch(inputs: Vec<Input>, opts: Options, cancel: &CancellationToken, report: impl Fn(Progress)) -> Result<Fetched> {
+pub async fn fetch(inputs: Vec<Input>, opts: Options, rules: Rules, cancel: &CancellationToken, report: impl Fn(Progress)) -> Result<Fetched> {
     let folder = inputs[0].file.parent().unwrap_or(Path::new(".")).to_path_buf();
     let mut record: Record = fs::read(record_path(&folder)).ok().and_then(|r| serde_json::from_slice(&r).ok()).unwrap_or_default();
-    let (mut files, mut next, mut tracks) = (vec![], vec![], vec![]);
+    let (mut files, mut next, mut tracks, mut missing) = (vec![], vec![], vec![], vec![]);
     for i in &inputs {
-        let (f, parts, bytes) = reopen(i, &mut record)?;
+        let (f, saved) = reopen(i, &mut record)?;
         files.push(f);
-        next.push(parts);
-        tracks.push((AtomicUsize::new(parts), AtomicU64::new(bytes)));
+        next.push(saved.parts);
+        tracks.push((AtomicUsize::new(saved.parts), AtomicU64::new(saved.bytes)));
+        missing.push(saved.missing);
     }
     let resumed_from = tracks.iter().map(|t| t.1.load(Relaxed)).sum();
 
@@ -462,20 +631,25 @@ pub async fn fetch(inputs: Vec<Input>, opts: Options, cancel: &CancellationToken
             copies: 0,
             started: Instant::now(),
             done: false,
+            renewed: 0,
+            failed_at: None,
             cancel: CancellationToken::new(),
         }));
     }
     // Sound and picture advance together, so neither piles up in memory.
-    let place = |j: &Job| j.index as f64 / inputs[j.track].segments.len() as f64;
-    jobs.sort_by(|a, b| place(a).total_cmp(&place(b)));
     let whole: Vec<f64> = inputs.iter().map(|i| i.segments.iter().map(|s| s.seconds).sum()).collect();
+    let place = |j: &Job| inputs[j.track].begins + whole[j.track] * j.index as f64 / inputs[j.track].segments.len() as f64;
+    jobs.sort_by(|a, b| place(a).total_cmp(&place(b)));
     let left = jobs.len();
 
     let first = resolve(&inputs[0].site).await?;
     let mut ctl = Controller::new(Instant::now(), opts.start_connections, opts.max_connections, !opts.adaptive);
     let ctx = Arc::new(Ctx {
         queue: Mutex::new(Queue { jobs, early: inputs.iter().map(|_| BTreeMap::new()).collect(), next, ..Default::default() }),
+        segments: RwLock::new(inputs.iter().map(|i| i.segments.clone()).collect()),
         inputs,
+        rules,
+        missing: Mutex::new(missing),
         addresses: Default::default(),
         keys: Default::default(),
         public: first.iter().all(|a| edges::is_public(a.ip())),
@@ -506,6 +680,7 @@ pub async fn fetch(inputs: Vec<Input>, opts: Options, cancel: &CancellationToken
     let mut ticker = tokio::time::interval(Duration::from_millis(100));
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let mut peak = 0;
+    let (mut turn, mut reading_again) = (0, None::<tokio::task::JoinHandle<Result<Parts>>>);
     let result = loop {
         tokio::select! {
             biased;
@@ -515,6 +690,21 @@ pub async fn fetch(inputs: Vec<Input>, opts: Options, cancel: &CancellationToken
         }
         if written.failed.load(Relaxed) {
             break Ok(()); // Reported below.
+        }
+        if let Some(r) = reading_again.take_if(|r| r.is_finished()) {
+            match r.await {
+                Ok(Ok(fresh)) => ctx.renew(fresh),
+                Ok(Err(e)) => log::note(format!("the playlist could not be read again: {e}")),
+                Err(e) => log::note(format!("reading the playlist again crashed: {e}")),
+            }
+            let mut q = ctx.queue.lock().unwrap();
+            let stuck = std::mem::take(&mut q.stuck);
+            q.again.extend(stuck.into_iter().map(|i| (Instant::now(), i)));
+        } else if reading_again.is_none()
+            && let Some(reload) = ctx.rules.reload.as_ref().filter(|_| !ctx.queue.lock().unwrap().stuck.is_empty())
+        {
+            turn += 1;
+            reading_again = Some(tokio::spawn(reload(turn)));
         }
         let (now, reading, received) = (Instant::now(), ctx.reading.load(Relaxed), ctx.received.load(Relaxed));
         if let Some((healthy, wait)) = ctx.refused.lock().unwrap().take() {
@@ -544,6 +734,9 @@ pub async fn fetch(inputs: Vec<Input>, opts: Options, cancel: &CancellationToken
         while workers.try_join_next().is_some() {}
     };
     ctx.stop.cancel();
+    if let Some(r) = reading_again {
+        r.abort();
+    }
     workers.shutdown().await;
     drop(tx); // The writer finishes what it was given, then stops.
     let _ = writer.await;
@@ -551,7 +744,8 @@ pub async fn fetch(inputs: Vec<Input>, opts: Options, cancel: &CancellationToken
         return Err(Error::Disk(e));
     }
     result?;
-    Ok(Fetched { received: ctx.received.load(Relaxed), peak, resumed_from })
+    let missing = std::mem::take(&mut *ctx.missing.lock().unwrap()).concat();
+    Ok(Fetched { received: ctx.received.load(Relaxed), peak, resumed_from, missing })
 }
 
 async fn worker(ctx: Arc<Ctx>, out: mpsc::Sender<Chunk>) {
@@ -569,13 +763,20 @@ async fn worker(ctx: Arc<Ctx>, out: mpsc::Sender<Chunk>) {
             let q = ctx.queue.lock().unwrap();
             (q.jobs[i].track, q.jobs[i].index)
         };
+        let segment = ctx.segments.read().unwrap()[track][index].clone();
+        if segment.gap {
+            // The broadcaster says that it has nothing for this time.
+            ctx.note_missing(track, index);
+            ctx.deliver(i, vec![], &out);
+            continue;
+        }
         let result = tokio::select! {
-            r = ctx.get(&mut idle, track, &ctx.inputs[track].segments[index]) => r,
+            r = ctx.get(&mut idle, track, &segment) => r,
             _ = cancel.cancelled() => Err(Error::Cancelled),
         };
         match result {
             Ok(data) => ctx.deliver(i, data, &out),
-            Err(e) => ctx.failed(i, e),
+            Err(e) => ctx.failed(i, e, &out),
         }
     }
 }
@@ -590,8 +791,8 @@ mod tests {
 
     fn input(s: &Server, dir: &TempDir, track: u64, count: u64, query: &str) -> Input {
         let url = |i| Url::parse(&format!("http://{}/p{i}.ts?size={SIZE}&data={}&{query}", s.addr, track * 1000 + i)).unwrap();
-        let segments = (0..count).map(|i| Segment { url: url(i), range: None, key: None, seconds: 2.0 });
-        Input { file: dir.path().join(format!("t{track}")), segments: segments.collect(), headers: HeaderMap::new(), site: url(0) }
+        let segments = (0..count).map(|i| Segment::new(url(i), 2.0));
+        Input { file: dir.path().join(format!("t{track}")), segments: segments.collect(), headers: HeaderMap::new(), site: url(0), sound: false, begins: 0.0 }
     }
 
     fn check(dir: &TempDir, track: u64, count: u64) {
@@ -605,7 +806,7 @@ mod tests {
     }
 
     async fn run(inputs: Vec<Input>, opts: Options, cancel: &CancellationToken) -> Result<Fetched> {
-        tokio::time::timeout(Duration::from_secs(60), fetch(inputs, opts, cancel, |_| {})).await.expect("hung")
+        tokio::time::timeout(Duration::from_secs(60), fetch(inputs, opts, Rules::default(), cancel, |_| {})).await.expect("hung")
     }
 
     #[tokio::test(flavor = "multi_thread")]
@@ -658,5 +859,67 @@ mod tests {
         run(vec![i], Options::default(), &CancellationToken::new()).await.unwrap();
         assert!(s.stats.heads.lock().unwrap()[0].contains("secret"));
         assert!(!other.stats.heads.lock().unwrap()[0].contains("secret"));
+    }
+
+    fn rules(reload: impl Fn(usize) -> Parts + Send + Sync + 'static) -> Rules {
+        Rules { reload: Some(Arc::new(move |n| { let p = reload(n); Box::pin(async { Ok(p) }) })), may_miss: 0.01 }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn expired_links_are_replaced_on_the_way() {
+        let (s, dir) = (start("127.0.0.1:0").await.unwrap(), TempDir::new().unwrap());
+        let mut old = input(&s, &dir, 0, 30, "");
+        let fresh = old.segments.clone();
+        for s in &mut old.segments[10..] {
+            s.url = Url::parse(&format!("{}&expire=0", s.url)).unwrap();
+        }
+        let wrong = old.segments[1..].to_vec();
+        // The first time the site describes something else.
+        let again = rules(move |n| vec![if n == 1 { wrong.clone() } else { fresh.clone() }]);
+        let f = fetch(vec![old], Options::default(), again, &CancellationToken::new(), |_| {}).await.unwrap();
+        check(&dir, 0, 30);
+        assert!(f.missing.is_empty());
+        // The rest waited for the new links instead of trying the old ones.
+        assert!(s.stats.refused.load(Relaxed) < 200, "{}", s.stats.refused.load(Relaxed));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_hundredth_may_be_missing_but_no_more() {
+        for (lost, fine) in [(1, true), (2, false)] {
+            let (s, dir) = (start("127.0.0.1:0").await.unwrap(), TempDir::new().unwrap());
+            let mut i = input(&s, &dir, 0, 150, "");
+            i.begins = 100.0;
+            for p in &mut i.segments[7..7 + lost] {
+                p.url = Url::parse(&format!("{}&uses=0", p.url)).unwrap();
+            }
+            let same = i.segments.clone();
+            let r = fetch(vec![i], Options::default(), rules(move |_| vec![same.clone()]), &CancellationToken::new(), |_| {}).await;
+            assert_eq!(r.is_ok(), fine);
+            if let Ok(f) = r {
+                assert_eq!(f.missing, [Missing { index: 7, at: 114.0, seconds: 2.0 }]);
+                assert_eq!(fs::metadata(dir.path().join("t0")).unwrap().len(), 149 * SIZE);
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn ranges_survive_servers_that_ignore_or_shorten_them() {
+        for query in ["norange", "short=70000", "reset=90001", ""] {
+            let (s, dir) = (start("127.0.0.1:0").await.unwrap(), TempDir::new().unwrap());
+            let mut i = input(&s, &dir, 0, 1, query);
+            i.segments = (0..6).map(|n| Segment { range: Some((n * 50_000, (n + 1) * 50_000)), ..i.segments[0].clone() }).collect();
+            run(vec![i], Options::default(), &CancellationToken::new()).await.expect(query);
+            check(&dir, 0, 1);
+        }
+    }
+
+    #[test]
+    fn disguises_and_time_stamps_are_taken_off() {
+        let ts: Vec<u8> = (0..188 * 5).map(|i| if i % 188 == 0 { 0x47 } else { 1 }).collect();
+        let of = |front: &[u8], rest: &[u8]| without_wrapping(vec![Bytes::from([front, rest].concat())]).concat();
+        assert_eq!(of(b"\x89PNG\r\n\x1a\nGpicture", &ts), ts);
+        assert_eq!(of(b"", &ts), ts);
+        assert_eq!(of(b"\x89PNG but really", b" a picture"), b"\x89PNG but really a picture");
+        assert_eq!(of(b"ID3\x04\0\0\0\0\0\x03abc", b"\xff\xf1sound"), b"\xff\xf1sound");
     }
 }

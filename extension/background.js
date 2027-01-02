@@ -219,7 +219,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, { url }) => {
   changeVideos(tabId, (list) => list.map((v) => (Date.now() - v.at > 3000 ? { ...v, old: true } : v)));
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove([videosKey(tabId), pageKey(tabId), `protected-${tabId}`]));
+chrome.tabs.onRemoved.addListener((tabId) => chrome.storage.session.remove([videosKey(tabId), pageKey(tabId), `protected-${tabId}`, `entries-${tabId}`]));
 
 const videosOf = async (tabId) => (await inSession(videosKey(tabId))) ?? [];
 
@@ -302,6 +302,20 @@ async function found({ tabId, quick }) {
   };
 }
 
+/** Videos chosen from the list of a page. */
+async function addEntries(entries, page, tab, pick) {
+  for (let i = 0; i < entries.length; i += 20) {
+    const links = await Promise.all(entries.slice(i, i + 20).map(async ({ url, title, kind }) => ({
+      url, kind, page, name: kind === "file" ? null : title, pick,
+      headers: url === page ? [] : await headersFor(url, page, tab.incognito),
+      cookies: kind === "video" ? await cookiesFor(url, tab.incognito) : [],
+    })));
+    const reply = await send({ type: "add", links });
+    if (!reply.ok) return reply;
+  }
+  return { ok: true };
+}
+
 /** Messages from button.js, which runs inside websites, so nothing in them is trusted. */
 async function fromButton(m, { tab, frameId, url }) {
   const sender = /^https?:/.test(url ?? "") ? url : tab.url; // Frames without an address belong to the page.
@@ -323,7 +337,19 @@ async function fromButton(m, { tab, frameId, url }) {
     if (kind === "video" && (origin(wanted) === origin(sender) || wanted === tab.url)) return pageLink(wanted, tab);
     throw new Error("unknown request");
   };
-  if (m.type === "options") return send({ type: "options", link: await link() }, LONG_WAIT);
+  const listKey = `entries-${tab.id}`;
+  if (m.type === "options") {
+    const reply = await send({ type: "options", link: await link() }, LONG_WAIT);
+    // Kept here, so that the page can choose from the list but add nothing to it.
+    if (reply.menu?.entries?.length) await chrome.storage.session.set({ [listKey]: { page: wanted, entries: reply.menu.entries } });
+    return reply;
+  }
+  if (Array.isArray(m.entries)) {
+    const list = await inSession(listKey);
+    if (list?.page !== wanted) throw new Error("the list is no longer known");
+    const links = [...new Set(m.entries)].map((i) => list.entries[i]).filter(Boolean);
+    return addEntries(links, wanted, tab, m.pick ?? null);
+  }
   return send({ type: "add", links: [{ ...(await link()), pick: m.pick ?? null }] });
 }
 

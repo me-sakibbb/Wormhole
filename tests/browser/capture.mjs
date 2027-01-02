@@ -69,10 +69,15 @@ const site = createServer((q, r) => {
     case "/song.mp3": return r.writeHead(200, { "Content-Type": "audio/mpeg" }).end(readFileSync(join(root, "song.mp3")));
     case "/private2.zip": return /session=ok/.test(q.headers.cookie ?? "") ? send("private2.zip") : page("please log in");
     case "/film": return page(`<title>My film</title><script>fetch("/hls/out.m3u8")</script>`);
+    case "/album/one.mp4": case "/album/two.mp4":
     case "/clip.mp4": try { return r.writeHead(200, { "Content-Type": "video/mp4" }).end(readFileSync(join(root, "clip.mp4"))); } catch { return r.writeHead(404).end(); }
     case "/members.mp4":
       members.push(/session=ok/.test(q.headers.cookie ?? ""));
       return members.at(-1) ? r.writeHead(200, { "Content-Type": "video/mp4" }).end(readFileSync(join(root, "clip.mp4"))) : r.writeHead(403).end();
+    // The player shows nothing that could be found, but the page names two videos.
+    case "/album": return page(`<title>Album</title><body style="margin:60px"><video muted autoplay width=640 height=360></video><canvas hidden></canvas>
+      <template><video src="/album/one.mp4"></video><video src="/album/two.mp4"></video></template>
+      <script>const c = document.querySelector("canvas"); setInterval(() => c.getContext("2d").fillRect(0, 0, 9, 9), 40); document.querySelector("video").srcObject = c.captureStream()</script>`);
     case "/watch": return page(`<title>A clip</title><body style="margin:60px"><video muted autoplay width=640 height=360 src=/clip.mp4></video>`);
     // As real players do: the picture comes from memory, after a main playlist and one inside it.
     case "/player": return page(`<title>Blob film</title><body style="margin:60px"><video muted width=640 height=360></video><script>(async () => {
@@ -338,6 +343,13 @@ try {
     let steps = true;
     for (const s of ["Quality and subtitles", "Sound only", "English", "Download"]) steps = steps && await pressInside(s);
     check("the menu offers quality and subtitles", steps, report());
+    if (ytdlp) {
+      await go(`${base}/album`);
+      let chosen = true;
+      for (const s of ["Quality and subtitles", "Download 2"]) chosen = chosen && await pressInside(s);
+      check("the videos of a page are listed to choose from", chosen, `${report()} ${logs}`);
+      check("all chosen videos arrive", await saved("one.mp4") && await saved("two.mp4"), `${report()} ${JSON.stringify(history())}`);
+    }
     check("the chosen sound and subtitles arrive", await saved("Blob film.m4a") && await saved("Blob film.en.srt"), `${report()} ${JSON.stringify(history())}`);
   }
 

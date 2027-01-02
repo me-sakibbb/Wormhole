@@ -115,6 +115,30 @@ fn unpack(archive: &Path, to: &Path, t: &Tool) -> Result<PathBuf> {
     program.ok_or_else(|| err(format!("The archive of {} does not contain the program.", t.name)))
 }
 
+/// Newer than the last release. Sites change often, and it can take weeks until the next one.
+const NIGHTLY: &str = "https://github.com/yt-dlp/yt-dlp-nightly-builds/releases/latest/download/";
+
+/// Whether the user has asked for the newest yt-dlp. After a month the normal one is as new.
+fn nightly(dir: &Path) -> bool {
+    let age = fs::metadata(dir.join("nightly")).and_then(|m| m.modified()).ok().and_then(|t| SystemTime::now().duration_since(t).ok());
+    age.is_some_and(|a| a < Duration::from_secs(30 * 86_400))
+}
+
+/// Whether trying the newest yt-dlp could help. A copy that the user installed is left alone.
+pub fn can_be_newer(dir: &Path) -> bool {
+    !nightly(dir) && load(dir).tools.contains_key("yt-dlp")
+}
+
+/// Changes to the newest yt-dlp, without waiting for its next release.
+pub async fn newest(dir: &Path, cancel: CancellationToken, progress: watch::Sender<Progress>) -> Result<()> {
+    touch(&dir.join("nightly"))?;
+    let done = install(dir, true, cancel, progress).await;
+    if done.is_err() {
+        let _ = fs::remove_file(dir.join("nightly")); // So that it can be tried again.
+    }
+    done
+}
+
 /// Installs what is missing, and with `update` also newer versions of our own copies.
 pub async fn install(dir: &Path, update: bool, cancel: CancellationToken, progress: watch::Sender<Progress>) -> Result<()> {
     static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -126,7 +150,8 @@ pub async fn install(dir: &Path, update: bool, cancel: CancellationToken, progre
         if present && !(update && ours.is_some()) {
             continue;
         }
-        let url = |file: &str| format!("{}{file}", t.from);
+        let from = if t.name == "yt-dlp" && nightly(dir) { NIGHTLY } else { t.from };
+        let url = |file: &str| format!("{from}{file}");
         let list = Url::parse(&url(t.sums)).expect("constant address");
         let (list, _) = small(&list, &header_map(&[]), 1 << 20).await?;
         let sha = checksum(&String::from_utf8_lossy(&list), t.archive)
@@ -163,8 +188,13 @@ pub async fn install(dir: &Path, update: bool, cancel: CancellationToken, progre
             let _ = fs::remove_dir_all(root);
         }
     }
-    fs::write(dir.join("checked"), "")?;
+    touch(&dir.join("checked"))?;
     Ok(())
+}
+
+/// Gives a file the time of now. Writing nothing to an empty file would leave its time as it was.
+fn touch(path: &Path) -> std::io::Result<()> {
+    fs::File::options().create(true).truncate(true).write(true).open(path)?.set_modified(SystemTime::now())
 }
 
 /// Whether our copies were last compared with the newest versions over a day ago.
@@ -176,6 +206,30 @@ pub fn stale(dir: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_newest_yt_dlp_is_offered_once_and_only_for_our_own_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!can_be_newer(dir.path()));
+        let ours = Installed { tools: BTreeMap::from([("yt-dlp".into(), ("x".into(), "y".into()))]) };
+        fs::write(dir.path().join("tools.json"), serde_json::to_vec(&ours).unwrap()).unwrap();
+        assert!(can_be_newer(dir.path()));
+        fs::write(dir.path().join("nightly"), "").unwrap();
+        assert!(!can_be_newer(dir.path()) && nightly(dir.path()));
+        let old = SystemTime::now() - Duration::from_secs(31 * 86_400);
+        fs::File::options().write(true).open(dir.path().join("nightly")).unwrap().set_modified(old).unwrap();
+        assert!(can_be_newer(dir.path()));
+    }
+
+    #[test]
+    fn checks_are_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mark, old) = (dir.path().join("checked"), SystemTime::now() - Duration::from_secs(90_000));
+        fs::write(&mark, "").unwrap();
+        fs::File::options().write(true).open(&mark).unwrap().set_modified(old).unwrap();
+        touch(&mark).unwrap();
+        assert!(fs::metadata(&mark).unwrap().modified().unwrap() > old + Duration::from_secs(80_000));
+    }
 
     #[test]
     fn reads_both_kinds_of_checksum_list() {

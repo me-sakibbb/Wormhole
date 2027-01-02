@@ -60,6 +60,18 @@ async fn pause(m: State<'_, Manager>, id: i64) -> Res<()> {
     m.pause(id)
 }
 
+/// Stops recording a broadcast and saves what there is.
+#[tauri::command]
+fn finish(m: State<Manager>, id: i64) {
+    m.finish(id);
+}
+
+/// Gets a yt-dlp that is newer than its last release, and tries again.
+#[tauri::command]
+async fn newest_tools(m: State<'_, Manager>, id: i64) -> Res<()> {
+    m.newest_tools(id).await
+}
+
 #[tauri::command]
 async fn resume(m: State<'_, Manager>, id: i64) -> Res<()> {
     m.resume(id)
@@ -341,7 +353,7 @@ fn main() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .invoke_handler(tauri::generate_handler![
-            list, live, speeds, add, video_menu, open_page, new_link, save_page, copy_report, notice, pause, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
+            list, live, speeds, add, video_menu, open_page, new_link, save_page, copy_report, notice, pause, finish, newest_tools, resume, remove, settings, save_settings, open, extension_folder, extension_path, browser_seen,
             diagnose_network, fix_network, tools, install_tools, add_torrent, set_folder, warm, copied_links, about,
             updates::update, updates::check_update, updates::later, updates::install_update, updates::cancel_update
         ])

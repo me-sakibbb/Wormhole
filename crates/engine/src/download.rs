@@ -62,6 +62,8 @@ pub struct Progress {
     /// Bytes received, including any duplicated work.
     pub received: u64,
     pub connections: usize,
+    /// A broadcast that goes on until it ends or the user has enough.
+    pub live: bool,
     pub target: usize,
     /// What each connection is working on.
     pub pieces: Vec<Piece>,
@@ -664,6 +666,7 @@ impl Job {
             while workers.try_join_next().is_some() {}
             self.peak = self.peak.max(reading);
             self.progress.send_replace(Progress {
+                live: false,
                 joining: false,
                 name: journal.name.clone(),
                 total: (len != UNKNOWN).then_some(len),

@@ -17,6 +17,10 @@ pub enum Action {
     /// Keep the web page that came instead of a file.
     SavePage,
     InstallTools,
+    /// Change to a version of yt-dlp that is newer than its last release.
+    NewestTools,
+    /// Show the list of videos on the page.
+    ChooseVideos,
     ChooseFolder,
     /// Let the browser download it.
     Browser,
@@ -89,6 +93,7 @@ impl Problem {
                 Cause::Tools => p("tools", "The video tools are missing", text.as_str(), &[InstallTools, Retry, Browser, SavePage]),
                 Cause::Live => p("live", "This is a live broadcast", text.as_str(), &[Retry]),
                 Cause::Unreadable => p("unreadable", "No video could be read from this address", text.as_str(), &[Retry, Browser, Report]),
+                Cause::Several => p("several", "This page has several videos", text.as_str(), &[ChooseVideos]),
                 Cause::NoPeers => p("no_peers", "Nobody is sharing this torrent right now", "It can only be downloaded while somebody else has it open. Try again later.", &[Retry]),
                 Cause::Form => p("form", "This file came from a form", "Sending a form twice could repeat an order or a payment, so start the download again on the page.", &[link]),
                 Cause::BadTorrent => p("bad_torrent", "This torrent cannot be used", text.as_str(), &[Report]),

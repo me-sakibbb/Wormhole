@@ -1,7 +1,7 @@
 //! Subtitles: finds the wanted ones, fetches them and turns them into SRT, which nearly every
 //! player reads.
-use crate::segments::{self, Input};
-use crate::{Segment, Source, err, hls, playlist};
+use crate::segments::{self, Input, Rules};
+use crate::{Segment, err, hls, playlist};
 use hyper::header::HeaderMap;
 use std::collections::HashSet;
 use std::path::Path;
@@ -59,21 +59,18 @@ pub async fn fetch(sub: &Sub, site: &Url, headers: &HeaderMap, folder: &Path, op
             Place::Segments(s) => s.clone(),
             Place::Playlist(url) => {
                 let (text, base) = playlist(url, site, headers).await?;
-                match hls::parse(&text, &base, &Default::default())? {
-                    hls::Playlist::Media(t) => match t.source {
-                        Source::Segments(s) => s,
-                        Source::File(_) => vec![],
-                    },
+                match hls::parse(&text, &base, &Default::default(), &Default::default())? {
+                    hls::Playlist::Media(m) => m.stretches().concat(),
                     _ => return Err(err("The subtitles are not in a known form.")),
                 }
             }
         };
         std::fs::create_dir_all(folder)?;
         let file = folder.join("text");
-        let input = Input { file: file.clone(), segments: parts, headers: headers.clone(), site: site.clone() };
+        let input = Input { file: file.clone(), segments: parts, headers: headers.clone(), site: site.clone(), sound: false, begins: 0.0 };
         // Subtitles are tiny; the video needs the connections more.
         let opts = Options { start_connections: 4, max_connections: 8, ..opts.clone() };
-        segments::fetch(vec![input], opts, cancel, |_| {}).await?;
+        segments::fetch(vec![input], opts, Rules::default(), cancel, |_| {}).await?;
         Ok(String::from_utf8_lossy(&std::fs::read(file)?).into_owned())
     };
     let text = tokio::time::timeout(Duration::from_secs(60), load).await.map_err(|_| err("The subtitles took too long."))??;

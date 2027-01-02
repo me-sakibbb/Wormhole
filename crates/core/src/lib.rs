@@ -47,6 +47,8 @@ pub enum State {
 pub enum Stopping {
     Pausing,
     Removing,
+    /// A recording is being put together.
+    Saving,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -202,6 +204,8 @@ pub struct Live {
     pub received: u64,
     /// Everything has arrived, and the parts are being put into one file.
     pub joining: bool,
+    /// A broadcast that is being recorded until it ends.
+    pub live: bool,
     pub connections: usize,
     /// start, position, end, bytes per second
     pub pieces: Vec<(u64, u64, u64, u64)>,
@@ -222,6 +226,8 @@ pub enum Event {
 struct Running {
     host: String,
     cancel: CancellationToken,
+    /// Ends a recording and keeps it.
+    finish: CancellationToken,
     progress: watch::Receiver<Progress>,
     /// What to become once the engine has stopped.
     then: State,
@@ -369,6 +375,7 @@ impl Manager {
             i.stopping = running.get(&i.id).and_then(|r| match (r.remove, r.then) {
                 (Some(_), _) => Some(Stopping::Removing),
                 (None, State::Paused) => Some(Stopping::Pausing),
+                _ if r.finish.is_cancelled() => Some(Stopping::Saving),
                 _ => None,
             });
         }
@@ -503,6 +510,20 @@ impl Manager {
             self.set_state(id, State::Paused, None);
         }
         Ok(())
+    }
+
+    /// Stops recording a broadcast and saves what there is.
+    pub fn finish(&self, id: i64) {
+        if let Some(r) = self.0.running.lock().unwrap().get(&id).filter(|r| r.progress.borrow().live) {
+            r.finish.cancel();
+            self.emit(Event::Changed);
+        }
+    }
+
+    /// Changes to the newest yt-dlp and tries again.
+    pub async fn newest_tools(&self, id: i64) -> Result<()> {
+        tools::newest(&self.0.tools, CancellationToken::new(), watch::Sender::new(Progress::default())).await.map_err(|e| format!("The newest yt-dlp could not be installed: {e}"))?;
+        self.resume(id)
     }
 
     pub fn resume(&self, id: i64) -> Result<()> {
@@ -678,6 +699,7 @@ impl Manager {
                 done: p.done,
                 received: p.received,
                 joining: p.joining,
+                live: p.live,
                 connections: p.connections,
                 pieces: p.pieces.iter().map(|p| (p.start, p.pos, p.end, p.speed)).collect(),
                 have: p.have.clone(),
@@ -709,13 +731,15 @@ impl Manager {
         let Ok(queue) = self.0.store.queued() else { return };
         for item in queue {
             let running = self.0.running.lock().unwrap();
-            if running.len() >= settings.parallel {
+            // Recordings can go on for hours, and need little of the line.
+            let busy = || running.values().filter(|r| !r.progress.borrow().live);
+            if busy().count() >= settings.parallel {
                 return;
             }
             let host = host(&item.url);
             // The state is read again under the lock, so two calls cannot start one item twice.
             // Magnet links name no server.
-            if !host.is_empty() && running.values().filter(|r| r.host == host).count() >= settings.parallel_per_server {
+            if !host.is_empty() && busy().filter(|r| r.host == host).count() >= settings.parallel_per_server {
                 continue;
             }
             drop(running);
@@ -730,10 +754,11 @@ impl Manager {
             return None;
         }
         let (tx, progress) = watch::channel(Progress::default());
-        let cancel = CancellationToken::new();
+        let (cancel, finish) = (CancellationToken::new(), CancellationToken::new());
         let r = Running {
             host: host(&item.url),
             cancel: cancel.clone(),
+            finish: finish.clone(),
             progress: progress.clone(),
             then: State::Running,
             remove: None,
@@ -741,12 +766,19 @@ impl Manager {
         running.insert(item.id, r);
         self.set_state(item.id, State::Running, None);
         drop(running);
+        let (me, mut watched) = (self.clone(), progress.clone());
+        tokio::spawn(async move {
+            // A recording gives up its place in the queue.
+            if watched.wait_for(|p| p.live).await.is_ok() {
+                me.pump();
+            }
+        });
         let me = self.clone();
         tokio::spawn(async move {
             let (id, name) = (item.id, item.name.clone());
             let work = tokio::spawn({
                 let me = me.clone();
-                async move { me.run(item, cancel, tx, max, fail_fast).await }
+                async move { me.run(item, cancel, finish, tx, max, fail_fast).await }
             });
             if let Err(e) = work.await {
                 // Otherwise it would seem to run for ever, and block the queue.
@@ -840,6 +872,7 @@ impl Manager {
         &self,
         item: Item,
         cancel: CancellationToken,
+        finish: CancellationToken,
         tx: watch::Sender<Progress>,
         max: usize,
         fail_fast: bool,
@@ -890,7 +923,7 @@ impl Manager {
                 }
             } else {
                 let playlist = self.playlist_file(&url).and_then(|f| std::fs::read_to_string(f).ok());
-                let job = wormhole_media::Job { url, headers, cookies, dir, name, playlist, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
+                let job = wormhole_media::Job { url, headers, cookies, dir, name, playlist, choice: item.choice.clone().unwrap_or_default(), tools: self.tools(), finish };
                 match item.kind {
                     Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
                     _ => wormhole_media::stream(job, opts, cancel, tx).await,
@@ -958,6 +991,9 @@ impl Manager {
                     drop(tries);
                     let name = if last.name.is_empty() { item.name } else { last.name };
                     let mut p = Problem::of(&e, item.kind, item.page.is_some());
+                    if item.kind == Kind::Video && p.code == "unreadable" && tools::can_be_newer(&self.0.tools) {
+                        p.actions.insert(0, problem::Action::NewestTools);
+                    }
                     if item.form {
                         p.actions.retain(|a| *a != problem::Action::Retry); // That takes the form again.
                     }

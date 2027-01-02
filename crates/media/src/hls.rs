@@ -1,17 +1,76 @@
-//! HLS playlists (RFC 8216).
+//! HLS playlists (RFC 8216 and its successor, rfc8216bis).
 use crate::subs::{Place, Sub};
-use crate::{Choice, Key, Quality, Segment, Source, Track, err, known};
+use crate::{Choice, Key, Quality, Segment, err};
 use std::collections::HashMap;
 use url::Url;
-use wormhole_engine::{Cause, Result};
+use wormhole_engine::Result;
 
 /// Neighbouring byte ranges of one file are fetched together up to this size.
 const JOIN: u64 = 8 << 20;
 
+/// Values that a playlist defines, by name.
+pub type Names = HashMap<String, String>;
+
 pub enum Playlist {
-    /// The chosen video, and separate audio if there is any. At least one is set.
-    Master { video: Option<Url>, audio: Option<Url> },
-    Media(Track),
+    /// The chosen video, and separate audio if there is any. At least one is set. Each comes with
+    /// its stand-ins on other servers.
+    Master { video: Vec<Url>, audio: Vec<Url>, names: Names },
+    Media(Media),
+}
+
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub segment: Segment,
+    /// Counts the parts of a broadcast.
+    pub sequence: u64,
+    /// Goes up where the format may change, for example around adverts.
+    pub stretch: u64,
+    /// What a player has to read before this part.
+    pub map: Option<Segment>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Media {
+    pub parts: Vec<Part>,
+    /// Nothing more will be added.
+    pub ended: bool,
+    /// The usual length of a part, in seconds.
+    pub target: f64,
+}
+
+/// Neighbours in one file are worth a single request. The first `fixed` stay as they are.
+fn append(all: &mut Vec<Segment>, fixed: usize, next: Segment) {
+    if all.len() > fixed
+        && let (Some(s), Some((from, to))) = (all.last_mut(), next.range)
+        && let Some((start, end)) = s.range
+        && s.key.is_none()
+        && next.key.is_none()
+        && !s.gap
+        && !next.gap
+        && (s.url == next.url && end == from && to - start <= JOIN)
+    {
+        s.range = Some((start, to));
+        s.seconds += next.seconds;
+        return;
+    }
+    all.push(next);
+}
+
+impl Media {
+    /// The parts of each stretch that has one format, starting with what players need first.
+    pub fn stretches(self) -> Vec<Vec<Segment>> {
+        let mut out: Vec<Vec<Segment>> = Vec::new();
+        let mut last = None;
+        for p in self.parts {
+            let now = (p.stretch, p.map.as_ref().map(|m| (m.url.clone(), m.range)));
+            if last.as_ref() != Some(&now) {
+                out.push(p.map.iter().cloned().collect());
+                last = Some(now);
+            }
+            append(out.last_mut().expect("just added"), p.map.is_some().into(), p.segment);
+        }
+        out
+    }
 }
 
 /// Splits `A=1,B="x,y"`.
@@ -36,8 +95,49 @@ fn join(base: &Url, to: &str) -> Result<Url> {
     base.join(to).map_err(|e| err(format!("The stream contains a bad address: {e}")))
 }
 
-pub fn parse(text: &str, base: &Url, choice: &Choice) -> Result<Playlist> {
-    if text.lines().any(|l| l.starts_with("#EXT-X-STREAM-INF:")) { master(text, base, choice) } else { media(text, base) }
+/// Fills in the values that `EXT-X-DEFINE` names. `given` comes from the main playlist.
+fn define(text: &str, base: &Url, given: &Names) -> Result<(String, Names)> {
+    let mut names = Names::new();
+    if !text.contains("#EXT-X-DEFINE:") {
+        return Ok((text.into(), names));
+    }
+    let fill = |line: &str, names: &Names| -> Result<String> {
+        let (mut out, mut rest) = (String::new(), line);
+        while let Some((before, after)) = rest.split_once("{$") {
+            out.push_str(before);
+            let Some((name, after)) = after.split_once('}') else {
+                out.push_str("{$");
+                rest = after;
+                break;
+            };
+            out.push_str(names.get(name).ok_or_else(|| err(format!("The stream uses an unknown value ({name}).")))?);
+            rest = after;
+        }
+        Ok(out + rest)
+    };
+    let mut out = String::new();
+    for line in text.lines() {
+        let line = fill(line, &names)?;
+        if let Some(a) = line.trim().strip_prefix("#EXT-X-DEFINE:").map(attributes) {
+            let missing = |n: &str| err(format!("The stream needs a value that is missing ({n})."));
+            let (name, value) = if let Some(n) = a.get("IMPORT") {
+                (*n, given.get(*n).cloned().ok_or_else(|| missing(n))?)
+            } else if let Some(n) = a.get("QUERYPARAM") {
+                (*n, base.query_pairs().find(|(k, _)| k == n).map(|(_, v)| v.into_owned()).ok_or_else(|| missing(n))?)
+            } else {
+                (a.get("NAME").copied().unwrap_or(""), a.get("VALUE").copied().unwrap_or("").to_string())
+            };
+            names.insert(name.into(), value);
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    Ok((out, names))
+}
+
+pub fn parse(text: &str, base: &Url, choice: &Choice, given: &Names) -> Result<Playlist> {
+    let (text, names) = define(text, base, given)?;
+    if text.lines().any(|l| l.starts_with("#EXT-X-STREAM-INF:")) { master(&text, base, choice, names) } else { media(&text, base).map(Playlist::Media) }
 }
 
 struct Variant<'a> {
@@ -46,6 +146,15 @@ struct Variant<'a> {
     bandwidth: u64,
     uri: &'a str,
     audio: Option<&'a str>,
+    codecs: &'a str,
+}
+
+impl Variant<'_> {
+    /// Dolby sound comes last among equals, because many programs on Windows cannot play it.
+    fn rank(&self) -> (u32, u64) {
+        let dolby = self.codecs.contains("ec-3") || self.codecs.contains("ac-3");
+        (self.height, if dolby { self.bandwidth / 1000 } else { self.bandwidth })
+    }
 }
 
 fn variants(text: &str) -> Vec<Variant<'_>> {
@@ -56,7 +165,7 @@ fn variants(text: &str) -> Vec<Variant<'_>> {
         let Some(uri) = lines.find(|l| !l.is_empty() && !l.starts_with('#')) else { break };
         let (width, height) = a.get("RESOLUTION").and_then(|r| r.split_once('x')).map_or((0, 0), |(w, h)| (w.parse().unwrap_or(0), h.parse().unwrap_or(0)));
         let bandwidth = a.get("BANDWIDTH").and_then(|b| b.parse().ok()).unwrap_or(0u64);
-        variants.push(Variant { width, height, bandwidth, uri, audio: a.get("AUDIO").copied() });
+        variants.push(Variant { width, height, bandwidth, uri, audio: a.get("AUDIO").copied(), codecs: a.get("CODECS").copied().unwrap_or("") });
     }
     variants
 }
@@ -82,9 +191,9 @@ pub fn subtitles(text: &str, base: &Url) -> Vec<Sub> {
     out
 }
 
-fn master(text: &str, base: &Url, choice: &Choice) -> Result<Playlist> {
+fn master(text: &str, base: &Url, choice: &Choice, names: Names) -> Result<Playlist> {
     let variants = variants(text);
-    let pick = |most| crate::choose(&variants, most, |v| (v.height, v.bandwidth)).ok_or_else(|| err("The stream lists no videos."));
+    let pick = |most| crate::choose(&variants, most, Variant::rank).ok_or_else(|| err("The stream lists no videos."));
     let sound = |v: &Variant| v.audio.and_then(|group| {
         let mut options: Vec<_> = text
             .lines()
@@ -95,15 +204,30 @@ fn master(text: &str, base: &Url, choice: &Choice) -> Result<Playlist> {
         // Without an address of its own, the sound is part of the video.
         options.first()?.get("URI").copied()
     });
-    let best = pick(choice.max_height)?;
-    let audio = sound(best).map(|a| join(base, a)).transpose()?;
-    let video = match (&audio, choice.audio_only) {
-        (Some(_), true) => None,
-        // The sound is inside the picture's file, so take a small one and drop the picture.
-        (None, true) => Some(join(base, pick(480)?.uri)?),
-        (_, false) => Some(join(base, best.uri)?),
+    // The same version may be listed again with another server, for when the first one fails.
+    let same = |v: &Variant| variants.iter().filter(|o| (o.width, o.height, o.bandwidth, o.codecs) == (v.width, v.height, v.bandwidth, v.codecs)).collect::<Vec<_>>();
+    let places = |uris: Vec<&str>| {
+        let mut out = Vec::new();
+        for u in uris {
+            let u = join(base, u)?;
+            if !out.contains(&u) {
+                out.push(u);
+            }
+        }
+        Ok::<_, wormhole_engine::Error>(out)
     };
-    Ok(Playlist::Master { video, audio })
+    let best = pick(choice.max_height)?;
+    // The chosen one comes first, whatever the order in the list.
+    let mut all = same(best);
+    all.sort_by_key(|v| v.uri != best.uri);
+    let audio = places(all.iter().filter_map(|v| sound(v)).collect())?;
+    let video = match (audio.is_empty(), choice.audio_only) {
+        (false, true) => vec![],
+        // The sound is inside the picture's file, so take a small one and drop the picture.
+        (true, true) => places(vec![pick(480)?.uri])?,
+        (_, false) => places(all.iter().map(|v| v.uri).collect())?,
+    };
+    Ok(Playlist::Master { video, audio, names })
 }
 
 /// `length[@offset]`; without an offset it follows the previous range.
@@ -120,72 +244,83 @@ fn hex_iv(s: &str) -> Option<[u8; 16]> {
     Some(u128::from_str_radix(digits, 16).ok()?.to_be_bytes())
 }
 
-fn media(text: &str, base: &Url) -> Result<Playlist> {
-    if !text.lines().any(|l| l.trim() == "#EXT-X-ENDLIST") && !text.contains("#EXT-X-PLAYLIST-TYPE:VOD") {
-        return Err(known(Cause::Live, "This is a live broadcast. It can be downloaded once it has ended."));
-    }
+/// A key and, if the playlist gives one, the value to start with.
+type Plain = (Url, Option<[u8; 16]>);
+
+fn media(text: &str, base: &Url) -> Result<Media> {
     let bad = |what: &str| err(format!("The stream has an invalid {what}."));
-    let mut segments: Vec<Segment> = Vec::new();
-    let mut key: Option<(Url, Option<[u8; 16]>)> = None;
-    let mut map: Option<String> = None;
-    let (mut sequence, mut seconds, mut range) = (0u128, 0.0, None);
+    let mut out = Media { parts: vec![], ended: false, target: 0.0 };
+    // Several keys in a row are offers for different players. One that we can use is enough.
+    let (mut key, mut locked, mut choosing) = (None::<Plain>, false, false);
+    let mut map: Option<Segment> = None;
+    let (mut sequence, mut stretch, mut seconds, mut range, mut gap) = (0u64, 0u64, 0.0, None, false);
     let mut last_end: (Option<Url>, u64) = (None, 0);
+    // Without a value of its own, each part is decrypted with its number.
+    let keyed = |key: &Option<Plain>, sequence: u64| key.clone().map(|(url, iv)| Key { url, iv: iv.unwrap_or(u128::from(sequence).to_be_bytes()) });
     for line in text.lines().map(str::trim) {
         if let Some(n) = line.strip_prefix("#EXT-X-MEDIA-SEQUENCE:") {
             sequence = n.trim().parse().map_err(|_| bad("sequence number"))?;
+        } else if let Some(n) = line.strip_prefix("#EXT-X-DISCONTINUITY-SEQUENCE:") {
+            stretch = n.trim().parse().unwrap_or(0);
+        } else if line == "#EXT-X-DISCONTINUITY" {
+            stretch += 1;
+        } else if line == "#EXT-X-ENDLIST" || line.starts_with("#EXT-X-PLAYLIST-TYPE:VOD") {
+            out.ended = true;
+        } else if let Some(t) = line.strip_prefix("#EXT-X-TARGETDURATION:") {
+            out.target = t.trim().parse().unwrap_or(0.0);
+        } else if line == "#EXT-X-GAP" {
+            gap = true;
         } else if let Some(d) = line.strip_prefix("#EXTINF:") {
-            seconds = d.split(',').next().and_then(|d| d.trim().parse().ok()).unwrap_or(0.0);
+            seconds = d.split(',').next().and_then(|d| d.trim().parse().ok()).filter(|d: &f64| d.is_finite() && *d >= 0.0).unwrap_or(0.0);
         } else if let Some(r) = line.strip_prefix("#EXT-X-BYTERANGE:") {
             range = Some(r);
         } else if let Some(k) = line.strip_prefix("#EXT-X-KEY:") {
+            if !choosing {
+                (key, locked, choosing) = (None, false, true);
+            }
             let a = attributes(k);
-            key = match a.get("METHOD").copied() {
-                Some("NONE") => None,
+            match a.get("METHOD").copied() {
+                Some("NONE") => (key, locked) = (None, false),
                 Some("AES-128") if a.get("KEYFORMAT").is_none_or(|f| *f == "identity") => {
                     let iv = a.get("IV").map(|v| hex_iv(v).ok_or_else(|| bad("decryption value"))).transpose()?;
-                    Some((join(base, a.get("URI").ok_or_else(|| bad("key"))?)?, iv))
+                    key = Some((join(base, a.get("URI").ok_or_else(|| bad("key"))?)?, iv));
                 }
-                _ => return Err(crate::protected()),
-            };
+                _ => locked = true,
+            }
         } else if let Some(m) = line.strip_prefix("#EXT-X-MAP:") {
-            if map.as_deref() == Some(m) {
-                continue; // Often repeated after an interruption.
-            }
-            if map.is_some() {
-                return Err(crate::changes_format());
-            }
-            map = Some(m.into());
             let a = attributes(m);
             let url = join(base, a.get("URI").ok_or_else(|| bad("address"))?)?;
             let range = a.get("BYTERANGE").map(|r| byte_range(r, 0).ok_or_else(|| bad("range"))).transpose()?;
-            let key = key.clone().map(|(url, iv)| Key { url, iv: iv.unwrap_or(sequence.to_be_bytes()) });
-            segments.push(Segment { url, range, key, seconds: 0.0 });
+            if locked && key.is_none() {
+                return Err(crate::protected());
+            }
+            map = Some(Segment { range, key: keyed(&key, sequence), ..Segment::new(url, 0.0) });
         } else if !line.is_empty() && !line.starts_with('#') {
+            if locked && key.is_none() {
+                return Err(crate::protected());
+            }
+            choosing = false;
             let url = join(base, line)?;
             let after = if last_end.0.as_ref() == Some(&url) { last_end.1 } else { 0 };
             let range = range.take().map(|r| byte_range(r, after).ok_or_else(|| bad("range"))).transpose()?;
             if let Some((_, end)) = range {
                 last_end = (Some(url.clone()), end);
             }
-            let key = key.clone().map(|(url, iv)| Key { url, iv: iv.unwrap_or(sequence.to_be_bytes()) });
+            let segment = Segment { range, key: keyed(&key, sequence), gap: std::mem::take(&mut gap), ..Segment::new(url, std::mem::take(&mut seconds)) };
+            out.parts.push(Part { segment, sequence, stretch, map: map.clone() });
             sequence += 1;
-            if let (Some(s), Some((from, to))) = (segments.last_mut(), range)
-                && let Some((start, end)) = s.range
-                && s.key.is_none()
-                && key.is_none()
-                && (s.url == url && end == from && to - start <= JOIN)
-            {
-                s.range = Some((start, to));
-                s.seconds += seconds;
-                continue;
-            }
-            segments.push(Segment { url, range, key, seconds });
         }
     }
-    if segments.is_empty() {
+    if out.parts.is_empty() && locked && key.is_none() {
+        return Err(crate::protected());
+    }
+    if out.parts.is_empty() && out.ended {
         return Err(err("The stream is empty."));
     }
-    Ok(Playlist::Media(Track::new("video", Source::Segments(segments))))
+    if out.target <= 0.0 {
+        out.target = out.parts.iter().map(|p| p.segment.seconds).fold(0.0, f64::max).clamp(1.0, 30.0);
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -196,11 +331,15 @@ mod tests {
         Url::parse("https://a.test/v/index.m3u8?t=1").unwrap()
     }
 
-    fn segments(text: &str) -> Result<Vec<Segment>> {
-        match parse(text, &base(), &Choice::default())? {
-            Playlist::Media(Track { source: Source::Segments(s), .. }) => Ok(s),
+    fn media_of(text: &str) -> Result<Media> {
+        match parse(text, &base(), &Choice::default(), &Names::new())? {
+            Playlist::Media(m) => Ok(m),
             _ => panic!("expected segments"),
         }
+    }
+
+    fn segments(text: &str) -> Result<Vec<Segment>> {
+        media_of(text).map(|m| m.stretches().concat())
     }
 
     #[test]
@@ -210,8 +349,8 @@ mod tests {
             #EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",DEFAULT=YES,URI=\"a.m3u8\"\n\
             #EXT-X-STREAM-INF:BANDWIDTH=100,RESOLUTION=640x360,CODECS=\"x,y\"\nlow.m3u8\n\
             #EXT-X-STREAM-INF:BANDWIDTH=900,RESOLUTION=1920x1080,AUDIO=\"a\"\n/hi.m3u8\n";
-        let pick = |max_height, audio_only| match parse(text, &base(), &Choice { max_height, audio_only, ..Default::default() }).unwrap() {
-            Playlist::Master { video, audio } => [video, audio].map(|u| u.map_or(String::new(), |u| u.path().to_string())),
+        let pick = |max_height, audio_only| match parse(text, &base(), &Choice { max_height, audio_only, ..Default::default() }, &Names::new()).unwrap() {
+            Playlist::Master { video, audio, .. } => [video, audio].map(|u| u.first().map_or(String::new(), |u| u.path().to_string())),
             _ => panic!(),
         };
         assert_eq!(pick(0, false), ["/hi.m3u8", "/v/a.m3u8"]);
@@ -254,10 +393,49 @@ mod tests {
     }
 
     #[test]
-    fn refuses_protected_and_live_streams() {
+    fn refuses_protected_streams_unless_a_plain_key_is_offered_too() {
         for method in ["SAMPLE-AES", "AES-128,KEYFORMAT=\"com.apple.streamingkeydelivery\""] {
             assert!(segments(&format!("#EXT-X-KEY:METHOD={method},URI=\"k\"\na.ts\n#EXT-X-ENDLIST")).is_err());
         }
-        assert!(segments("#EXTM3U\n#EXTINF:4,\na.ts\n").is_err());
+        let both = "#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"s\",KEYFORMAT=\"x\"\na.ts\n#EXT-X-ENDLIST";
+        assert!(segments(both).unwrap()[0].key.is_some());
+        let later = "#EXT-X-KEY:METHOD=AES-128,URI=\"k\"\na.ts\n#EXT-X-KEY:METHOD=SAMPLE-AES,URI=\"s\"\nb.ts\n#EXT-X-ENDLIST";
+        assert!(segments(later).is_err(), "the old key does not count for what comes later");
+    }
+
+    #[test]
+    fn adverts_start_stretches_of_their_own() {
+        let m = media_of(
+            "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI=\"i\"\n#EXTINF:4,\n1\n#EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"ad\"\n#EXTINF:4,\n2\n#EXT-X-GAP\n#EXTINF:3,\n3\n\
+             #EXT-X-DISCONTINUITY\n#EXT-X-MAP:URI=\"i\"\n#EXTINF:4,\n4\n#EXT-X-MAP:URI=\"i\"\n#EXTINF:4,\n5\n",
+        )
+        .unwrap();
+        assert!(!m.ended);
+        let s = m.stretches();
+        let names: Vec<Vec<_>> = s.iter().map(|s| s.iter().map(|s| s.url.path().trim_start_matches("/v/")).collect()).collect();
+        assert_eq!(names, [vec!["i", "1"], vec!["ad", "2", "3"], vec!["i", "4", "5"]]);
+        assert!(s[1][2].gap && !s[2][1].gap);
+    }
+
+    #[test]
+    fn defined_values_are_filled_in() {
+        let given = Names::from([("host".to_string(), "b.test".to_string())]);
+        let text = "#EXTM3U\n#EXT-X-DEFINE:IMPORT=\"host\"\n#EXT-X-DEFINE:QUERYPARAM=\"t\"\n#EXT-X-DEFINE:NAME=\"p\",VALUE=\"{$t}x\"\n#EXTINF:1,\nhttps://{$host}/{$p}.ts\n#EXT-X-ENDLIST";
+        let of = |given: &Names| parse(text, &base(), &Choice::default(), given).map(|p| match p {
+            Playlist::Media(m) => m.parts[0].segment.url.to_string(),
+            _ => panic!(),
+        });
+        assert_eq!(of(&given).unwrap(), "https://b.test/1x.ts");
+        assert!(of(&Names::new()).is_err());
+    }
+
+    #[test]
+    fn the_same_version_on_another_server_is_a_stand_in() {
+        let text = "#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=640x360\nhttps://x.test/a\n#EXT-X-STREAM-INF:BANDWIDTH=9,RESOLUTION=640x360\nhttps://y.test/a\n\
+            #EXT-X-STREAM-INF:BANDWIDTH=5,RESOLUTION=320x180\nlow\n#EXT-X-STREAM-INF:BANDWIDTH=99,RESOLUTION=640x360,CODECS=\"avc1,ec-3\"\ndolby\n";
+        let Playlist::Master { video, .. } = parse(text, &base(), &Choice::default(), &Names::new()).unwrap() else { panic!() };
+        let mut hosts: Vec<_> = video.iter().map(|u| u.host_str().unwrap()).collect();
+        hosts.sort();
+        assert_eq!(hosts, ["x.test", "y.test"]);
     }
 }

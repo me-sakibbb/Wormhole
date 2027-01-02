@@ -87,6 +87,7 @@
     .list { max-height: 116px; overflow-y: auto; }
     label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; }
     label:hover { background: light-dark(rgb(0 0 0 / .06), rgb(255 255 255 / .08)); }
+    label span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     label small { margin-left: auto; font-size: 12px; color: light-dark(#5e5e5e, #a3a3a3); }
     input { margin: 0; flex: none; accent-color: light-dark(#96522f, #d98d6b); }
     .menu .start { position: sticky; bottom: 0; text-align: center; font-weight: 600; border-radius: 6px; background: light-dark(#96522f, #d98d6b); color: light-dark(#fff, #1c0b05); }`;
@@ -254,6 +255,7 @@
     if (mine !== turn) return;
     const m = reply?.menu;
     if (!m) return finish(reply?.error ?? "Wormhole gave no answer", true);
+    if (m.entries?.length) return several(offer, m);
     // The app marks what the settings would choose.
     const usual = m.max_height ? m.qualities.find((q) => q.height <= m.max_height) ?? m.qualities.at(-1) : m.qualities[0];
     const sizes = m.qualities.map((q) => line("radio", "quality", q.height, q === usual, `${q.name}p`, size(q.size)));
@@ -284,13 +286,40 @@
     linger(PATIENT);
   }
 
-  async function grab(offer, pick = null) {
+  /** Lists the videos of a playlist or album. */
+  function several(offer, m) {
+    const time = (s) => (s == null ? "" : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`);
+    const lines = m.entries.map((e, i) => line("checkbox", "entries", i, true, e.title, time(e.seconds)));
+    const sound = line("checkbox", "sound", "1", false, "Sound only");
+    const start = make("button", "start", "");
+    const title = m.more ? `The first ${m.entries.length} videos` : `${m.entries.length} videos`;
+    const form = make("form", "", group(title, lines), sound, start);
+    const count = () => {
+      const n = new FormData(form).getAll("entries").length;
+      start.textContent = n ? `Download ${n}` : "Choose at least one";
+      start.disabled = !n;
+    };
+    form.onchange = count;
+    form.onsubmit = (e) => {
+      e.preventDefault();
+      if (!e.isTrusted) return;
+      const data = new FormData(form);
+      grab(offer, { audio_only: data.has("sound"), max_height: null, subtitles: null }, data.getAll("entries").map(Number));
+    };
+    count();
+    menu.replaceChildren(form);
+    say("Choose what to download");
+    place();
+    linger(PATIENT);
+  }
+
+  async function grab(offer, pick = null, entries = null) {
     clearTimeout(timer);
     menu.replaceChildren();
     say("Sending to Wormhole");
     place();
     const mine = turn;
-    const reply = await ask({ type: "grab", offer, pick });
+    const reply = await ask({ type: "grab", offer, pick, entries });
     if (mine !== turn) return;
     finish(reply?.ok ? "Sent to Wormhole" : `Could not send: ${reply?.error ?? "no reply"}`, !reply?.ok);
   }

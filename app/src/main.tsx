@@ -58,6 +58,8 @@ function App() {
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<number | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
+  /** A page with several videos, from which the user is choosing. */
+  const [choosing, setChoosing] = useState<Item | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [removing, setRemoving] = useState<Item | null>(null);
   /** Opened again from the settings. The first time, it opens by itself. */
@@ -120,21 +122,25 @@ function App() {
   const speed = [...live.values()].reduce((s, l) => s + l.speed, 0);
   const running = all.filter((i) => i.state === "running" && !i.stopping).length;
   const waiting = all.filter((i) => i.state === "queued" || i.state === "waiting").length;
-  const paused = all.filter((i) => i.state === "paused" || i.stopping);
+  const paused = all.filter((i) => i.state === "paused" || i.stopping === "pausing");
   const pausable = all.filter((i) => (i.state === "running" || i.state === "queued" || i.state === "waiting") && !i.stopping);
 
   const copy = (i: Item) => run(navigator.clipboard.writeText(i.url).then(() => setToast({ text: "Link copied.", bad: false })));
   const move = async (i: Item) => { const dir = await pickFolder(i.move_to ?? i.dir); if (dir) await api.setFolder(i.id, dir); };
   const pause = (i: Item): Command => ({ label: "Pause", icon: "pause", run: () => run(api.pause(i.id)) });
+  const save = (i: Item): Command => ({ label: "Stop and save", icon: "stop", run: () => run(api.finish(i.id)) });
+  const recording = (i: Item) => i.state === "running" && !i.stopping && !!live.get(i.id)?.live;
   /** The most likely next step for a download. */
   const main = (i: Item): Command => ({
-    running: pause(i),
+    running: recording(i) ? save(i) : pause(i),
     queued: pause(i),
     waiting: { label: "Try now", icon: "retry" as const, run: () => run(api.resume(i.id)) },
     paused: { label: "Resume", icon: "play" as const, run: () => run(api.resume(i.id)) },
     failed: { label: "Try again", icon: "retry" as const, run: () => run(api.resume(i.id)) },
     done: { label: "Open", icon: "open" as const, run: () => run(api.open(i.id, false)) },
-  })[i.stopping ? "paused" : i.state];
+  })[i.stopping && i.stopping !== "saving" ? "paused" : i.state];
+  /** Pausing stays possible where another command is more likely. */
+  const second = (i: Item) => (i.state === "waiting" || recording(i) ? [pause(i)] : []);
   /** Buttons for what can be done about a problem. Trying again is already the main command. */
   const remedies = (i: Item): Command[] => {
     const all: Partial<Record<Action, Command>> = {
@@ -143,6 +149,8 @@ function App() {
       browser: { label: "Open in the browser", icon: "web", run: () => run(api.openPage(i.id)) },
       save_page: { label: "Save the page", icon: "Documents", run: () => run(api.savePage(i.id)) },
       install_tools: { label: "Install video tools", icon: "tools", run: () => setView("Settings") },
+      newest_tools: { label: "Try the newest yt-dlp", icon: "update", run: () => { setToast({ text: "Getting the newest version of yt-dlp.", bad: false }); run(api.newestTools(i.id)); } },
+      choose_videos: { label: "Choose videos", icon: "all", run: () => setChoosing(i) },
       choose_folder: { label: "Choose another folder", icon: "move", run: () => run(move(i)) },
       report: { label: "Copy report", icon: "copy", run: () => run(api.copyReport(i.id).then(() => setToast({ text: "Report copied. It contains no logins.", bad: false }))) },
     };
@@ -240,9 +248,9 @@ function App() {
         </>}
       </main>
       {item && <Details item={item} live={live.get(item.id)} onClose={() => setSelected(null)} onCopy={() => copy(item)}
-        remedies={remedies(item)} commands={[main(item), ...(item.state === "waiting" ? [pause(item)] : []), showFolder(item), changeFolder(item), remove(item)]} />}
+        remedies={remedies(item)} commands={[main(item), ...second(item), showFolder(item), changeFolder(item), remove(item)]} />}
       {menu && menuItem && <Menu x={menu.x} y={menu.y} onClose={() => setMenu(null)}
-        commands={[main(menuItem), ...(menuItem.state === "waiting" ? [pause(menuItem)] : []), null, showFolder(menuItem), changeFolder(menuItem), { label: "Copy link", icon: "copy", run: () => copy(menuItem) }, null, remove(menuItem)]} />}
+        commands={[main(menuItem), ...second(menuItem), null, showFolder(menuItem), changeFolder(menuItem), { label: "Copy link", icon: "copy", run: () => copy(menuItem) }, null, remove(menuItem)]} />}
       {touring && <Tour initial={settings} onSaved={setSettings} onClose={() => setGuide(false)} />}
       {adding !== null && !touring && <AddDialog key={adding} url={adding} folder={settings?.sort_into_folders ? `${settings.folder}, sorted by type` : settings?.folder ?? "Default folder"} onClose={(added) => {
         setAdding(null);
@@ -251,8 +259,13 @@ function App() {
         if (added.length === 1) setSelected(added[0]);
         else setToast({ text: `${added.length} downloads added.`, bad: false });
       }} />}
+      {choosing && <AddDialog url={choosing.url} kind="video" folder={settings?.sort_into_folders ? `${settings.folder}, sorted by type` : settings?.folder ?? "Default folder"} onClose={(added) => {
+        // The page itself has done its part.
+        if (added.length) { run(api.remove(choosing.id, false)); setToast({ text: `${added.length} ${added.length === 1 ? "download" : "downloads"} added.`, bad: false }); }
+        setChoosing(null);
+      }} />}
       {/* It waits while the user is doing something else. */}
-      {update && updating && !touring && adding === null && !removing && !clearing && <UpdateDialog update={update} onClose={() => { setUpdating(false); run(api.updateLater()); }} />}
+      {update && updating && !touring && adding === null && !choosing && !removing && !clearing && <UpdateDialog update={update} onClose={() => { setUpdating(false); run(api.updateLater()); }} />}
       {removing && <RemoveDialog item={removing} run={run} onClose={() => setRemoving(null)} />}
       {clearing && <Dialog title="Clear finished downloads?" onClose={() => setClearing(false)}>
         <p>They disappear from this list. The files stay where they are.</p>
@@ -278,7 +291,7 @@ function Row({ item, live, selected, main, onSelect, onOpen, onMenu }: {
     done: [size(item.total), item.error].filter(Boolean).join(", "),
     waiting: item.next_try === null ? "Waiting for the internet" : `${item.problem?.title ?? "Waiting"} at ${clock(item.next_try)}`,
     failed: item.problem?.title ?? item.error ?? "Failed",
-    running: item.stopping ? "Pausing" : joins ? joining(item) : arriving ? amount : "Connecting",
+    running: item.stopping === "saving" ? "Saving the recording" : item.stopping ? "Pausing" : joins ? joining(item) : live?.live ? `Recording live, ${size(done)} so far` : arriving ? amount : "Connecting",
   }[item.state];
   return (
     <li className={`${item.state} ${selected ? "selected" : ""}`} onContextMenu={(e) => { e.preventDefault(); onMenu(e.clientX, e.clientY); }}>
