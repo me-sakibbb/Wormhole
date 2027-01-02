@@ -95,6 +95,7 @@ pub async fn fetch(update: &Update, dir: &Path, cancel: CancellationToken, progr
         existing: None,
         mirrors: vec![],
         key: None,
+        form: None,
     };
     download(request, Options::default(), cancel, progress).await.map(|o| o.path).map_err(|e| e.to_string())
 }

@@ -28,6 +28,7 @@ const file = randomBytes(6_000_000);
 const hash = (b) => createHash("sha256").update(b).digest("hex");
 let used = 0;
 const seen = [];
+const posts = []; // Bodies of forms.
 const members = []; // Whether each request for the members' video had the login.
 const site = createServer((q, r) => {
   const path = q.url.split("?")[0];
@@ -47,7 +48,26 @@ const site = createServer((q, r) => {
   }
   switch (path) {
     case "/": return page(`<a id=plain href=/plain.zip>a</a> <a id=private href=/private.zip>b</a> <a id=redirect href=/redirect>c</a>
-      <a id=once href=/once.zip>d</a> <a id=alt href=/alt.zip>e</a> <a id=small href=/small>f</a><form id=form method=post action=/form.zip><button>g</button></form>`);
+      <a id=once href=/once.zip>d</a> <a id=alt href=/alt.zip>e</a> <a id=small href=/small>f</a><form id=form method=post action=/form.zip><input type=hidden name=a value="1 &amp;"><button>g</button></form>
+      <form id=upload method=post enctype=multipart/form-data action=/upload.zip><input name=a value=1><button>h</button></form>`);
+    case "/form.zip": case "/upload.zip": {
+      let body = "";
+      q.on("data", (d) => { body += d; }).on("end", () => { posts.push(`${path} ${body}`); if (q.method === "POST") send(path.slice(1)); else r.writeHead(405).end(); });
+      return;
+    }
+    // Ways in which players load media without a telling address or type.
+    case "/hidden": return page(`<title>Hidden film</title><script>fetch("/api/play?id=7").then((r) => r.text())</script>`);
+    case "/xhr": return page(`<title>Xhr film</title><script>const x = new XMLHttpRequest(); x.open("GET", "/api/play?id=8"); x.responseType = "arraybuffer"; x.send()</script>`);
+    case "/api/play": return r.writeHead(200, { "Content-Type": "application/json" }).end(readFileSync(join(root, "hls", "out.m3u8"), "utf8").replace(/^out/gm, `http://127.0.0.1:${port}/hls/out`));
+    case "/memory": return page(`<title>Memory film</title><script>fetch("/api/odd").then((r) => r.json()).then(({ list }) => fetch(URL.createObjectURL(new Blob([list]))))</script>`);
+    case "/api/odd": return r.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify({ list: readFileSync(join(root, "hls", "out.m3u8"), "utf8").replace(/^out/gm, `http://127.0.0.1:${port}/hls/out`) }));
+    case "/worker": return page(`<title>Worker film</title><script>navigator.serviceWorker.register("/sw.js")</script>`);
+    case "/sw.js": return r.writeHead(200, { "Content-Type": "text/javascript" }).end(`oninstall = (e) => e.waitUntil(fetch("/hls/out.m3u8?worker"))`);
+    case "/raw": return page(`<title>Raw</title><video muted autoplay width=640 height=360 src=/stream/55></video>`);
+    case "/stream/55": return r.writeHead(200, { "Content-Type": "application/octet-stream" }).end(readFileSync(join(root, "clip.mp4")));
+    case "/song": return page(`<title>A song</title><body style="margin:120px"><audio controls src=/song.mp3></audio>`);
+    case "/song.mp3": return r.writeHead(200, { "Content-Type": "audio/mpeg" }).end(readFileSync(join(root, "song.mp3")));
+    case "/private2.zip": return /session=ok/.test(q.headers.cookie ?? "") ? send("private2.zip") : page("please log in");
     case "/film": return page(`<title>My film</title><script>fetch("/hls/out.m3u8")</script>`);
     case "/clip.mp4": try { return r.writeHead(200, { "Content-Type": "video/mp4" }).end(readFileSync(join(root, "clip.mp4"))); } catch { return r.writeHead(404).end(); }
     case "/members.mp4":
@@ -174,8 +194,9 @@ try {
   for (let i = 0; i < 40 && !names(theirs).includes("small.txt"); i++) await sleep(200);
   check("small file stays in the browser", names(theirs).includes("small.txt"), report());
   await click("#form button");
-  check("form download stays in the browser", await arrives(theirs, "form.zip"), report());
-  check("form was sent only once", seen.filter((s) => s.includes("/form.zip")).length === 1);
+  check("a file from a form goes to Wormhole", await arrives(ours, "form.zip"), `${report()} ${posts}`);
+  await click("#upload button");
+  check("a form that could hold files stays in the browser", await arrives(theirs, "upload.zip") && posts.filter((p) => p.startsWith("/upload")).length === 1, `${report()} ${posts}`);
 
   mkdirSync(join(root, "hls"));
   let ffmpeg = true;
@@ -189,7 +210,7 @@ try {
     await sleep(500);
     const expression = `(async () => {
       const all = await chrome.storage.session.get();
-      const key = Object.keys(all).find((k) => all[k].some((v) => v.url.endsWith("/hls/out.m3u8")));
+      const key = Object.keys(all).find((k) => k.startsWith("videos-") && all[k].some((v) => v.url.endsWith("/hls/out.m3u8")));
       if (!key) return "not detected: " + JSON.stringify(all);
       const reply = await chrome.runtime.sendMessage({ type: "video", tabId: Number(key.split("-")[1]), url: "${base}/hls/out.m3u8", title: "My film" });
       return reply.ok ? "ok" : reply.error;
@@ -204,15 +225,56 @@ try {
     writeFileSync(join(root, "hls", "main.m3u8"), "#EXTM3U\n#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"s\",NAME=\"English\",LANGUAGE=\"en\",URI=\"en.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=320x180,SUBTITLES=\"s\"\nout.m3u8\n");
     writeFileSync(join(root, "hls", "en.m3u8"), "#EXTM3U\n#EXTINF:8,\nen.vtt\n#EXT-X-ENDLIST\n");
     writeFileSync(join(root, "hls", "en.vtt"), "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n");
+    execFileSync("ffmpeg", "-v error -f lavfi -i sine=duration=20 song.mp3".split(" "), { cwd: root });
+    {
+      const { targetId } = await cdp("Target.createTarget", { url: `chrome-extension://${ext.id}/links.html?tab=0`, background: true });
+      const own = await attach({ targetId });
+      const inOwn = async (expression) => { const r = await cdp("Runtime.evaluate", { expression: `(async () => { ${expression} })()`, awaitPromise: true, returnByValue: true }, own); return r.result.value ?? JSON.stringify(r); };
+      await sleep(500);
+      for (const [path, title, what] of [
+        ["/hidden", "Hidden film", "a playlist without a telling name or type is found"],
+        ["/xhr", "Xhr film", "a playlist loaded as raw data is found"],
+        ["/memory", "Memory film", "a playlist that exists only in memory is found"],
+        ["/worker", "Worker film", "a playlist loaded by a service worker is found"],
+      ]) {
+        await go(base + path);
+        const sent = await inOwn(`
+          const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === "${base}${path}");
+          for (let i = 0; i < 20; i++) {
+            const { videos } = await chrome.runtime.sendMessage({ type: "found", tabId: tab.id });
+            if (videos.length) { const r = await chrome.runtime.sendMessage({ type: "video", tabId: tab.id, url: videos[0].url }); return videos.length === 1 && r.ok ? "ok" : JSON.stringify([videos, r]); }
+            await new Promise((r) => setTimeout(r, 150));
+          }
+          return "nothing found";`);
+        for (let i = 0; i < 50 && !names(ours).includes(`${title}.mp4`); i++) await sleep(200);
+        check(what, sent === "ok" && names(ours).includes(`${title}.mp4`), `${sent} ${report()} ${JSON.stringify(history())}`);
+      }
+      await go(`${base}/raw`);
+      const raw = await inOwn(`const [tab] = (await chrome.tabs.query({})).filter((t) => t.url === "${base}/raw"); await new Promise((r) => setTimeout(r, 500)); return (await chrome.runtime.sendMessage({ type: "found", tabId: tab.id })).videos.map((v) => v.url.split("/").pop()).join();`);
+      check("a video sent as unknown data is found", raw === "55", raw);
+      const linked = await inOwn(`return (await chrome.runtime.sendMessage({ type: "add", urls: ["${base}/private2.zip"], page: "${base}/" })).ok`);
+      check("a link that needs a login works without being opened first", linked === true && await arrives(ours, "private2.zip"), `${linked} ${report()} ${JSON.stringify(history())}`);
+      await cdp("Target.closeTarget", { targetId });
+    }
     if (ytdlp) {
       const { targetId } = await cdp("Target.createTarget", { url: `chrome-extension://${ext.id}/links.html?tab=0`, background: true });
       const own = await attach({ targetId });
       await sleep(500);
-      const sendPage = async (incognito) => (await cdp("Runtime.evaluate", { expression: `chrome.runtime.sendMessage({ type: "page", url: "${base}/members.mp4", incognito: ${incognito} }).then((r) => r.ok)`, awaitPromise: true, returnByValue: true }, own)).result.value;
+      const inWorker = async (expression) => {
+        const worker = (await cdp("Target.getTargets")).targetInfos.find((t) => t.type === "service_worker" && t.url.startsWith(`chrome-extension://${ext.id}`));
+        return cdp("Runtime.evaluate", { expression }, await attach(worker));
+      };
+      // Tests cannot open private windows with extensions, so the tab is made to look like one.
+      const sendPage = async (incognito) => {
+        await cdp("Runtime.evaluate", { expression: `chrome.runtime.sendMessage({ type: "found", tabId: 0 })`, awaitPromise: true }, own); // Wakes the worker.
+        await inWorker(`globalThis.realGet ??= chrome.tabs.get.bind(chrome.tabs); chrome.tabs.get = async (id) => (id === -7 ? { id, url: "${base}/members.mp4", incognito: ${incognito} } : realGet(id)); 0`);
+        const r = await cdp("Runtime.evaluate", { expression: `chrome.runtime.sendMessage({ type: "page", tabId: -7 })`, awaitPromise: true, returnByValue: true }, own);
+        return r.result.value?.ok === true || JSON.stringify(r);
+      };
       const ended = async (n) => { for (let i = 0; i < 200; i++) { const h = history().filter((d) => /members/.test(d.name)); if (h.length === n && h.every((d) => /done|failed/.test(d.state))) return h; await sleep(200); } return history(); };
       const sent = await sendPage(true);
       const [refused] = await ended(1);
-      check("a private window's login is not used", sent && refused.state === "failed" && /log in there/.test(refused.error) && !members.includes(true), JSON.stringify([refused, members]));
+      check("a private window's login is not used", sent === true && refused.state === "failed" && /log in there/.test(refused.error) && !members.includes(true), JSON.stringify([sent, refused, members]));
       members.length = 0;
       await sendPage(false);
       const all = await ended(2);
@@ -268,6 +330,10 @@ try {
       }
       return false;
     };
+    await go(`${base}/song`);
+    await cdp("Runtime.evaluate", { expression: `document.querySelector("audio").muted = true; document.querySelector("audio").play()`, userGesture: true }, tab);
+    check("a sound player gets a download button", await pressInside("Download audio"), report());
+    check("the button downloads the sound", await saved("song.mp3"), `${report()} ${JSON.stringify(history())}`);
     await go(`${base}/player`);
     let steps = true;
     for (const s of ["Quality and subtitles", "Sound only", "English", "Download"]) steps = steps && await pressInside(s);
@@ -280,7 +346,7 @@ try {
   await go(`${base}/`);
   await click("#plain");
   check("a closed app is started when needed", await arrives(ours, "plain (1).zip"), `${report()}\n  requests: ${seen.slice(-4)}\n  browser: ${await downloads()}\n  app: ${JSON.stringify(history())}`);
-  check("nothing was downloaded twice", names(ours).filter((n) => n.endsWith(".zip")).length === 4 && names(theirs).length === 4, report());
+  check("nothing was downloaded twice", names(ours).filter((n) => n.endsWith(".zip")).length === (ffmpeg ? 6 : 5) && names(theirs).length === 4, report());
 } catch (e) {
   check("test ran to the end", false, e.stack + logs);
 } finally {

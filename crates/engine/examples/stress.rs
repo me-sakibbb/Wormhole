@@ -18,7 +18,7 @@ async fn main() {
     while t.elapsed() < Duration::from_secs(secs) {
         let d = tempfile::tempdir().unwrap();
         let url = format!("http://{}/f.bin?size={size}&{query}", s.addr);
-        let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![], key: None };
+        let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![], key: None, form: None };
         let mut opts = Options { remember_hosts: false, unbuffered: direct, cached_up_to: if a[2] == "mapped" { u64::MAX } else { 0 }, ..Default::default() };
         if a.get(4).is_some_and(|x| x == "bounded") {
             (opts.bounded_start, opts.max_chunk) = (true, 1 << 20);

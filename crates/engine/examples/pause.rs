@@ -13,7 +13,7 @@ async fn main() {
     let s = start("127.0.0.1:0").await.unwrap();
     let d = tempfile::tempdir().unwrap();
     let url = format!("http://{}/f.bin?size={}&{}", s.addr, mb * 1_000_000, a[3]);
-    let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![], key: None };
+    let req = Request { url, headers: vec![], dir: d.path().into(), name: None, sha256: None, existing: None, mirrors: vec![], key: None, form: None };
     let mut opts = Options { remember_hosts: false, ..Default::default() };
     if a.get(4).is_some_and(|x| x == "before") {
         opts.mapped = false;

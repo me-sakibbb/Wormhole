@@ -2,11 +2,12 @@
 use crate::error::{Error, Result};
 use crate::route::{Protocol, Route, Via};
 use bytes::{Buf, Bytes};
-use http_body_util::{BodyExt, Empty};
+use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use hyper::client::conn::{http1, http2};
 use hyper::header::{self, HeaderMap, HeaderName, HeaderValue};
-use hyper::{Request, StatusCode};
+use hyper::{Method, Request, StatusCode};
+use crate::Form;
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use rustls::pki_types::ServerName;
 use std::net::SocketAddr;
@@ -70,8 +71,8 @@ fn untrusted(url: &Url, e: &std::io::Error) -> Option<Error> {
 }
 
 enum Sender {
-    H1(http1::SendRequest<Empty<Bytes>>),
-    H2(http2::SendRequest<Empty<Bytes>>),
+    H1(http1::SendRequest<Full<Bytes>>),
+    H2(http2::SendRequest<Full<Bytes>>),
     H3(Box<h3::client::SendRequest<h3_quinn::OpenStreams, Bytes>>),
 }
 
@@ -216,13 +217,23 @@ impl Conn {
     }
 
     pub async fn get(&mut self, url: &Url, headers: &HeaderMap, range: Option<(u64, Option<u64>)>) -> Result<Reply> {
+        self.ask(url, headers, range, None).await
+    }
+
+    /// Sends a form.
+    pub async fn post(&mut self, url: &Url, headers: &HeaderMap, form: &Form) -> Result<Reply> {
+        self.ask(url, headers, None, Some(form)).await
+    }
+
+    async fn ask(&mut self, url: &Url, headers: &HeaderMap, range: Option<(u64, Option<u64>)>, form: Option<&Form>) -> Result<Reply> {
         let bad = |e: &dyn std::fmt::Display| Error::Url(e.to_string());
         // HTTP/2 and 3 carry the site in the address itself instead of a Host header.
         let whole = !matches!(self.sender, Sender::H1(_));
         let host = &url[url::Position::BeforeHost..url::Position::AfterPort];
         let path = &url[url::Position::BeforePath..url::Position::AfterQuery];
         let target = if whole { format!("{}://{host}{path}", url.scheme()) } else { path.to_string() };
-        let mut req = Request::get(target).body(()).map_err(|e| bad(&e))?;
+        let method = if form.is_some() { Method::POST } else { Method::GET };
+        let mut req = Request::builder().method(method).uri(target).body(()).map_err(|e| bad(&e))?;
         let h = req.headers_mut();
         *h = headers.clone();
         if !whole {
@@ -237,12 +248,20 @@ impl Conn {
             };
             h.insert(header::RANGE, HeaderValue::from_str(&v).unwrap());
         }
+        let body = form.map_or_else(Bytes::new, |f| Bytes::copy_from_slice(&f.data));
+        if let Some(f) = form {
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&f.mime).map_err(|e| bad(&e))?);
+            h.insert(header::CONTENT_LENGTH, body.len().into());
+        }
         let send = async {
             match &mut self.sender {
-                Sender::H1(s) => s.send_request(req.map(|_| Empty::new())).await.map(hyper_reply).map_err(net),
-                Sender::H2(s) => s.send_request(req.map(|_| Empty::new())).await.map(hyper_reply).map_err(net),
+                Sender::H1(s) => s.send_request(req.map(|_| Full::new(body))).await.map(hyper_reply).map_err(net),
+                Sender::H2(s) => s.send_request(req.map(|_| Full::new(body))).await.map(hyper_reply).map_err(net),
                 Sender::H3(s) => {
                     let mut stream = s.send_request(req).await.map_err(net)?;
+                    if !body.is_empty() {
+                        stream.send_data(body).await.map_err(net)?;
+                    }
                     stream.finish().await.map_err(net)?;
                     let (parts, ()) = stream.recv_response().await.map_err(net)?.into_parts();
                     Ok(Reply { status: parts.status, headers: parts.headers, body: Body::H3(Box::new(stream)) })

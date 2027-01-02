@@ -186,12 +186,15 @@ impl Menu {
 }
 
 /// Lists what there is to choose. For web pages the look-up is kept for the download itself.
-pub async fn menu(url: &str, headers: &[(String, String)], cookies: &[Cookie], kind: Kind, tools: &tools::Found) -> Result<Menu> {
+pub async fn menu(url: &str, headers: &[(String, String)], cookies: &[Cookie], kind: Kind, text: Option<String>, tools: &tools::Found) -> Result<Menu> {
     let parsed = Url::parse(url).map_err(|e| Error::Url(e.to_string()))?;
     if kind == Kind::Video {
-        return ytdlp::menu(url, cookies, tools).await;
+        return ytdlp::menu(url, headers, cookies, tools).await;
     }
-    let (text, base) = playlist(&parsed, &parsed, &header_map(headers)).await?;
+    let (text, base) = match text {
+        Some(t) => (t, parsed.clone()),
+        None => playlist(&parsed, &parsed, &header_map(headers)).await?,
+    };
     let text = text.trim_start_matches('\u{feff}');
     let (qualities, subs) = if is_dash(text) { dash::menu(text, &base)? } else { (hls::qualities(text), hls::subtitles(text, &base)) };
     Ok(Menu::new(title(&parsed), qualities, None, &subs))
@@ -216,6 +219,8 @@ pub struct Job {
     pub dir: PathBuf,
     /// Without an extension, because that depends on the contents.
     pub name: Option<String>,
+    /// The text of the stream's playlist, if that has no address. `url` is then the page it is from.
+    pub playlist: Option<String>,
     pub choice: Choice,
     pub tools: tools::Found,
 }
@@ -296,6 +301,7 @@ impl Work {
                         existing: None,
                         mirrors: vec![],
                         key: Some(t.track.id),
+                        form: None,
                     };
                     // Links of tracks expire, and are replaced without the user.
                     files.push((i, file, request, Options { heed_limits: false, ..t.opts }));
@@ -449,8 +455,12 @@ async fn playlist(url: &Url, site: &Url, headers: &HeaderMap) -> Result<(String,
 }
 
 /// Reads a playlist and everything it refers to, up to the list of parts.
-async fn read(url: &Url, headers: &HeaderMap, choice: &Choice) -> Result<(Vec<Track>, Vec<Sub>)> {
-    let (text, base) = playlist(url, url, headers).await?;
+/// `text` is the playlist itself, if it is known already.
+async fn read(url: &Url, text: Option<&str>, headers: &HeaderMap, choice: &Choice) -> Result<(Vec<Track>, Vec<Sub>)> {
+    let (text, base) = match text {
+        Some(t) => (t.to_string(), url.clone()),
+        None => playlist(url, url, headers).await?,
+    };
     let text = text.trim_start_matches('\u{feff}');
     if is_dash(text) {
         return Ok((dash::parse(text, &base, choice)?, dash::menu(text, &base)?.1));
@@ -490,7 +500,7 @@ pub async fn stream(job: Job, opts: Options, cancel: CancellationToken, progress
     let url = Url::parse(&job.url).map_err(|e| Error::Url(e.to_string()))?;
     let headers = header_map(&job.headers);
     let (tracks, subs) = tokio::select! {
-        t = read(&url, &headers, &job.choice) => t?,
+        t = read(&url, job.playlist.as_deref(), &headers, &job.choice) => t?,
         _ = cancel.cancelled() => return Err(Error::Cancelled),
     };
     let name = job.name.clone().unwrap_or_else(|| title(&url));

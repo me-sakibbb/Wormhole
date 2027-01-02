@@ -32,7 +32,7 @@ struct Page {
     login: bool,
 }
 
-fn command(tools: &tools::Found, login: Option<&Login>) -> Result<Command> {
+fn command(tools: &tools::Found, from: &Ask, login: Option<&Login>) -> Result<Command> {
     let program = tools.ytdlp.as_ref().ok_or_else(|| known(Cause::Tools, "Video pages need the video tools. Install them in Settings."))?;
     let mut c = quiet(program);
     c.args(["--ignore-config", "--no-playlist", "--no-warnings", "--encoding", "utf-8"]);
@@ -47,7 +47,25 @@ fn command(tools: &tools::Found, login: Option<&Login>) -> Result<Command> {
     if let Some(l) = login {
         c.arg("--cookies").arg(l.file());
     }
+    if let Some(r) = from.referer {
+        c.args(["--referer", r]);
+    }
     Ok(c)
+}
+
+/// Where a video is shown, and who asks for it.
+struct Ask<'a> {
+    url: &'a str,
+    /// The page that embeds the player. Some players only work on certain sites.
+    referer: Option<&'a str>,
+    cookies: &'a [Cookie],
+}
+
+impl<'a> Ask<'a> {
+    fn new(url: &'a str, headers: &'a [(String, String)], cookies: &'a [Cookie]) -> Self {
+        let referer = headers.iter().find(|(k, _)| k.eq_ignore_ascii_case("referer")).map(|(_, v)| v.as_str());
+        Self { url, referer: referer.filter(|r| r.starts_with("http")), cookies }
+    }
 }
 
 const UNREADABLE: &str = "The video could not be read";
@@ -66,19 +84,19 @@ fn problem(stderr: &str) -> Error {
 
 /// Asks without the login first, so that the site only learns who is asking if it must.
 /// Also tells whether the login was needed.
-async fn describe(tools: &tools::Found, url: &str, cookies: &[Cookie], cancel: &CancellationToken) -> Result<(Value, bool)> {
-    match ask(tools, url, None, cancel).await {
+async fn describe(tools: &tools::Found, from: &Ask<'_>, cancel: &CancellationToken) -> Result<(Value, bool)> {
+    match ask(tools, from, None, cancel).await {
         Err(Error::Known(cause, e)) if e.starts_with(UNREADABLE) && !e.contains("Unsupported URL") => {
-            let Some(login) = Login::new(url, cookies)? else { return Err(Error::Known(cause, e)) };
-            Ok((ask(tools, url, Some(&login), cancel).await?, true))
+            let Some(login) = Login::new(from.url, from.cookies)? else { return Err(Error::Known(cause, e)) };
+            Ok((ask(tools, from, Some(&login), cancel).await?, true))
         }
         r => Ok((r?, false)),
     }
 }
 
-async fn ask(tools: &tools::Found, url: &str, login: Option<&Login>, cancel: &CancellationToken) -> Result<Value> {
-    let mut c = command(tools, login)?;
-    c.args(["-f", "bv*+ba/b/ba", "-J", "--flat-playlist", "--", url]).stdout(Stdio::piped()).stderr(Stdio::piped());
+async fn ask(tools: &tools::Found, from: &Ask<'_>, login: Option<&Login>, cancel: &CancellationToken) -> Result<Value> {
+    let mut c = command(tools, from, login)?;
+    c.args(["-f", "bv*+ba/b/ba", "-J", "--flat-playlist", "--", from.url]).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = tokio::select! {
         o = tokio::time::timeout(Duration::from_secs(120), c.output()) => o,
         _ = cancel.cancelled() => return Err(Error::Cancelled),
@@ -115,15 +133,15 @@ fn lookup(url: &str, keep: bool) -> Lookup {
     cell
 }
 
-async fn page(tools: &tools::Found, url: &str, cookies: &[Cookie], cancel: &CancellationToken) -> Result<Arc<Page>> {
-    let (mut v, mut login) = describe(tools, url, cookies, cancel).await?;
+async fn page(tools: &tools::Found, from: Ask<'_>, cancel: &CancellationToken) -> Result<Arc<Page>> {
+    let (mut v, mut login) = describe(tools, &from, cancel).await?;
     if v["_type"] == "playlist" {
         let entries = v["entries"].as_array().cloned().unwrap_or_default();
         let [only] = &entries[..] else {
             return Err(err(format!("This page lists {} videos. Add them one at a time.", entries.len())));
         };
         let url = only["url"].as_str().filter(|u| u.starts_with("http")).ok_or_else(|| known(Cause::Unreadable, "No video was found on this page."))?;
-        (v, login) = describe(tools, url, cookies, cancel).await?;
+        (v, login) = describe(tools, &Ask { url, ..from }, cancel).await?;
     }
     if v["is_live"] == true {
         return Err(known(Cause::Live, "This is a live broadcast. It can be downloaded once it has ended."));
@@ -138,7 +156,7 @@ fn title(v: &Value) -> String {
 pub async fn look_up(job: &Job, cancel: &CancellationToken) -> Result<Found> {
     let cell = lookup(&job.url, false);
     let page = tokio::select! {
-        p = cell.get_or_try_init(|| page(&job.tools, &job.url, &job.cookies, cancel)) => p?,
+        p = cell.get_or_try_init(|| page(&job.tools, Ask::new(&job.url, &job.headers, &job.cookies), cancel)) => p?,
         _ = cancel.cancelled() => return Err(Error::Cancelled),
     };
     let v = &page.about;
@@ -147,10 +165,10 @@ pub async fn look_up(job: &Job, cancel: &CancellationToken) -> Result<Found> {
     Ok(Found { title: title(v), formats, subs: subtitles(v), headers, login: page.login })
 }
 
-pub async fn menu(url: &str, cookies: &[Cookie], tools: &tools::Found) -> Result<Menu> {
+pub async fn menu(url: &str, headers: &[(String, String)], cookies: &[Cookie], tools: &tools::Found) -> Result<Menu> {
     let cell = lookup(url, true);
     let never = CancellationToken::new();
-    let v = &cell.get_or_try_init(|| page(tools, url, cookies, &never)).await?.about;
+    let v = &cell.get_or_try_init(|| page(tools, Ask::new(url, headers, cookies), &never)).await?.about;
     let sum = |f: &[&Value]| f.iter().map(|f| f["filesize"].as_u64().or(f["filesize_approx"].as_f64().map(|n| n as u64))).sum::<Option<u64>>();
     let all = v["formats"].as_array().map_or(&[][..], |f| f);
     let qualities = all.iter().filter(|f| has(f, "vcodec")).filter_map(|f| {
@@ -250,7 +268,7 @@ impl Found {
                 "http" | "https" => Source::File(url.clone()),
                 "m3u8" | "m3u8_native" => {
                     let tracks = tokio::select! {
-                        t = crate::read(&url, &headers, choice) => t.map(|(t, _)| t),
+                        t = crate::read(&url, None, &headers, choice) => t.map(|(t, _)| t),
                         _ = cancel.cancelled() => return Err(Error::Cancelled),
                     };
                     match tracks.map(|mut t| (t.len() == 1).then(|| t.remove(0).source)) {
@@ -286,7 +304,7 @@ fn fragments(f: &Value) -> Option<Vec<Segment>> {
 /// Lets yt-dlp do the whole download, with the user's login if the look-up needed it.
 pub async fn download(job: &Job, login: bool, folder: &Path, name: &str, cancel: &CancellationToken, progress: &watch::Sender<Progress>) -> Result<PathBuf> {
     let login = if login { Login::new(&job.url, &job.cookies)? } else { None };
-    let mut c = command(&job.tools, login.as_ref())?;
+    let mut c = command(&job.tools, &Ask::new(&job.url, &job.headers, &job.cookies), login.as_ref())?;
     let format = match (job.choice.audio_only, job.choice.max_height) {
         (true, _) => "ba[ext=m4a]/ba/b".to_string(),
         (_, 0) => "bv*+ba/b/ba".to_string(),
@@ -386,11 +404,11 @@ mod tests {
         let count = || std::fs::read_to_string(&calls).unwrap().lines().count();
 
         for cookies in [vec![], vec![cookie(".b.test")]] {
-            let e = describe(&tools, "https://www.a.test/1", &cookies, &never).await.unwrap_err().to_string();
+            let e = describe(&tools, &Ask::new("https://www.a.test/1", &[], &cookies), &never).await.unwrap_err().to_string();
             assert!(e.contains("log in there"), "{e}");
         }
         assert_eq!(count(), 2, "nothing to try again with");
-        let (v, login) = describe(&tools, "https://www.a.test/1", &[cookie(".a.test"), cookie(".b.test")], &never).await.unwrap();
+        let (v, login) = describe(&tools, &Ask::new("https://www.a.test/1", &[], &[cookie(".a.test"), cookie(".b.test")]), &never).await.unwrap();
         assert!(login && v["title"] == "Talk");
         assert_eq!(count(), 4);
         let seen = std::fs::read_to_string(seen).unwrap();
@@ -411,7 +429,7 @@ mod tests {
     async fn the_menu_is_made_from_the_look_up_and_leaves_it_for_the_download() {
         let url = "https://a.test/menu";
         lookup(url, true).set(Arc::new(Page { about: page(), login: false })).ok().unwrap();
-        let m = menu(url, &[], &Default::default()).await.unwrap();
+        let m = menu(url, &[], &[], &Default::default()).await.unwrap();
         assert_eq!(m.qualities.iter().map(|q| (q.name, q.size)).collect::<Vec<_>>(), [(1080, Some(92)), (360, Some(32))]);
         assert_eq!(m.sound_size, Some(10));
         assert_eq!(m.subtitles.iter().map(|s| (s.id.as_str(), s.automatic)).collect::<Vec<_>>(), [("de", false), ("auto:en", true)]);

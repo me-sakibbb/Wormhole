@@ -19,6 +19,7 @@ async fn get(s: &Server, dir: &TempDir, path: &str, query: &str, key: Option<Str
         existing: None,
         mirrors: vec![],
         key,
+        form: None,
     };
     download(req, opts, CancellationToken::new(), watch::Sender::new(Progress::default())).await
 }

@@ -22,6 +22,7 @@ fn request(s: &Server, query: &str, dir: &TempDir) -> Request {
         existing: None,
         mirrors: vec![],
         key: None,
+        form: None,
     }
 }
 
@@ -581,4 +582,17 @@ async fn a_gz_file_stays_as_it_is() {
     r.url = r.url.replace("file.bin", "file.tar.gz");
     let o = get(r, options()).await.unwrap();
     assert!(std::fs::read(&o.path).unwrap().starts_with(&[0x1f, 0x8b]));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_form_is_sent_once_and_brings_its_file() {
+    let (s, d) = (server().await, TempDir::new().unwrap());
+    let form = Some(wormhole_engine::Form { mime: "application/x-www-form-urlencoded".into(), data: b"a=1".to_vec() });
+    let with = |query: &str| Request { form: form.clone(), ..request(&s, query, &d) };
+    check(&get(with(&format!("form=a.1&size={}", 5 * MB)), options()).await.unwrap(), 5 * MB, 0);
+    assert_eq!(s.stats.requests.load(SeqCst), 1);
+    // A broken connection is not mended by sending it again.
+    let e = get(with("form=a.1&reset=700001&size=20000000"), options()).await;
+    assert!(matches!(e, Err(Error::Network(_))), "{e:?}");
+    assert_eq!(s.stats.requests.load(SeqCst), 2);
 }

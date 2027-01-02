@@ -286,7 +286,7 @@ async fn subtitles_are_remembered_and_stay_with_their_video() {
     let id = m.add(NewDownload { url: url.clone(), pick: Some(pick), ..Default::default() }).unwrap();
     wait(&m, id, State::Done).await;
     assert_eq!(m.settings().subtitles, ["en"]);
-    assert_eq!(m.video_menu(&url, &[], &[], None).await.unwrap().unwrap().chosen, ["en-GB"]);
+    assert_eq!(m.video_menu(&url, &[], &[], None, None).await.unwrap().unwrap().chosen, ["en-GB"]);
     assert!(rig.files.path().join("film.en-GB.srt").exists());
 
     // Another film.mp4 is already there, so both files get a new name.
@@ -484,4 +484,43 @@ async fn a_link_is_what_the_server_sends() {
     m.save_page(id).unwrap();
     wait(&m, id, State::Done).await;
     assert_eq!(get(id).name, "reel.html");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn forms_are_sent_by_capture_and_never_again() {
+    let r = Rig::new().await;
+    let m = r.open();
+    let form = || Some(wormhole_engine::Form { mime: "application/x-www-form-urlencoded".into(), data: b"a=1".to_vec() });
+    let new = |name: &str, more: &str| NewDownload { form: form(), ..r.new_download(name, &format!("form=a.1&size=9000000{more}")) };
+    let id = m.capture(new("a.bin", ""), Some(9_000_000), None).await.unwrap();
+    wait(&m, id, State::Done).await;
+    // Stopped half-way, it needs the page again.
+    let id = m.capture(new("b.bin", "&cap=2000000"), Some(9_000_000), None).await.unwrap();
+    m.pause(id).unwrap();
+    wait(&m, id, State::Paused).await;
+    let before = r.server.stats.requests.load(SeqCst);
+    m.resume(id).unwrap();
+    wait(&m, id, State::Failed).await;
+    assert_eq!(m.list().unwrap()[0].problem.clone().unwrap().code, "form");
+    assert_eq!(r.server.stats.requests.load(SeqCst), before, "asked without the user");
+    // The browser keeps what the app cannot get.
+    assert!(m.capture(NewDownload { form: None, ..new("c.bin", "") }, Some(9_000_000), None).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_playlist_without_an_address_is_kept_with_the_download() {
+    let r = Rig::new().await;
+    let m = r.open();
+    let text = format!("#EXTM3U\n#EXTINF:2,\nhttp://{}/p.ts?size=1000&uses=0\n#EXT-X-ENDLIST\n", r.server.addr);
+    let page = format!("http://{}/page#playlist-0123456789abcdef", r.server.addr);
+    let new = |url: &str| NewDownload { url: url.into(), kind: Some(Kind::Stream), playlist: Some(text.clone()), ..Default::default() };
+    assert!(m.add(new("http://127.0.0.1/#playlist-..\\..\\0123456789")).is_err());
+    let id = m.add(new(&page)).unwrap();
+    wait(&m, id, State::Failed).await;
+    let heads = r.server.stats.heads.lock().unwrap().clone();
+    assert!(heads.iter().all(|h| h.starts_with("GET /p.ts")) && !heads.is_empty(), "{heads:?}");
+    let kept = || std::fs::read_dir(r.data.path().join("playlists")).unwrap().count();
+    assert_eq!(kept(), 1);
+    m.remove(id, true).unwrap();
+    assert_eq!(kept(), 0);
 }

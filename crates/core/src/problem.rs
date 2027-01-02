@@ -90,6 +90,7 @@ impl Problem {
                 Cause::Live => p("live", "This is a live broadcast", text.as_str(), &[Retry]),
                 Cause::Unreadable => p("unreadable", "No video could be read from this address", text.as_str(), &[Retry, Browser, Report]),
                 Cause::NoPeers => p("no_peers", "Nobody is sharing this torrent right now", "It can only be downloaded while somebody else has it open. Try again later.", &[Retry]),
+                Cause::Form => p("form", "This file came from a form", "Sending a form twice could repeat an order or a payment, so start the download again on the page.", &[link]),
                 Cause::BadTorrent => p("bad_torrent", "This torrent cannot be used", text.as_str(), &[Report]),
             },
             Error::LeadsTo(_) => p("web_page", "This is a web page, not a file", "", &[Browser, SavePage]),

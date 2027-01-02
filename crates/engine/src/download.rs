@@ -6,7 +6,7 @@ use crate::hasher::{Follower, hash_file};
 use crate::journal::{Journal, META, PART, with_suffix};
 use crate::limiter::Limiter;
 use crate::platform::{self, KeepAwake};
-use crate::probe::{Probe, Tag, content_range, probe, probe_part, retry_after, text};
+use crate::probe::{Probe, Tag, content_range, probe, probe_part, retry_after, submit, text};
 use crate::rangeset::RangeSet;
 use crate::route::{Lease, Protocol, Route, RouteId, Routes, Via};
 use crate::sched::{MIN_CHUNK, Sched, Seg, Tuning};
@@ -152,6 +152,7 @@ pub async fn download(
             let path = req.dir.join(filename::sanitise(n));
             Journal::load(&path).is_some_and(|j| j.url == req.key()).then_some(path)
         }
+        None if req.form.is_some() => None,
         None => Journal::find(&req.dir, req.key()),
     };
     let headers = header_map(&req.headers);
@@ -195,6 +196,8 @@ pub async fn download(
                     note: None,
                 });
             }
+            // Sending a form again could order or pay for something twice.
+            Err(e) if job.req.form.is_some() => return Err(e),
             Err(Error::Checksum { .. }) if job.used_mirrors && job.trust_mirrors => {
                 // The bad part cannot be told apart, so fetch it all from the original.
                 job.trust_mirrors = false;
@@ -249,6 +252,12 @@ impl Job {
 
     async fn probe(&self, offset: u64) -> Result<Probe> {
         let o = &self.opts;
+        if let Some(form) = &self.req.form {
+            return tokio::select! {
+                p = submit(&self.url, &self.headers, form, &o.proxies) => p,
+                _ = self.cancel.cancelled() => Err(Error::Cancelled),
+            };
+        }
         let ahead = o.preconnect.then_some(Ahead { start: o.start_connections, remember: o.remember_hosts && o.adaptive, keep: o.keep_connections });
         tokio::select! {
             p = probe_part(&self.url, &self.headers, offset, self.first_part(), &o.proxies, o.warm, ahead) => p,
@@ -516,6 +525,7 @@ impl Job {
             keep_long: o.keep_long,
             no_ranges: AtomicBool::new(false),
             first_alive: AtomicBool::new(true),
+            once: self.req.form.is_some() && !resumable,
         });
 
         let mut workers = JoinSet::new();
@@ -859,6 +869,8 @@ struct Ctx {
     keep: bool,
     keep_long: bool,
     no_ranges: AtomicBool,
+    /// The first reply is the only one, because a form brought it.
+    once: bool,
     first_alive: AtomicBool,
 }
 
@@ -1196,7 +1208,7 @@ async fn worker(ctx: Arc<Ctx>, first: Option<(Conn, Body, Arc<Seg>)>) {
         ctx.sched.release(&seg);
         ctx.first_alive.store(false, Relaxed);
         let whole_file_only = ctx.target.load(Relaxed) == 1 && ctx.no_ranges.load(Relaxed);
-        if !matches!(end, End::Done) && whole_file_only {
+        if !matches!(end, End::Done) && (whole_file_only || ctx.once) {
             return ctx.fail(Error::Network("connection lost".into()));
         }
     }

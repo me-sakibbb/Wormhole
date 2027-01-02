@@ -145,6 +145,7 @@ pub async fn install(dir: &Path, update: bool, cancel: CancellationToken, progre
             existing: None,
             mirrors: vec![],
             key: None,
+            form: None,
         };
         let archive = wormhole_engine::download(request, Options::default(), cancel.clone(), progress.clone()).await?.path;
         let unpacked = tokio::task::spawn_blocking({

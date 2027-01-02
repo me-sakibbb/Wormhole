@@ -41,6 +41,7 @@ header { display: flex; align-items: center; gap: 10px; }
 .setting + .setting { border-top: 1px solid var(--line); }
 #videos { display: grid; gap: 6px; max-height: 190px; overflow-y: auto; }
 #videos button { width: 100%; text-align: left; display: flex; align-items: center; gap: 10px; }
+#videos small { overflow: hidden; text-overflow: ellipsis; }
 #videos span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #videos b { font-weight: 600; color: var(--accent); }
 #page { margin-top: 8px; }

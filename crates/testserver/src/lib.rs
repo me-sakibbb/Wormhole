@@ -16,6 +16,7 @@
 //!   gzip         send everything compressed, as some servers do although nobody asked
 //!   pass         redirect to the same address until the cookie set there comes back
 //!   login        ask for the name "me" and the password "p w"
+//!   form=TEXT    answer only a POST whose body is TEXT, with "." for "="
 //!   type=T       Content-Type, with "." for "/"
 //!   html=N       after N requests, 200 with a web page, as sites do once a login has expired
 //!   stall=N      the first N replies stop half-way, but stay open
@@ -194,6 +195,13 @@ async fn serve(
         let head = String::from_utf8_lossy(&inbox[..head_end]).into_owned();
         inbox.drain(..head_end);
         stats.heads.lock().unwrap().push(head.clone());
+        let posted = head.lines().filter_map(|l| l.split_once(':')).find(|(k, _)| k.eq_ignore_ascii_case("content-length")).and_then(|(_, v)| v.trim().parse().ok()).unwrap_or(0);
+        while inbox.len() < posted {
+            if tcp.read_buf(&mut inbox).await? == 0 {
+                return Ok(());
+            }
+        }
+        let body = inbox.drain(..posted).collect::<Vec<u8>>();
         let target = head.split(' ').nth(1).unwrap_or("/").to_string();
         if target == "/stats" {
             let (sent, n) = (stats.sent.load(SeqCst), stats.connections.load(SeqCst));
@@ -231,6 +239,10 @@ async fn serve(
             tokio::time::sleep(Duration::from_millis(ms)).await;
         }
         let sends = |name: &str, value: &str| head.lines().any(|l| l.split_once(':').is_some_and(|(k, v)| k.eq_ignore_ascii_case(name) && v.contains(value)));
+        if q.get("form").is_some_and(|f| !head.starts_with("POST") || body != f.replace('.', "=").as_bytes()) {
+            tcp.write_all(b"HTTP/1.1 405 Method Not Allowed\r\nContent-Length: 0\r\n\r\n").await?;
+            continue;
+        }
         if q.contains_key("login") && !sends("authorization", "Basic bWU6cCB3") {
             tcp.write_all(b"HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic\r\nContent-Length: 0\r\n\r\n").await?;
             continue;

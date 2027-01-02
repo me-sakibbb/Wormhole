@@ -12,13 +12,14 @@
     <p id="status" role="status" hidden></p>
     <section class="card">
       <label class="setting"><span>Send downloads to Wormhole<small>Hold Alt while clicking to use the browser once.</small></span><input type="checkbox" role="switch" id="enabled" /></label>
-      <label class="setting"><span>Download button on videos</span><input type="checkbox" role="switch" id="button" /></label>
+      <label class="setting"><span>Download button on videos and sound players</span><input type="checkbox" role="switch" id="button" /></label>
+      <label class="setting"><span>Files that come from forms<small>Sends the form a second time.</small></span><input type="checkbox" role="switch" id="forms" /></label>
       <label class="setting" id="siteRow" hidden><span>On this site<small id="siteName"></small></span><input type="checkbox" role="switch" id="site" /></label>
     </section>
     <section>
-      <h2>Videos on this page</h2>
+      <h2>Videos and sound on this page</h2>
       <ul id="videos"></ul>
-      <p id="none" class="hint">None playing yet. Start the video, then open this again.</p>
+      <p id="none" class="hint">Nothing has played yet. Start the video, then open this again.</p>
       <button id="page" class="wide">Find the video on this page</button>
       <p id="result" role="status"></p>
     </section>

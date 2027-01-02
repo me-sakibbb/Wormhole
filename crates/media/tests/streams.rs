@@ -28,6 +28,7 @@ fn run(ffmpeg: &Path, dir: &Path, args: &str) -> String {
 async fn get(dir: &Path, playlist: &str, to: &TempDir, max_height: u32) -> Result<Outcome> {
     let server = start_dir("127.0.0.1:0", dir, "reset=900001").await.unwrap();
     let job = Job {
+        playlist: None,
         url: format!("http://{}/{playlist}", server.addr),
         headers: vec![],
         cookies: vec![],
@@ -118,11 +119,11 @@ async fn subtitles_and_sound_only() {
     let server = start_dir("127.0.0.1:0", dir.path(), "").await.unwrap();
     let url = format!("http://{}/main.m3u8", server.addr);
     let tools = tools::Found { ffmpeg: Some(ffmpeg.clone()), ..Default::default() };
-    let menu = wormhole_media::menu(&url, &[], &[], wormhole_media::Kind::Stream, &tools).await.unwrap();
+    let menu = wormhole_media::menu(&url, &[], &[], wormhole_media::Kind::Stream, None, &tools).await.unwrap();
     assert_eq!((menu.qualities[0].height, menu.subtitles.len()), (180, 2));
 
     let get = async |choice: Choice| {
-        let job = Job { url: url.clone(), headers: vec![], cookies: vec![], dir: to.path().into(), name: Some("a".into()), choice, tools: tools.clone() };
+        let job = Job { url: url.clone(), headers: vec![], cookies: vec![], dir: to.path().into(), name: Some("a".into()), playlist: None, choice, tools: tools.clone() };
         stream(job, Options::default(), CancellationToken::new(), watch::Sender::new(Progress::default())).await.unwrap()
     };
     // French is listed but missing on the server. That must not cost the user the video.
@@ -140,7 +141,7 @@ async fn subtitles_and_sound_only() {
 
     // A silent video says so.
     run(&ffmpeg, dir.path(), "-f lavfi -i testsrc2=duration=2 -c:v libx264 -preset ultrafast -f hls -hls_playlist_type vod main.m3u8");
-    let job = Job { url: url.clone(), headers: vec![], cookies: vec![], dir: to.path().into(), name: None, choice: Choice { audio_only: true, ..Default::default() }, tools: tools.clone() };
+    let job = Job { url: url.clone(), headers: vec![], cookies: vec![], dir: to.path().into(), name: None, playlist: None, choice: Choice { audio_only: true, ..Default::default() }, tools: tools.clone() };
     let e = stream(job, Options::default(), CancellationToken::new(), watch::Sender::new(Progress::default())).await.unwrap_err();
     assert_eq!(e.to_string(), "This video has no sound.");
 }

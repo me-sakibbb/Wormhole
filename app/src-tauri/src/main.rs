@@ -52,7 +52,7 @@ async fn add(m: State<'_, Manager>, download: NewDownload) -> Res<i64> {
 /// Lists the qualities and subtitles of a video; nothing for other addresses.
 #[tauri::command]
 async fn video_menu(m: State<'_, Manager>, url: String, kind: Option<Kind>) -> Res<Option<VideoMenu>> {
-    m.video_menu(&url, &[], &[], kind).await
+    m.video_menu(&url, &[], &[], kind, None).await
 }
 
 #[tauri::command]
@@ -218,9 +218,13 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
             show(&app);
             Ok(())
         }
-        Body::Capture { url, headers, name, size, mime, page } => {
-            let new = NewDownload { url, headers, name, page: page.filter(|p| is_web(p)), ..Default::default() };
-            m.capture(new, size, mime).await.map(|id| show_started(&app, id))
+        Body::Capture { url, headers, name, size, mime, page, form } => {
+            let given = form.is_some();
+            let form = form.and_then(|f| Some(wormhole_engine::Form { data: f.bytes()?, mime: f.mime }));
+            let readable = form.is_some() == given;
+            let new = NewDownload { url, headers, name, page: page.filter(|p| is_web(p)), form, ..Default::default() };
+            // Asking without the form would bring something else.
+            if readable { m.capture(new, size, mime).await.map(|id| show_started(&app, id)) } else { Err("the form could not be read".into()) }
         }
         Body::Add { links } => {
             let mut result = Ok(());
@@ -228,14 +232,14 @@ async fn answer(app: AppHandle, m: Manager, msg: Message) -> Reply {
                 let kind = kind(l.kind.as_deref());
                 let pick = l.pick.and_then(|p| serde_json::from_value(p).ok());
                 // One bad link must not stop the rest.
-                match m.add(NewDownload { url: l.url, headers: l.headers, cookies: cookies(l.cookies), name: l.name, kind, pick, page: l.page.filter(|p| is_web(p)), ..Default::default() }) {
+                match m.add(NewDownload { url: l.url, headers: l.headers, cookies: cookies(l.cookies), name: l.name, kind, pick, page: l.page.filter(|p| is_web(p)), playlist: l.playlist, ..Default::default() }) {
                     Ok(id) => show_started(&app, id),
                     Err(e) => result = Err(e),
                 }
             }
             result
         }
-        Body::Options { link } => m.video_menu(&link.url, &link.headers, &cookies(link.cookies), kind(link.kind.as_deref())).await.map(|found| {
+        Body::Options { link } => m.video_menu(&link.url, &link.headers, &cookies(link.cookies), kind(link.kind.as_deref()), link.playlist).await.map(|found| {
             menu = found.and_then(|f| serde_json::to_value(f).ok());
         }),
     };

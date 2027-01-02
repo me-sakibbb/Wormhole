@@ -2,7 +2,7 @@
 use crate::connection::{Body, Conn, Reply, resolve};
 use crate::error::{Error, Result};
 use crate::jar::Jar;
-use crate::{filename, sysproxy};
+use crate::{Form, filename, sysproxy};
 use crate::route::{Protocol, Route, Via};
 use crate::trace::mark;
 use crate::warm::{Ahead, Spares};
@@ -136,6 +136,72 @@ fn compression(h: &HeaderMap, url: &Url) -> Option<String> {
     (!e.is_empty() && e != "identity" && !archive).then_some(e)
 }
 
+/// Where a file was found.
+struct Found {
+    conn: Conn,
+    cost: std::time::Duration,
+    spares: Spares,
+    url: Url,
+    headers: HeaderMap,
+    addrs: Vec<SocketAddr>,
+}
+
+impl Found {
+    fn describe(self, reply: Reply, packed: Option<String>, mut len: Option<u64>, ranges: bool, most: Option<u64>, offset: u64) -> Result<Probe> {
+        let Found { conn, cost, spares, url, headers, addrs } = self;
+        let (mut body, about) = (reply.body, reply.headers);
+        let mime = text(&about, header::CONTENT_TYPE);
+        let name = filename::from_response(text(&about, header::CONTENT_DISPOSITION).as_deref(), &url, mime.as_deref());
+        if let Some(how) = packed {
+            // The length is that of the compressed data, so the real one is not known.
+            body = body.unpack(&how).ok_or_else(|| Error::Protocol(format!("unknown compression: {how}")))?;
+            len = None;
+        }
+        Ok(Probe { conn, body, cost, spares, tag: Tag::of(&about), about, url, headers, addrs, len, ranges, most, offset, name, mime })
+    }
+}
+
+/// Sends a form and describes the file that comes back. Never sends it twice to one address.
+pub async fn submit(start: &Url, headers: &HeaderMap, form: &Form, proxies: &[Arc<Url>]) -> Result<Probe> {
+    let mut url = start.clone();
+    let mut jar = Jar::new(headers, start);
+    for _ in 0..20 {
+        jar.take_login(&mut url);
+        let headers = jar.headers(&url);
+        if !matches!(url.scheme(), "http" | "https") {
+            return Err(Error::Url(format!("unsupported address type: {}", url.scheme())));
+        }
+        let found = resolve(&url).await;
+        let addrs = found.as_deref().unwrap_or_default().to_vec();
+        let mut conn = connect(&url, found, proxies).await?;
+        let asked = std::time::Instant::now();
+        let reply = conn.post(&url, &headers, form).await?;
+        jar.learn(&reply.headers, &url);
+        match reply.status.as_u16() {
+            s @ (301 | 302 | 303 | 307 | 308) => {
+                let to = text(&reply.headers, header::LOCATION).ok_or_else(|| Error::Protocol("redirect without address".into()))?;
+                let next = url.join(&to).map_err(|e| Error::Url(e.to_string()))?;
+                // What was typed into a form goes to no other site.
+                if s >= 307 && next.origin() != url.origin() {
+                    return Err(Error::Protocol("the form was sent on to another site".into()));
+                }
+                url = next;
+                if s < 307 {
+                    return probe(&url, &jar.headers(&url), 0, proxies).await;
+                }
+            }
+            200 | 203 => {
+                let packed = compression(&reply.headers, &url);
+                let len = reply.headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse().ok());
+                let found = Found { conn, cost: asked.elapsed(), spares: Spares::default(), url, headers, addrs };
+                return found.describe(reply, packed, len, false, None, 0);
+            }
+            s => return Err(Error::Status(s)),
+        }
+    }
+    Err(Error::Redirects)
+}
+
 /// How long a connection that waited for minutes may take to answer before a new one is opened.
 const OLD_REPLY: std::time::Duration = std::time::Duration::from_millis(1500);
 
@@ -246,18 +312,9 @@ pub async fn probe_part(
                     limit = (e < wanted).then_some(e - s);
                     (at, len) = (s, total);
                 }
-                let tag = Tag::of(h);
-                let disposition = text(h, header::CONTENT_DISPOSITION);
-                let kind = text(h, header::CONTENT_TYPE);
-                let name = filename::from_response(disposition.as_deref(), &url, kind.as_deref());
                 let ranges = status == 206 && len.is_some();
-                let (mut body, about) = (reply.body, reply.headers);
-                if let Some(how) = packed {
-                    // The length is that of the compressed data, so the real one is not known.
-                    body = body.unpack(&how).ok_or_else(|| Error::Protocol(format!("unknown compression: {how}")))?;
-                    len = None;
-                }
-                return Ok(Probe { conn, body, cost, spares, about, url, headers, addrs, len, ranges, most: limit, offset: at, tag, name, mime: kind });
+                let found = Found { conn, cost, spares, url, headers, addrs };
+                return found.describe(reply, packed, len, ranges, limit, at);
             }
             s @ (429 | 503) => return Err(retry_after(h).map_or(Error::Status(s), |t| Error::Busy(s, t))),
             // The first answer says more than that to a request of another kind.

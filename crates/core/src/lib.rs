@@ -19,7 +19,7 @@ use store::Store;
 use tokio::sync::{broadcast, watch};
 pub use tokio_util::sync::CancellationToken;
 use wormhole_engine::limiter::Limiter;
-use wormhole_engine::{Cause, Error as EngineError, Existing, Options, Outcome, Progress, Request, download, filename, log, nic};
+use wormhole_engine::{Cause, Error as EngineError, Existing, Form, Options, Outcome, Progress, Request, download, filename, log, nic};
 use wormhole_engine::identify::Lead;
 
 use wormhole_media::tools;
@@ -76,6 +76,9 @@ pub struct Item {
     /// False while the kind is only a guess from the address.
     #[serde(skip)]
     pub sure: bool,
+    /// It came from a form, whose contents are never stored.
+    #[serde(skip)]
+    pub form: bool,
     pub category: String,
     /// Unix seconds.
     pub added: i64,
@@ -125,6 +128,11 @@ pub struct NewDownload {
     pub pick: Option<Pick>,
     /// The web page the link was on.
     pub page: Option<String>,
+    /// What a form sent to get this file.
+    #[serde(skip)]
+    pub form: Option<Form>,
+    /// The text of a stream's playlist that has no address of its own.
+    pub playlist: Option<String>,
     /// Add to the list without starting.
     pub paused: bool,
 }
@@ -239,6 +247,10 @@ struct Inner {
     tools: PathBuf,
     /// Torrent files the user added, by info hash.
     torrents: PathBuf,
+    /// Playlists without an address, by the last part of the address made up for them.
+    playlists: PathBuf,
+    /// Forms to send, each only once. They can hold passwords, so they are kept in memory only.
+    forms: Mutex<HashMap<i64, Form>>,
     torrent_engine: tokio::sync::OnceCell<wormhole_torrent::Engine>,
 }
 
@@ -316,6 +328,8 @@ impl Manager {
             options,
             tools: tools::default_dir(),
             torrents: data.join("torrents"),
+            playlists: data.join("playlists"),
+            forms: Mutex::default(),
             torrent_engine: Default::default(),
         })))
     }
@@ -398,13 +412,13 @@ impl Manager {
     }
 
     /// Lists the qualities and subtitles of a video. None if the address is not a video.
-    pub async fn video_menu(&self, url: &str, headers: &[(String, String)], cookies: &[Cookie], kind: Option<Kind>) -> Result<Option<VideoMenu>> {
+    pub async fn video_menu(&self, url: &str, headers: &[(String, String)], cookies: &[Cookie], kind: Option<Kind>, playlist: Option<String>) -> Result<Option<VideoMenu>> {
         let parsed = url::Url::parse(url.trim()).map_err(|_| "That is not a valid address.".to_string())?;
         let kind = kind.unwrap_or_else(|| Kind::of(&parsed));
         if !matches!(kind, Kind::Stream | Kind::Video) || !matches!(parsed.scheme(), "http" | "https") {
             return Ok(None);
         }
-        let menu = wormhole_media::menu(url.trim(), headers, cookies, kind, &self.tools()).await.map_err(|e| e.to_string())?;
+        let menu = wormhole_media::menu(url.trim(), headers, cookies, kind, playlist, &self.tools()).await.map_err(|e| e.to_string())?;
         let s = self.settings();
         Ok(Some(VideoMenu { chosen: menu.matching(&s.subtitles), menu, max_height: s.max_height }))
     }
@@ -458,9 +472,24 @@ impl Manager {
         let dir = new.dir.clone().unwrap_or_else(|| {
             if settings.sort_into_folders { settings.folder.join(category) } else { settings.folder }
         });
+        if let Some(text) = new.playlist.as_deref().filter(|_| kind == Kind::Stream) {
+            let file = self.playlist_file(&new.url).ok_or("This playlist has no usable name.")?;
+            std::fs::create_dir_all(&self.0.playlists).and_then(|()| std::fs::write(file, text)).map_err(|e| e.to_string())?;
+        }
         let id = self.0.store.insert(&new, &guess, &dir, category, choice.as_ref(), sure).map_err(|e| e.to_string())?;
+        if let Some(form) = new.form {
+            self.0.forms.lock().unwrap().insert(id, form);
+        }
         self.emit(Event::Changed);
         Ok(id)
+    }
+
+    /// Where the text of a playlist without an address is kept. The extension ends the address of
+    /// its page with "#playlist-" and a number.
+    fn playlist_file(&self, url: &str) -> Option<PathBuf> {
+        let name = url.split_once('#')?.1;
+        let number = name.strip_prefix("playlist-")?;
+        (number.len() == 16 && number.bytes().all(|b| b.is_ascii_hexdigit())).then(|| self.0.playlists.join(name))
     }
 
     pub fn pause(&self, id: i64) -> Result<()> {
@@ -604,7 +633,14 @@ impl Manager {
             }
         }
         self.0.tries.lock().unwrap().remove(&id);
+        self.0.forms.lock().unwrap().remove(&id);
+        let url = self.0.store.get(id).ok().flatten().map(|i| i.url).unwrap_or_default();
         self.0.store.delete(id).map_err(|e| e.to_string())?;
+        if let Some(f) = self.playlist_file(&url)
+            && !self.0.store.list().unwrap_or_default().iter().any(|i| i.url == url)
+        {
+            let _ = std::fs::remove_file(f);
+        }
         self.emit(Event::Changed);
         Ok(())
     }
@@ -730,7 +766,10 @@ impl Manager {
         let old = self.to_renew(&new, size);
         let id = match old {
             Some(id) => {
-                self.0.store.set_link(id, &new.url, &new.headers).map_err(|e| e.to_string())?;
+                self.0.store.set_link(id, &new).map_err(|e| e.to_string())?;
+                if let Some(form) = new.form {
+                    self.0.forms.lock().unwrap().insert(id, form);
+                }
                 self.set_state(id, State::Queued, None);
                 id
             }
@@ -840,10 +879,18 @@ impl Manager {
                     Err(e) => Err(e),
                 }
             } else if item.kind == Kind::File {
-                let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: Some(item.key.clone()) };
-                download(req, opts, cancel, tx).await
+                let form = self.0.forms.lock().unwrap().remove(&item.id);
+                if item.form && form.is_none() {
+                    Err(EngineError::Known(Cause::Form, String::new()))
+                } else {
+                    // The same address can give another file for another form.
+                    let existing = existing.filter(|_| !item.form);
+                    let req = Request { url, headers, dir, name, sha256, existing, mirrors, key: Some(item.key.clone()), form };
+                    download(req, opts, cancel, tx).await
+                }
             } else {
-                let job = wormhole_media::Job { url, headers, cookies, dir, name, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
+                let playlist = self.playlist_file(&url).and_then(|f| std::fs::read_to_string(f).ok());
+                let job = wormhole_media::Job { url, headers, cookies, dir, name, playlist, choice: item.choice.clone().unwrap_or_default(), tools: self.tools() };
                 match item.kind {
                     Kind::Video => wormhole_media::video(job, opts, cancel, tx).await,
                     _ => wormhole_media::stream(job, opts, cancel, tx).await,
@@ -899,7 +946,7 @@ impl Manager {
                 let (n, since) = tries.get(&item.id).copied().unwrap_or((0, Instant::now()));
                 let begun = last.received > 0 || item.done > 0;
                 // The browser still has its own copy of a file that never arrived.
-                let hopeless = fail_fast && !begun || since.elapsed() > problem::GIVE_UP;
+                let hopeless = fail_fast && !begun || item.form || since.elapsed() > problem::GIVE_UP;
                 let online = !nic::list().is_empty();
                 let wait = problem::wait(&e, online, begun, n, &self.0.patience.lock().unwrap()).filter(|_| !hopeless);
                 if let Some((after, p)) = wait {
@@ -910,7 +957,11 @@ impl Manager {
                     tries.remove(&item.id);
                     drop(tries);
                     let name = if last.name.is_empty() { item.name } else { last.name };
-                    self.failed(item.id, name, &Problem::of(&e, item.kind, item.page.is_some()));
+                    let mut p = Problem::of(&e, item.kind, item.page.is_some());
+                    if item.form {
+                        p.actions.retain(|a| *a != problem::Action::Retry); // That takes the form again.
+                    }
+                    self.failed(item.id, name, &p);
                 }
             }
         }

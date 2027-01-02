@@ -1,10 +1,10 @@
-/** Puts a download button on videos. Runs inside every page, so it stays out of the page's way. */
+/** Puts a download button on videos and sound players. Runs inside every page, so it stays out of the page's way. */
 (() => {
   // Open pages get this script again after an update, when the old copy can no longer work.
   if (globalThis.wormholeWorks?.()) return;
   globalThis.wormholeWorks = () => !!chrome.runtime?.id;
 
-  const BIG = [200, 110], LINGER = 4000, PATIENT = 60_000;
+  const BIG = [200, 110], BAR = [150, 24], LINGER = 4000, PATIENT = 60_000;
 
   /**
    * Where to find the address of the video itself on sites that keep changing the page or show
@@ -36,9 +36,10 @@
   const shadowOf = (e) => { try { return chrome.dom.openOrClosedShadowRoot(e); } catch { return null; } };
   const contains = (v, x, y) => { const r = v.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
 
-  /** The video under the pointer, even when the player's controls cover it. */
+  const isSound = (v) => v instanceof HTMLAudioElement;
+  /** The video or sound player under the pointer, even when the player's controls cover it. */
   function videoAt(x, y, root = document) {
-    for (const v of root.querySelectorAll("video")) if (contains(v, x, y) && suits(v)) return v;
+    for (const v of root.querySelectorAll("video, audio")) if (contains(v, x, y) && suits(v)) return v;
     for (const e of root.elementsFromPoint(x, y)) {
       const inner = e !== host && e.localName.includes("-") && shadowOf(e);
       const found = inner && inner !== root && videoAt(x, y, inner);
@@ -49,7 +50,10 @@
 
   function suits(v) {
     const r = v.getBoundingClientRect();
-    return v.isConnected && v.readyState > 1 && !encrypted.has(v) && r.width >= BIG[0] && r.height >= BIG[1] && !closed.has(v) && (!site || site(v) !== null);
+    const least = isSound(v) ? BAR : BIG;
+    // Sound players load nothing until they are started, but know their address.
+    const ready = v.readyState > 1 || isSound(v) && !!v.currentSrc;
+    return v.isConnected && ready && !encrypted.has(v) && r.width >= least[0] && r.height >= least[1] && !closed.has(v) && (!site || site(v) !== null);
   }
 
   // --- The button itself ---
@@ -137,7 +141,7 @@
     busy = false;
     patience = LINGER;
     main.disabled = more.disabled = false;
-    say("Download video");
+    say(current && isSound(current) ? "Download audio" : "Download video");
     menu.replaceChildren();
   }
 
@@ -146,10 +150,12 @@
 
   function place() {
     const r = current.getBoundingClientRect(), { width, height } = box.getBoundingClientRect();
-    // Inside the video, because sites tend to have buttons of their own around it.
+    // Inside the video, because sites tend to have buttons of their own around it. A sound
+    // player is too small for that.
+    const top = !isSound(current) ? r.top + 8 : r.top >= height + 12 ? r.top - height - 4 : r.bottom + 4;
     position({
       display: "block",
-      top: `${Math.max(8, Math.min(r.top + 8, innerHeight - height - 8))}px`,
+      top: `${Math.max(8, Math.min(top, innerHeight - height - 8))}px`,
       left: `${Math.max(8, Math.min(r.right - width - 8, innerWidth - width - 8))}px`,
     });
   }
@@ -198,18 +204,19 @@
     patience = PATIENT;
     const mine = turn;
     clearTimeout(timer);
-    say("Looking for the video");
+    say(isSound(current) ? "Looking for the sound" : "Looking for the video");
     const page = site?.(current);
     const reply = await ask({ type: "offers", src: current.currentSrc, page: page ?? location.href, sure: !!page });
     if (mine !== turn) return;
     const list = reply?.offers ?? [];
     // The page as a whole is only a fallback, so one real find is taken without asking.
-    if (list.filter((o) => o.kind !== "video").length <= 1 && list.length) return next(list[0]);
+    const finds = list.filter((o) => o.kind !== "video").length;
+    if (finds === 1 || list.length === 1) return next(list[0]);
     if (!list.length) return finish(reply?.error ?? "Nothing to download was found", true);
     say("Choose what to download");
     const name = (o) => { const p = new URL(o.url).pathname.split("/").filter(Boolean); try { return decodeURIComponent(p.slice(-2).join("/")); } catch { return p.slice(-2).join("/"); } };
     menu.replaceChildren(...list.map((o) => {
-      const b = make("button", "", o.kind === "video" ? "Let Wormhole search the page" : name(o));
+      const b = make("button", "", o.kind !== "video" ? name(o) : o.url === list.at(-1).url ? "Let Wormhole search the page" : "Let Wormhole search the player");
       b.title = o.url;
       b.onclick = (e) => { if (e.isTrusted) next(o); };
       return b;
@@ -239,7 +246,7 @@
   async function options(offer) {
     clearTimeout(timer);
     menu.replaceChildren();
-    if (offer.kind === "file") return finish("This video has only one quality", false);
+    if (offer.kind === "file") return finish("There is only one quality", false);
     say("Reading the video");
     place();
     const mine = turn;
@@ -297,7 +304,7 @@
   // --- When to show it ---
 
   /** Muted videos that repeat are mostly decoration; those get the button only under the pointer. */
-  const started = (v) => { if (v instanceof HTMLVideoElement && !v.paused && !(v.muted && v.loop) && !busy) show(v); };
+  const started = (v) => { if (v instanceof HTMLMediaElement && !v.paused && !(v.muted && v.loop) && !busy) show(v); };
   let looked = 0;
   const events = {
     pointermove: (e) => {
@@ -308,7 +315,7 @@
       if (video) show(video);
     },
     playing: (e) => started(e.target),
-    encrypted: (e) => encrypted.add(e.target),
+    encrypted: (e) => { encrypted.add(e.target); ask({ type: "protected" }); },
     scroll: () => { if (shown) follow(); },
     fullscreenchange: () => { if (document.fullscreenElement) hide(); },
   };
@@ -320,5 +327,5 @@
   }
   for (const [type, f] of Object.entries(events)) document.addEventListener(type, f, { capture: true, passive: true });
   chrome.storage.onChanged.addListener((_, area) => { if (area === "local") settings(); });
-  for (const v of document.querySelectorAll("video")) started(v);
+  for (const v of document.querySelectorAll("video, audio")) started(v);
 })();

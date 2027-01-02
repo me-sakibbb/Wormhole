@@ -61,6 +61,8 @@ pub enum Cause {
     /// No one shares the torrent at the moment.
     NoPeers,
     BadTorrent,
+    /// The file came from a form, which must not be sent again without the user.
+    Form,
 }
 
 impl Error {

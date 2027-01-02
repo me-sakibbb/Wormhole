@@ -30,7 +30,9 @@ pub struct Message {
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum Body {
     Ping,
-    /// Take over a browser download, if the app can fetch the same file.
+    /// Take over a browser download, if the app can fetch the same file. Files from forms have a
+    /// name of their own, so that versions which cannot send forms refuse them.
+    #[serde(alias = "form")]
     Capture {
         url: String,
         #[serde(default)]
@@ -42,12 +44,29 @@ pub enum Body {
         /// The web page that the download came from.
         #[serde(default)]
         page: Option<String>,
+        /// What a form sent to get the file.
+        #[serde(default)]
+        form: Option<Form>,
     },
     /// Add links the user picked.
     Add { links: Vec<Link> },
     Show,
     /// List the qualities and subtitles of a video.
     Options { link: Link },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Form {
+    #[serde(rename = "type")]
+    pub mime: String,
+    /// One character for each byte, as JSON has no bytes.
+    pub data: String,
+}
+
+impl Form {
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        self.data.chars().map(|c| u8::try_from(c).ok()).collect()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +85,9 @@ pub struct Link {
     pub pick: Option<serde_json::Value>,
     #[serde(default)]
     pub page: Option<String>,
+    /// The text of a stream's playlist that has no address of its own.
+    #[serde(default)]
+    pub playlist: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

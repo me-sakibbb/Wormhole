@@ -207,6 +207,7 @@ async fn main() {
         existing: None,
         mirrors: a.mirrors.clone(),
         key: None,
+        form: None,
     };
     let opts = Options {
         start_connections: a.start.into(),
@@ -270,6 +271,7 @@ async fn main() {
         cookies: vec![],
         dir: req.dir.clone(),
         name: req.name.clone(),
+        playlist: None,
         choice: Choice { max_height: a.height, audio_only: a.audio, subtitles: a.subtitles.clone() },
         tools: tools::find(&tools::default_dir()),
     };

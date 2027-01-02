@@ -7,6 +7,8 @@ const rules = await loadRules();
 $("enabled").checked = rules.enabled;
 $("button").checked = rules.button;
 $("button").onchange = () => chrome.storage.local.set({ button: $("button").checked });
+$("forms").checked = rules.forms;
+$("forms").onchange = () => chrome.storage.local.set({ forms: $("forms").checked });
 $("minSize").value = rules.minSize / 1e6;
 $("skipTypes").value = rules.skipTypes.join(", ");
 $("skipSites").value = rules.skipSites.join(", ");
@@ -38,32 +40,44 @@ $("site").onchange = () => {
 };
 drawSite();
 
-// --- Videos on the current page ---
+// --- Videos and sound on the current page ---
 
 const done = (reply) => {
   $("result").textContent = reply?.ok ? "Sent to Wormhole." : `Could not send: ${reply?.error ?? "no reply"}`;
   $("result").className = reply?.ok ? "" : "bad";
 };
-const name = (path) => { const last = path.split("/").pop(); try { return decodeURIComponent(last); } catch { return last; } };
-const key = `videos-${tab?.id}`;
-const videos = (await chrome.storage.session.get(key))[key] ?? [];
-$("videos").replaceChildren(...videos.map((v) => {
-  const { hostname, pathname } = new URL(v.url);
-  const button = document.createElement("button");
-  // Set as text, so page content cannot inject markup.
-  const text = document.createElement("span"), get = document.createElement("b");
-  text.textContent = `${v.kind === "stream" ? "Stream" : "File"}: ${name(pathname) || hostname}`;
-  get.textContent = "Download";
-  button.append(text, get);
-  button.title = v.url;
-  button.onclick = () => chrome.runtime.sendMessage({ type: "video", tabId: tab.id, url: v.url, title: tab.title }).then(done);
-  const li = document.createElement("li");
-  li.append(button);
-  return li;
-}));
-$("none").hidden = videos.length > 0;
+const name = (url) => { const last = new URL(url).pathname.split("/").filter(Boolean).pop() ?? ""; try { return decodeURIComponent(last); } catch { return last; } };
+const size = (n) => (!n ? "" : n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : n >= 1e6 ? `${Math.round(n / 1e6)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+function format({ url, mime, kind }) {
+  if (kind === "stream") return "";
+  const known = /\.([a-z0-9]{2,4})$/i.exec(name(url))?.[1] ?? mime.split("/")[1]?.replace(/^(x-|mpeg$)/, (x) => (x === "mpeg" ? "mp3" : ""));
+  return known && known !== "octet-stream" ? known.toUpperCase() : "";
+}
+function draw(found) {
+  const videos = found?.videos ?? [];
+  $("videos").replaceChildren(...videos.map((v) => {
+    const button = document.createElement("button");
+    // Set as text, so page content cannot inject markup.
+    const text = document.createElement("span"), about = document.createElement("small"), get = document.createElement("b");
+    text.append((v.kind === "stream" ? found.title : name(v.url)) || new URL(v.url).hostname, about);
+    about.textContent = [v.kind === "stream" ? "Stream" : v.sound ? "Sound" : "Video", v.height ? `up to ${v.height}p` : "", format(v), size(v.size)].filter(Boolean).join(", ");
+    get.textContent = "Download";
+    button.append(text, get);
+    button.title = v.url;
+    button.onclick = () => chrome.runtime.sendMessage({ type: "video", tabId: tab.id, url: v.url }).then(done);
+    const li = document.createElement("li");
+    li.append(button);
+    return li;
+  }));
+  $("none").hidden = videos.length > 0;
+  if (found?.protected) $("none").textContent = "The video on this page is copy-protected, so it cannot be downloaded.";
+}
+const look = (quick) => chrome.runtime.sendMessage({ type: "found", tabId: tab?.id, quick }).then(draw);
+// Reading the playlists takes a moment, so show what is known first.
+await look(true);
+look(false);
 $("page").disabled = !site;
-$("page").onclick = () => chrome.runtime.sendMessage({ type: "page", url: tab.url, incognito: tab.incognito }).then(done);
+$("page").onclick = () => chrome.runtime.sendMessage({ type: "page", tabId: tab.id }).then(done);
 
 const reply = await chrome.runtime.sendMessage({ type: "ping" });
 $("status").hidden = !!reply?.ok;

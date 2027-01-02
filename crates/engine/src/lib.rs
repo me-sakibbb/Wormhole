@@ -45,6 +45,15 @@ pub struct Request {
     pub mirrors: Vec<String>,
     /// Recognises an unfinished download whose address changes every time. Default: the address.
     pub key: Option<String>,
+    /// Ask for the file by sending this. It is sent only once, whatever happens.
+    pub form: Option<Form>,
+}
+
+/// What a form on a web page sends.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Form {
+    pub mime: String,
+    pub data: Vec<u8>,
 }
 
 impl Request {
