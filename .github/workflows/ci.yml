@@ -27,6 +27,7 @@ jobs:
           pnpm install --frozen-lockfile
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pnpm build
+      - run: node --test tests/browser/rules.test.mjs
       # The app packs this file, so it must exist before the app compiles.
       - run: cargo build --locked --release -p wormhole-host
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings

@@ -13,6 +13,8 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 | Installer | `cd app && pnpm tauri build` |
 | CLI, test server and other binaries | `cargo build --release --workspace --bins` |
 | Browser tests | `node tests/browser/capture.mjs chrome\|edge target/release` |
+| Look up public pages of many sites, without downloading | `cargo build --profile fast -p wormhole-media --example look`, then `python scripts/sites.py [part of an address]` |
+| Rules of the extension | `node --test tests/browser/rules.test.mjs` |
 | Corruption stress | `cargo build --release -p wormhole-engine --example stress`, then `target/release/examples/stress.exe <seconds> direct\|cached\|mapped "<query>"` |
 | Benchmarks | `python scripts/bench.py capped\|line\|raw\|crash\|ablate\|recycle\|disk\|web` |
 
@@ -24,6 +26,7 @@ In Git Bash, first run `export PATH="$HOME/.cargo/bin:$PATH"`.
 - Downloads one after another disturb each other, because Windows still writes the previous file. `compare.py` measures the disk and waits accordingly.
 - `bench.py line` imitates a user whose own line is the limit, and shows the bytes wasted. `--old <wormhole.exe>` compares with an earlier build, here and in `capped`. In the test server, `rtt=80` adds distance and slow start.
 - Do not build while something is being timed, and build before starting the stress example: a running .exe cannot be replaced, so the old one gets tested.
+- `cargo build --example x -p wormhole-cli` builds only the example. Programs need a call of their own with `--bins`; an old CLI was once crash-tested for several changes without anybody noticing. Check the time of the file.
 - `pnpm tauri build` does not rebuild the CLI. Build the release binaries too before benchmarking, or old code gets measured.
 - The browser tests also need the release app and host, so build the installer first.
 
@@ -70,12 +73,28 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 
 - Windows shows a renamed file up to 1.8 s before it can be opened. `compare.py` therefore counts a file as finished only once it opens, for every program (`arrived`).
 
+## Failures
+- An error keeps its type (`Error`, `Cause`) up to `core/src/problem.rs`, which makes title, explanation and buttons from it. Do not turn errors into `Other(text)` on the way. The codes there are used by tests and reports; keep them.
+- A resumed download that gets a web page or a reply without usable length ends with `NotTheFile` and keeps the partial file. It once was deleted and the login page saved in its place.
+- `identify.rs` decides from type, first bytes and name what a reply is, and `LeadsTo` tells the core, which changes the item's `Kind`. Captures stay files.
+- Waiting (`State::Waiting`) has its times in `problem.rs` and holds no place in the queue. Captures fail at once, because the browser still has the download.
+- A download with a new link keeps its old key (`Request::key`); journal and work folder are found by it, not by the address.
+- Forms are sent by a capture exactly once and never stored or repeated: a second time could repeat an order.
+- `log.rs` cuts addresses at the question mark (`clean`). Never log headers, cookies or form contents.
+
 ## Media and torrents
+- Some sites refuse Wormhole because it gives its real name (`Wormhole/<version>`). That stays: do not pose as a browser. The explanation sends the user to the browser instead (`Problem::refused`).
+- `live.rs` records a growing HLS playlist. `Feed::seen` passes on the parts seen while checking whether it is live, or the beginning is lost. Live DASH is refused.
+- Streams with adverts are divided into stretches (`Part::stretch`). Each is joined by itself, and the format that plays longest is the main one; by bytes, an advert once won.
+- Parts cut from a whole reply, missing parts (`MAY_MISS`, 1%) and links that expire on the way are handled in `segments.rs`, not by its callers.
+- `tools.rs` remembers its daily check by the time of an empty file. Writing nothing to an empty file leaves its time as it was, so use `touch`.
+- `ftp.rs` uses one connection and has its own loop, but the same journal and `finish`.
+- Every crate must compile by itself: a feature of a dependency that only another crate switches on is missing in `cargo test -p`.
 - `crates/media/src/segments.rs` has its own fetcher for many small parts; `download.rs` handles whole files only.
 - `Choice` (quality, sound only, subtitles) is settled when a download is added and stored with it. `Choice::work_key` names its work folder: two qualities in one folder would mix their parts.
 - A yt-dlp look-up made for the menu is kept for the download (`LOOKUPS` in `ytdlp.rs`). yt-dlp lists formats from worst to best, and `pick` relies on it. YouTube's links only start working some seconds after the look-up (`available_at`).
 - Subtitles never fail a video; problems end up in `Outcome::note`. HLS subtitle parts can follow each other without a line break. YouTube's automatic WebVTT repeats every line, so SRT is preferred.
-- Always tell ffmpeg the input format (`mux.rs`). If it guesses, a hostile stream can make it open local files.
+- Always tell ffmpeg the input format (`mux.rs`). If it guesses, a hostile stream can make it open local files. An ID3 tag says nothing about the format, so `format` looks behind it.
 - Logins for video pages: the extension sends whole cookies (`cookiesFor`), because yt-dlp needs their domains. `describe` in `ytdlp.rs` asks without them first. `login.rs` writes only the page's own cookies to a short-lived file, never to the command line. Private windows send none.
 - YouTube slows requests above 10 MiB to about 0.4 MB/s, so `http_chunk_size` from yt-dlp must reach `max_chunk`, and `bounded_start` must limit the first request too (median 4.1 s instead of 7.3 s).
 - librqbit has no web seeds. `webseed.rs` poses as local peers, and librqbit still checks every piece.
@@ -93,6 +112,7 @@ The repository is public: github.com/me-sakibbb/Wormhole, GPL-3.0 with an extra 
 - The user wants no gradients, no emojis and no generic decoration. Everything is black, white and grey with one accent, a muted "dusty orange": main button, progress bar, current page and arriving data. Received parts of the file map use the text colour. The user finds bright orange too much.
 - Icons are characters of the icon font that comes with Windows, listed in `ui.tsx`.
 - `extension/button.js` (the button on videos) runs inside websites: `fromButton` in `background.js` must check everything it sends. Its styles are set inline with `!important`; an `all: initial !important` in `:host` once wiped its position.
+- `extension/finder.js` runs as part of each page (`world: "MAIN"`). What it reports is as untrusted as the page, and it must never throw or change what the page gets.
 - The speed graph is recorded by the core (`core/src/speeds.rs`), not by the window, and saved each time a download stops. It leaves out pauses and always has at most 240 values. The live "last minute" graph is separate and lives in `main.tsx`.
 - "About" in Settings shows the author, license and warranty notice that NOTICE requires. Keep it.
 - The setup guide opens while `Settings::toured` is false. The settings page is rebuilt when the guide closes, because it keeps its own copy of the settings and would write old values back.

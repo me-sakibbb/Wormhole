@@ -1,6 +1,6 @@
 //! Joins finished tracks into one file with ffmpeg, without re-encoding.
 use crate::{err, known};
-use std::io::Read;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use tokio::process::Command;
@@ -19,14 +19,34 @@ pub fn quiet(program: &Path) -> Command {
 /// ffmpeg's name for the contents. Telling it matters: when guessing, ffmpeg may treat the
 /// data as a playlist and open whatever files or addresses it names.
 fn format(file: &Path) -> Result<&'static str> {
-    let mut head = Vec::new();
-    std::fs::File::open(file)?.take(12).read_to_end(&mut head)?;
+    let mut from = std::fs::File::open(file)?;
+    let mut read = |at: u64| -> Result<Vec<u8>> {
+        let mut head = Vec::new();
+        from.seek(SeekFrom::Start(at))?;
+        from.by_ref().take(12).read_to_end(&mut head)?;
+        Ok(head)
+    };
+    let (mut head, mut at) = (read(0)?, 0);
+    // Title and cover come before the sound, and there can be several such blocks.
+    while let [b'I', b'D', b'3', _, _, flags, a, b, c, d, ..] = head[..] {
+        let size = [a, b, c, d].iter().fold(0, |n, b| n << 7 | u64::from(b & 0x7f));
+        at += 10 + size + if flags & 0x10 != 0 { 10 } else { 0 };
+        head = read(at)?;
+    }
+    if head.first() == Some(&0) && at > 0 {
+        return Ok("mp3"); // Filled up with zeros, as some programs do with MP3 only.
+    }
     let boxes: [&[u8]; 6] = [b"ftyp", b"styp", b"moov", b"moof", b"sidx", b"emsg"];
     Ok(match &head[..] {
         [0x47, ..] => "mpegts",
         [0x1a, 0x45, 0xdf, 0xa3, ..] => "matroska",
         [_, _, _, _, kind @ ..] if boxes.iter().any(|b| kind.starts_with(b)) => "mov",
-        [b'I', b'D', b'3', ..] | [0xff, 0xf0..=0xf1 | 0xf8..=0xf9, ..] => "aac",
+        [b'f', b'L', b'a', b'C', ..] => "flac",
+        [b'O', b'g', b'g', b'S', ..] => "ogg",
+        [b'R', b'I', b'F', b'F', .., b'W', b'A', b'V', b'E'] => "wav",
+        [b'R', b'I', b'F', b'F', .., b'A', b'V', b'I', b' '] => "avi",
+        [b'F', b'L', b'V', ..] => "flv",
+        [0xff, 0xf0..=0xf1 | 0xf8..=0xf9, ..] => "aac",
         [0xff, 0xe0..=0xff, ..] => "mp3",
         // The sixth byte tells Dolby Digital from Dolby Digital Plus.
         [0x0b, 0x77, _, _, _, v, ..] => if v >> 3 > 10 { "eac3" } else { "ac3" },
@@ -47,8 +67,12 @@ pub async fn join(tracks: &[PathBuf], folder: &Path, name: &str, ffmpeg: Option<
     };
     let webm = formats.iter().all(|f| *f == "matroska");
     let mut problem = String::new();
+    // Ordinary sound files stay what they are, with their cover.
+    let own = Some(formats[0]).filter(|f| formats.len() == 1 && ["mp3", "flac", "ogg", "wav"].contains(f));
+    let own_kinds = own.map(|f| [f, "mka"]);
     // Matroska accepts nearly everything, so it is the fallback.
     let kinds: &[&str] = match (audio_only, webm) {
+        _ if own.is_some() => own_kinds.as_ref().expect("just checked"),
         (true, _) => &["m4a", "opus", "mka"],
         (_, true) => &["webm", "mkv"],
         _ => &["mp4", "mkv"],
@@ -60,7 +84,9 @@ pub async fn join(tracks: &[PathBuf], folder: &Path, name: &str, ffmpeg: Option<
         for (t, f) in tracks.iter().zip(&formats) {
             c.args(["-f", f, "-i"]).arg(t);
         }
-        if audio_only {
+        if own == Some(ext) && ["mp3", "flac"].contains(ext) {
+            c.args(["-map", "0:a:0", "-map", "0:v?"]);
+        } else if audio_only {
             c.args(["-map", "0:a:0"]);
         } else if tracks.len() == 1 {
             c.args(["-map", "0:v?", "-map", "0:a?"]);
@@ -267,5 +293,33 @@ mod tests {
         assert_eq!(l.setup.len(), 2);
         assert_eq!(seconds("  Duration: 01:01:02.50, start: 0.0, bitrate: 1"), Some(3662.5));
         assert_eq!(seconds("  Duration: N/A, start: 0.0"), None);
+    }
+
+    #[tokio::test]
+    async fn ordinary_sound_files_stay_what_they_are() {
+        let Some(ffmpeg) = crate::tools::find(Path::new("none")).ffmpeg else { return };
+        let dir = tempfile::TempDir::new().unwrap();
+        let sound = "-f lavfi -i sine=duration=2";
+        let cover = "-f lavfi -i testsrc2=size=64x64:duration=0.04 -map 0 -map 1 -c:v mjpeg -disposition:v attached_pic";
+        for (made, want, codec) in [
+            (format!("{sound} {cover} -metadata title=Song a.mp3"), "mp3", "mp3"),
+            (format!("{sound} -id3v2_version 0 -write_xing 0 a.mp3"), "mp3", "mp3"),
+            (format!("{sound} {cover} a.flac"), "flac", "flac"),
+            (format!("{sound} -c:a libopus a.ogg"), "ogg", "opus"),
+            (format!("{sound} a.wav"), "wav", "pcm_s16le"),
+            (format!("{sound} -write_id3v2 1 -metadata title=Song -f adts a.aac"), "m4a", "aac"),
+        ] {
+            let done = quiet(&ffmpeg).args(["-v", "error", "-y"]).args(made.split(' ')).current_dir(dir.path()).status().await.unwrap();
+            assert!(done.success(), "{made}");
+            let from = dir.path().join(made.rsplit(' ').next().unwrap());
+            let track = dir.path().join("track");
+            std::fs::rename(from, &track).unwrap();
+            let out = join(&[track], dir.path(), "out", Some(&ffmpeg), true, &CancellationToken::new()).await.unwrap_or_else(|e| panic!("{made}: {e}"));
+            assert_eq!(out.extension().unwrap(), want, "{made}");
+            let told = quiet(&ffmpeg).arg("-hide_banner").arg("-i").arg(&out).output().await.unwrap();
+            let told = String::from_utf8_lossy(&told.stderr).into_owned();
+            assert!(told.contains(&format!("Audio: {codec}")), "{told}");
+            assert_eq!(told.contains("attached pic"), made.contains("attached_pic"), "{made}: {told}");
+        }
     }
 }

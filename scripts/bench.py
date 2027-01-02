@@ -210,7 +210,8 @@ def web(a):
 
 def crash(a):
     """Kills the process at random moments, resumes, and compares hashes."""
-    size = 60_000_000
+    # Progress is not saved in the last 10 s, so a shorter download would never be resumed.
+    size = 220_000_000
 
     def digest(p):
         with open(p, "rb") as f:
@@ -220,24 +221,27 @@ def crash(a):
         url = f"{s.base}/f.bin?size={size}&cap=1000000"
         d = tempfile.mkdtemp(prefix="whcrash")
         subprocess.run(["curl.exe", "-s", "-o", f"{d}/want", f"{s.base}/f.bin?size={size}"], check=True)
-        kills = 0
+        kills = resumed = 0
         for trial in range(3):
             out = f"{d}/{trial}"
-            while True:
+            for last in (False, False, True):
                 p = subprocess.Popen([WH, "get", url, "-d", out, "-q", "--no-memory", "-x", "16"], stdout=subprocess.PIPE, text=True)
                 try:
-                    p.wait(random.uniform(1.0, 4.5))
+                    p.wait(None if last else random.uniform(2.0, 6.0))
                     break
                 except subprocess.TimeoutExpired:
                     p.kill()
                     p.wait()
                     kills += 1
             text = p.stdout.read().strip()
+            resumed += "resumed from" in text
             same = p.returncode == 0 and digest(f"{out}/f.bin") == digest(f"{d}/want")
             print("crash test:", "identical" if same else "CORRUPT", "|", text.split("|", 1)[-1].strip())
             if not same:
                 sys.exit(1)
-        print(f"killed {kills} times")
+        print(f"killed {kills} times, resumed {resumed} of 3")
+        if not resumed:
+            sys.exit("nothing was resumed")
         shutil.rmtree(d, ignore_errors=True)
 
 

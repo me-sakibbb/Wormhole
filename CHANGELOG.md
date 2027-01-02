@@ -2,6 +2,21 @@
 
 Each version's section becomes its release notes on GitHub, and Wormhole shows it when it offers the update. So write for users, in simple lists.
 
+## Next version
+- **Finds more videos and sounds.** The extension notices videos and audio however a page loads them. Sound players get a "Download audio" button.
+- **Live broadcasts.** Wormhole records a live HLS stream until it ends or you press "Stop and save".
+- **Playlists and albums.** Paste the address of one, or use the button on the video, and choose which videos you want.
+- **More streams work:** with adverts in between, in several sections, with links that expire on the way, and with a few missing parts. If at most 1% is missing, the video is saved and Wormhole says where.
+- **Files that come from forms**, and files from FTP servers.
+- **Keeps trying.** After an outage Wormhole waits and continues by itself, for up to 24 hours.
+- **Continues with a new link.** If a link has expired, "Get a new link" opens the page. Click the download there, and the old file continues.
+- **Says what went wrong** and what you can do about it, with buttons for it. "Copy report" helps when you report a problem.
+- Works with more servers: some refuse parts of files, compress files, set cookies on the way or can only be reached through the proxy set in Windows.
+- Better file names and types when a server gives none or a wrong one.
+- "Sound only" now works with MP3 files, which stay MP3 and keep their cover. FLAC, Ogg and WAV stay what they are, too.
+- Magnet links in unusual forms work, and Wormhole says when nobody is sharing a torrent.
+- Never replaces a partial file with a login page, and no longer hangs when a connection of a file of unknown size goes silent.
+
 ## 0.5.0
 - **Much faster with big files that fit in memory.** Without a limit, 3 GB took 1.7 s in our tests instead of up to 23 s, and 10 GB 7 s instead of about 60 s. The file must fit in three quarters of your free memory; larger ones go straight to the disk, as before.
 - These files are ready to use while Windows is still writing them to the disk. That can take about a minute with 10 GB. If the power fails in that time, the file can be damaged.

@@ -996,7 +996,10 @@ impl Manager {
                     tries.remove(&item.id);
                     drop(tries);
                     let name = if last.name.is_empty() { item.name } else { last.name };
-                    let mut p = Problem::of(&e, item.kind, item.page.is_some());
+                    let mut p = match e {
+                        EngineError::Status(403) if !begun && item.page.is_none() => Problem::refused(),
+                        _ => Problem::of(&e, item.kind, item.page.is_some()),
+                    };
                     if item.kind == Kind::Video && p.code == "unreadable" && tools::can_be_newer(&self.0.tools) {
                         p.actions.insert(0, problem::Action::NewestTools);
                     }

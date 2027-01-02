@@ -24,9 +24,10 @@ Windows 10 or 11, 64-bit · 8 MB · no administrator rights needed
 
 ## Features
 - Fastest in every [test](#benchmarks) with files of 1 GB or more, against seven other download managers
-- Downloads files, videos from web pages, HLS and DASH streams, and torrents
+- Downloads files, videos and sound from web pages, whole playlists, HLS and DASH streams, and torrents
+- Records live broadcasts
 - Takes over downloads from Chrome and Edge
-- Resumes after a pause, a lost connection or a crash
+- Resumes after a pause, a lost connection or a crash, and explains what to do when something fails
 - Tells you about new versions and installs them with one click
 - No adverts, no account, no tracking
 
@@ -39,12 +40,12 @@ Wormhole offers new versions by itself. After an update, press the reload button
 
 ## How to use it
 - **Files:** click a download in the browser, and Wormhole takes it over. Hold Alt while clicking to leave it to the browser. You can also paste an address into the app.
-- **Videos:** press "Download video" on the video. The arrow beside it lists qualities and subtitles.
+- **Videos and sound:** press "Download video" or "Download audio" on the player. The arrow beside it lists qualities and subtitles.
 - **Torrents:** paste a magnet link or open a torrent file.
 
 ![The download list, with the speed, file map and servers of one download beside it](docs/screenshot.png)
 
-The [guide](docs/GUIDE.md) explains video tools, logins, subtitles, mirrors, proxies and more.
+The [guide](docs/GUIDE.md) explains video tools, logins, live broadcasts, failed downloads, mirrors, proxies and more.
 
 ## Benchmarks
 Wormhole 0.5.0 was the fastest in all 13 tests with files of 1 to 10 GB, against IDM, Free Download Manager (FDM), JDownloader, AB Download Manager, Gopeed, Motrix and aria2. The graph shows eight of them, with every other program set to the most connections it allows.
@@ -79,7 +80,7 @@ Taken from each program's own website, documentation and source code on 28 Decem
 
 ## Limits
 - Some sites allow only a few requests per link. The first download from such a site can fail; Wormhole then remembers the site and uses one connection there. Get a new link and try again.
-- Copy protection (DRM) is not removed, and checks against bots are not circumvented.
+- Copy protection (DRM) is not removed, and checks against bots are not circumvented. Live DASH streams cannot be recorded.
 - Only download what you are allowed to. Some sites forbid it in their terms.
 
 ## Common questions

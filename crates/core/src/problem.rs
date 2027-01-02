@@ -50,6 +50,12 @@ impl Problem {
         if self.detail.is_empty() { format!("{}.", self.title) } else { format!("{}. {}", self.title, self.detail) }
     }
 
+    /// A pasted address that the site refuses from the start.
+    pub fn refused() -> Self {
+        let why = "It may need a login, have expired, or be open only to browsers. Open it in your browser and start the download there.";
+        p("refused", "The site refuses this address", why, &[Browser, Retry, Report])
+    }
+
     /// `page` tells whether the page that the download came from is known.
     pub fn of(e: &Error, kind: Kind, page: bool) -> Self {
         // A new link is only of use for a plain file; the others look their links up again.

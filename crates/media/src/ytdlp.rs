@@ -96,6 +96,12 @@ fn explain(stderr: &str, tools: &tools::Found) -> Error {
     if scripts && tools.deno.is_none() {
         return known(Cause::Tools, "This site can only be read with Deno, one of the video tools, and that is missing. Install the video tools in Settings.");
     }
+    // The last error counts, because warnings about tries that were repeated come before it.
+    let last = low.lines().rfind(|l| l.starts_with("error:")).unwrap_or_default();
+    let passing = ["timed out", "connection aborted", "connection reset", "forcibly closed", "remote end closed", "getaddrinfo failed", "incompleteread", "http error 502", "http error 503", "http error 504"];
+    if passing.iter().any(|w| last.contains(w)) {
+        return Error::Network("the site did not answer yt-dlp".into());
+    }
     problem(stderr)
 }
 
@@ -111,7 +117,15 @@ async fn describe(tools: &tools::Found, from: &Ask<'_>, cancel: &CancellationTok
     }
 }
 
+/// Once more after trouble on the way, which often passes.
 async fn ask(tools: &tools::Found, from: &Ask<'_>, login: Option<&Login>, cancel: &CancellationToken) -> Result<Value> {
+    match ask_once(tools, from, login, cancel).await {
+        Err(Error::Network(_)) => ask_once(tools, from, login, cancel).await,
+        r => r,
+    }
+}
+
+async fn ask_once(tools: &tools::Found, from: &Ask<'_>, login: Option<&Login>, cancel: &CancellationToken) -> Result<Value> {
     let mut c = command(tools, from, login)?;
     c.args(["-f", "bv*+ba/b/ba", "-J", "--flat-playlist", "--playlist-end", &MOST.to_string(), "--", from.url]).stdout(Stdio::piped()).stderr(Stdio::piped());
     let out = tokio::select! {
@@ -489,6 +503,10 @@ mod tests {
         assert!(matches!(explain(e, &tools::Found::default()), Error::Known(Cause::Tools, _)));
         let all = tools::Found { deno: Some("deno".into()), ..Default::default() };
         assert!(matches!(explain(e, &all), Error::Known(Cause::Unreadable, _)));
+        let slow = "WARNING: x\nERROR: [a] b: Unable to download JSON metadata: HTTPSConnectionPool(host='a.test', port=443): Read timed out. (read timeout=20.0)";
+        assert!(matches!(explain(slow, &all), Error::Network(_)));
+        let refused = "WARNING: Read timed out. Retrying (1/3)...\nERROR: [a] b: HTTP Error 403: Forbidden";
+        assert!(!matches!(explain(refused, &all), Error::Network(_)));
     }
 
     /// Stands in for yt-dlp: refuses without a login, and keeps a copy of the one it gets.

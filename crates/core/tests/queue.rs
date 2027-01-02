@@ -425,9 +425,9 @@ async fn failures_say_what_to_do_and_the_folder_can_change_afterwards() {
     let gone = m.add(r.new_download("b.bin", "html=0&uses=0&secret=1")).unwrap();
     wait(&m, gone, State::Failed).await;
     let i = m.list().unwrap().remove(0);
-    assert_eq!(i.problem.unwrap().code, "link_expired");
+    assert_eq!(i.problem.unwrap().code, "refused");
     let report = m.report(gone).unwrap();
-    assert!(report.contains("link_expired") && !report.contains("secret"), "{report}");
+    assert!(report.contains("refused") && !report.contains("secret"), "{report}");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -565,4 +565,15 @@ async fn a_recording_is_saved_on_request_and_holds_up_nobody() {
     broadcast.abort();
     let item = m.list().unwrap().into_iter().find(|i| i.id == id).unwrap();
     assert!(item.path.is_some_and(|p| p.ends_with("Show.mp4") && p.is_file()) && item.error.is_none());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_pasted_address_that_is_refused_is_not_called_expired() {
+    let r = Rig::new().await;
+    let m = r.open();
+    for (page, code) in [(None, "refused"), (Some("http://a.test/".to_string()), "link_expired")] {
+        let id = m.add(NewDownload { page, ..r.new_download(&format!("{code}.bin"), "uses=0") }).unwrap();
+        wait(&m, id, State::Failed).await;
+        assert_eq!(m.list().unwrap().into_iter().find(|i| i.id == id).unwrap().problem.unwrap().code, code);
+    }
 }
